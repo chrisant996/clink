@@ -1419,7 +1419,7 @@ ding:
 
 
 //------------------------------------------------------------------------------
-static int32_t navigate_history(tib::editor_context& ctx, int32_t count) noexcept
+static int32_t do_navigate_history(tib::editor_context& ctx, int32_t count) noexcept
 {
     if (!count)
         return 0;
@@ -1468,7 +1468,7 @@ ding:
 
 //------------------------------------------------------------------------------
 enum class history_search_mode { anchored, substring, noninc };
-static int32_t search_history(tib::editor_context& ctx, int32_t count, history_search_mode mode, const tib::cstring* search_string=nullptr) noexcept
+static int32_t do_search_history(tib::editor_context& ctx, int32_t count, history_search_mode mode, const tib::cstring* search_string=nullptr, bool next=false, bool* matched=nullptr) noexcept
 {
     if (!count)
         return 0;
@@ -1515,7 +1515,7 @@ ding:
     {
         if (mode == history_search_mode::noninc)
             goto ding;
-        return navigate_history(ctx, count);
+        return do_navigate_history(ctx, count);
     }
 
     if (history_prev_use_curr)
@@ -1584,11 +1584,11 @@ static int32_t noninc_search_accept(tib::editor_context& ctx, int32_t, const cha
     }
 
     const auto count = ctx.get_numeric_argument();
-    return search_history(ctx, reverse ? -count : count, history_search_mode::noninc, &search_string);
+    return do_search_history(ctx, reverse ? -count : count, history_search_mode::noninc, &search_string);
 }
 
 //------------------------------------------------------------------------------
-static int32_t noninc_search(tib::editor_context& ctx, bool reverse) noexcept
+static int32_t do_noninc_search_history(tib::editor_context& ctx, bool reverse) noexcept
 {
     static const tib::editor_command c_commands[] =
     {
@@ -1632,7 +1632,7 @@ void restore_saved_history(tib::editor_context& ctx)
     // Start from the new input line, rather than the previously accepted entry.
     list->clear_saved_entry();
     list->reset_cursor();
-    navigate_history(ctx, index - list->get_index());
+    do_navigate_history(ctx, index - list->get_index());
 }
 
 //------------------------------------------------------------------------------
@@ -1648,77 +1648,17 @@ int32_t operate_and_get_next(tib::editor_context& ctx, int32_t key, const char* 
 }
 
 //------------------------------------------------------------------------------
-int32_t get_next_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return navigate_history(ctx, ctx.get_numeric_argument());
-}
-
-//------------------------------------------------------------------------------
-int32_t get_previous_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return navigate_history(ctx, -ctx.get_numeric_argument());
-}
-
-//------------------------------------------------------------------------------
-int32_t history_search_backward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return search_history(ctx, -ctx.get_numeric_argument(), history_search_mode::anchored);
-}
-
-//------------------------------------------------------------------------------
-int32_t history_search_forward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return search_history(ctx, ctx.get_numeric_argument(), history_search_mode::anchored);
-}
-
-//------------------------------------------------------------------------------
-int32_t history_substr_search_backward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return search_history(ctx, -ctx.get_numeric_argument(), history_search_mode::substring);
-}
-
-//------------------------------------------------------------------------------
-int32_t history_substr_search_forward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return search_history(ctx, ctx.get_numeric_argument(), history_search_mode::substring);
-}
-
-//------------------------------------------------------------------------------
-int32_t noninc_reverse_search(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return noninc_search(ctx, true);
-}
-
-//------------------------------------------------------------------------------
-int32_t noninc_forward_search(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return noninc_search(ctx, false);
-}
-
-//------------------------------------------------------------------------------
-int32_t noninc_reverse_search_again(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return search_history(ctx, -ctx.get_numeric_argument(), history_search_mode::noninc);
-}
-
-//------------------------------------------------------------------------------
-int32_t noninc_forward_search_again(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return search_history(ctx, ctx.get_numeric_argument(), history_search_mode::noninc);
-}
-
-//------------------------------------------------------------------------------
 int32_t beginning_of_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
     history_list* list = history_list::get();
-    return navigate_history(ctx, 0 - list->get_index());
+    return do_navigate_history(ctx, 0 - list->get_index());
 }
 
 //------------------------------------------------------------------------------
 int32_t end_of_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
     history_list* list = history_list::get();
-    return navigate_history(ctx, list->length() - list->get_index());
+    return do_navigate_history(ctx, list->length() - list->get_index());
 }
 
 //------------------------------------------------------------------------------
@@ -1741,7 +1681,67 @@ int32_t fetch_history(tib::editor_context& ctx, int32_t key, const char* name, c
     }
 
     const auto count = index - list->get_index();
-    return navigate_history(ctx, count);
+    return do_navigate_history(ctx, count);
+}
+
+//------------------------------------------------------------------------------
+int32_t get_next_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return do_navigate_history(ctx, ctx.get_numeric_argument());
+}
+
+//------------------------------------------------------------------------------
+int32_t get_previous_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return do_navigate_history(ctx, -ctx.get_numeric_argument());
+}
+
+//------------------------------------------------------------------------------
+int32_t history_search_backward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return do_search_history(ctx, -ctx.get_numeric_argument(), history_search_mode::anchored);
+}
+
+//------------------------------------------------------------------------------
+int32_t history_search_forward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return do_search_history(ctx, ctx.get_numeric_argument(), history_search_mode::anchored);
+}
+
+//------------------------------------------------------------------------------
+int32_t history_substr_search_backward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return do_search_history(ctx, -ctx.get_numeric_argument(), history_search_mode::substring);
+}
+
+//------------------------------------------------------------------------------
+int32_t history_substr_search_forward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return do_search_history(ctx, ctx.get_numeric_argument(), history_search_mode::substring);
+}
+
+//------------------------------------------------------------------------------
+int32_t noninc_reverse_search(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return do_noninc_search_history(ctx, true);
+}
+
+//------------------------------------------------------------------------------
+int32_t noninc_forward_search(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return do_noninc_search_history(ctx, false);
+}
+
+//------------------------------------------------------------------------------
+int32_t noninc_reverse_search_again(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return do_search_history(ctx, -ctx.get_numeric_argument(), history_search_mode::noninc);
+}
+
+//------------------------------------------------------------------------------
+int32_t noninc_forward_search_again(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return do_search_history(ctx, ctx.get_numeric_argument(), history_search_mode::noninc);
 }
 
 
