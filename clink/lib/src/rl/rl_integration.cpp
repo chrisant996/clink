@@ -39,6 +39,16 @@ str_moveable g_rprompt;
 static bool s_force_reload_scripts = false;
 
 //------------------------------------------------------------------------------
+void reset_tib()
+{
+#ifdef TIB_TODO
+    rl_callback_handler_remove();
+#else
+    g_tib->initialize();
+#endif
+}
+
+//------------------------------------------------------------------------------
 bool is_force_reload_scripts()
 {
     return s_force_reload_scripts;

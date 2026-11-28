@@ -48,6 +48,9 @@ extern str_moveable g_rprompt;
 #define clink_write tib::term_out
 
 //------------------------------------------------------------------------------
+void    reset_tib();
+
+//------------------------------------------------------------------------------
 bool    is_force_reload_scripts();
 void    clear_force_reload_scripts();
 int32   force_reload_scripts();

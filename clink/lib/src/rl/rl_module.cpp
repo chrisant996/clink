@@ -3359,11 +3359,7 @@ void rl_module::done(const char* line)
     m_done = true;
     m_eof = (line == nullptr);
 
-#ifdef TIB_TODO
-    rl_callback_handler_remove();
-#else
-    g_tib->initialize();
-#endif
+    reset_tib();
 }
 
 //------------------------------------------------------------------------------
@@ -3376,11 +3372,7 @@ void rl_module::on_terminal_resize(int32, int32, const context& context)
 //------------------------------------------------------------------------------
 void rl_module::on_signal(int32)
 {
-#ifdef TIB_TODO
-    rl_callback_handler_remove();
-#else
-    g_tib->initialize();
-#endif
+    reset_tib();
 }
 
 //------------------------------------------------------------------------------
