@@ -1597,6 +1597,8 @@ static const char* clink_translate_keyseq(const char* keyseq, int32& keys_len)
 }
 
 //------------------------------------------------------------------------------
+// When defer_star is true and keyseq begins with '*' then the asterisk is
+// stripped and target resolution is deferred until invocation.
 static void clink_bind(const char* keyseq, const char* target, std::shared_ptr<tib::key_table> t, bool defer_star=false)
 {
     assert(t);
@@ -1796,7 +1798,7 @@ static void init_emacs_standard_binds(bool force=false)
         { "\\M-f",          "forward-word" },           // Alt-f
         { "\\M-l",          "downcase-word" },          // Alt-l
         { "\\M-n",          "non-incremental-forward-search-history" }, // Alt-n
-        { "\\M-p",          "non-incremental-backward-search-history" }, // Alt-p
+        { "\\M-p",          "non-incremental-reverse-search-history" }, // Alt-p
         { "\\M-r",          "revert-line" },            // Alt-r
         { "\\M-t",          "transpose-words" },        // Alt-t
         { "\\M-u",          "upcase-word" },            // Alt-u

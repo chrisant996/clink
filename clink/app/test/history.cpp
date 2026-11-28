@@ -552,6 +552,222 @@ TEST_CASE("history list")
 }
 
 //------------------------------------------------------------------------------
+TEST_CASE("history list non-incremental search")
+{
+    // Start with an empty state dir.
+    const char* empty_fs[] = { nullptr };
+    fs_fixture fs(empty_fs);
+
+    // This sets the state id to something explicit.
+    static const char* env_desc[] = {
+        "=clink.id", "493",
+        nullptr
+    };
+    env_fixture env(env_desc);
+
+    app_context::desc context_desc;
+    context_desc.inherit_id = true;
+    str_base(context_desc.state_dir).copy(fs.get_root());
+    app_context context(context_desc);
+
+    static const char* history_lines[] = {
+        "first arg",
+        "unrelated middle",
+        "second arg",
+        "unrelated latest",
+    };
+
+    test_history_db history(history_lines);
+    line_editor_tester tester;
+
+    MAKE_CLEANUP([]() {
+        clink_bind("\\eZ", nullptr, emacs_table);
+        clink_bind("\\eY", nullptr, emacs_table);
+    });
+    clink_bind("\\eZ", "non-incremental-reverse-search-history-again", emacs_table);
+    clink_bind("\\eY", "non-incremental-forward-search-history-again", emacs_table);
+
+    SECTION("Reverse uses the supplied substring")
+    {
+        tester.set_input("original" ESC "p" "arg\r");
+        tester.set_expected_output(history_lines[2]);
+        tester.run();
+    }
+
+    SECTION("Reverse starts at the current history entry")
+    {
+        tester.set_input(CTRL_P CTRL_P ESC "p" "arg\r");
+        tester.set_expected_output(history_lines[0]);
+        tester.run();
+    }
+
+    SECTION("Forward")
+    {
+        tester.set_input(CTRL_P CTRL_P CTRL_P CTRL_P ESC "n" "arg\r");
+        tester.set_expected_output(history_lines[2]);
+        tester.run();
+    }
+
+    SECTION("Reverse numeric argument")
+    {
+        tester.set_input(ESC "2" ESC "p" "arg\r");
+        tester.set_expected_output(history_lines[0]);
+        tester.run();
+    }
+
+    SECTION("Negative numeric argument reverses direction")
+    {
+        tester.set_input(CTRL_P CTRL_P CTRL_P CTRL_P ESC "-1" ESC "p" "arg\r");
+        tester.set_expected_output(history_lines[2]);
+        tester.run();
+    }
+
+    SECTION("Forward numeric argument")
+    {
+        tester.set_input(CTRL_P ESC "-2" ESC "n" "arg\r");
+        tester.set_expected_output(history_lines[0]);
+        tester.run();
+    }
+
+    SECTION("Reverse again reuses the previous search without prompting")
+    {
+        tester.set_input(ESC "p" "arg\r" ESC "Z");
+        tester.set_expected_output(history_lines[0]);
+        tester.run();
+    }
+
+    SECTION("Forward again reuses the previous search without prompting")
+    {
+        tester.set_input(ESC "p" "arg\r" ESC "Z" ESC "Y");
+        tester.set_expected_output(history_lines[2]);
+        tester.run();
+    }
+
+    SECTION("Reverse again without a previous search leaves the line unchanged")
+    {
+        tester.set_input("original" ESC "Z");
+        tester.set_expected_output("original");
+        tester.run();
+    }
+
+    SECTION("Forward again without a previous search leaves the line unchanged")
+    {
+        tester.set_input(CTRL_P ESC "Y");
+        tester.set_expected_output(history_lines[3]);
+        tester.run();
+    }
+
+    SECTION("Reverse again honors a numeric argument")
+    {
+        REQUIRE(history.add("third arg"));
+        history.load_history_list();
+        tester.set_input(ESC "p" "arg\r" ESC "2" ESC "Z");
+        tester.set_expected_output(history_lines[0]);
+        tester.run();
+    }
+
+    SECTION("Forward again honors a numeric argument")
+    {
+        REQUIRE(history.add("third arg"));
+        history.load_history_list();
+        tester.set_input(ESC "p" "arg\r" ESC "2" ESC "Z" ESC "2" ESC "Y");
+        tester.set_expected_output("third arg");
+        tester.run();
+    }
+
+    SECTION("Reverse again with a negative argument searches forward")
+    {
+        tester.set_input(ESC "p" "arg\r" ESC "Z" ESC "-1" ESC "Z");
+        tester.set_expected_output(history_lines[2]);
+        tester.run();
+    }
+
+    SECTION("Forward again with a negative argument searches backward")
+    {
+        tester.set_input(ESC "p" "arg\r" ESC "-1" ESC "Y");
+        tester.set_expected_output(history_lines[0]);
+        tester.run();
+    }
+
+    SECTION("Again keeps the search after editing the input line")
+    {
+        tester.set_input(ESC "p" "arg\r" CTRL_E " extra" ESC "Z");
+        tester.set_expected_output(history_lines[0]);
+        tester.run();
+    }
+
+    SECTION("Again with no further match keeps the current line")
+    {
+        tester.set_input(ESC "p" "arg\r" ESC "Z" ESC "Z");
+        tester.set_expected_output(history_lines[0]);
+        tester.run();
+    }
+
+    SECTION("Empty input leaves the current line unchanged")
+    {
+        tester.set_input(ESC "p" "arg\r" ESC "p" "\r");
+        tester.set_expected_output(history_lines[2]);
+        tester.run();
+    }
+
+    SECTION("Uses the entire parameter regardless of caret position")
+    {
+        tester.set_input("original" ESC "p" "arg" CTRL_A "\r");
+        tester.set_expected_output(history_lines[2]);
+        tester.run();
+    }
+
+    SECTION("Cancel restores the original text and caret")
+    {
+        tester.set_input("original" CTRL_A ESC "p" "arg\x07" "x");
+        tester.set_expected_output("xoriginal");
+        tester.run();
+    }
+
+    SECTION("Backspace on an empty parameter cancels")
+    {
+        tester.set_input("original" ESC "p" "\x08");
+        tester.set_expected_output("original");
+        tester.run();
+    }
+
+    SECTION("No match restores the original text and caret")
+    {
+        tester.set_input("original" CTRL_A ESC "p" "missing\r" "x");
+        tester.set_expected_output("xoriginal");
+        tester.run();
+    }
+
+    SECTION("Returning to the new line restores its text")
+    {
+        tester.set_input("original" ESC "p" "arg\r" CTRL_N CTRL_N);
+        tester.set_expected_output("original");
+        tester.run();
+    }
+
+    SECTION("Undo restores the original text")
+    {
+        tester.set_input("original" ESC "p" "arg\r" "\x1f");
+        tester.set_expected_output("original");
+        tester.run();
+    }
+
+    SECTION("New input replaces the previous search string")
+    {
+        tester.set_input(ESC "p" "arg\r" ESC "p" "middle\r");
+        tester.set_expected_output(history_lines[1]);
+        tester.run();
+    }
+
+    SECTION("Line feed accepts the parameter")
+    {
+        tester.set_input(ESC "p" "arg\n");
+        tester.set_expected_output(history_lines[2]);
+        tester.run();
+    }
+}
+
+//------------------------------------------------------------------------------
 TEST_CASE("history expansion")
 {
     // Start with an empty state dir.

@@ -552,6 +552,48 @@ void history_infos::discard()
 
 
 //------------------------------------------------------------------------------
+static bool s_reading_named_command = false;
+bool is_reading_named_command() { return s_reading_named_command; }
+
+//------------------------------------------------------------------------------
+static int32_t readstr_complete(tib::editor_context& ctx, int32_t key, const char*, const tib::resolved_binding*) noexcept
+{
+// TODO: need a way to let the user override TAB during parameter requests.
+    auto resolved = g_tib->lookup_keyseq("\t", 1);
+    const char* command = "complete";
+
+    if (resolved.outcome == tib::dispatch_outcome::match &&
+        (resolved.is_func_name("complete") ||
+         resolved.is_func_name("menu-complete") ||
+         resolved.is_func_name("menu-complete-backward") ||
+         resolved.is_func_name("old-menu-complete") ||
+         resolved.is_func_name("old-menu-complete-backward") ||
+         resolved.is_func_name("clink-select-complete")))
+        command = resolved.binding_target.get_text();
+
+    const auto func = ctx.find_available_command(command);
+    if (func)
+    {
+        const auto ret = func(ctx, key, command, nullptr);
+        override_last_command(command, func);
+        return ret;
+    }
+
+    tib::ding();
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+static int32_t readstr_ding_cancel(tib::editor_context& ctx, int32_t key, const char*, const tib::resolved_binding*) noexcept
+{
+    ctx.cancel_read_parameter();
+    tib::ding();
+    return 0;
+}
+
+
+
+//------------------------------------------------------------------------------
 int32 clink_newline(int32 count, int32 invoking_key)
 {
     clink_accept_line(*g_tib, invoking_key, nullptr, nullptr);
@@ -1425,7 +1467,8 @@ ding:
 }
 
 //------------------------------------------------------------------------------
-static int32_t search_history(tib::editor_context& ctx, int32_t count, bool substring) noexcept
+enum class history_search_mode { anchored, substring, noninc };
+static int32_t search_history(tib::editor_context& ctx, int32_t count, history_search_mode mode, const tib::cstring* search_string=nullptr) noexcept
 {
     if (!count)
         return 0;
@@ -1443,14 +1486,37 @@ ding:
         goto ding;
 
     const auto last_func = ctx.get_last_command_func();
-    const auto last_func2 = get_effective_last_command_func();
-    if (substring ?
-        (last_func != history_substr_search_backward && last_func != history_substr_search_forward) :
-        (last_func != history_search_backward && last_func != history_search_forward))
-        list->init_search(ctx.get_text().c_str(), ctx.get_caret(), substring);
+    switch (mode)
+    {
+    default:
+    case history_search_mode::anchored:
+        search_string = nullptr;
+        if (last_func != history_search_backward && last_func != history_search_forward)
+            search_string = &ctx.get_text();
+        break;
+    case history_search_mode::substring:
+        search_string = nullptr;
+        if (last_func != history_substr_search_backward && last_func != history_substr_search_forward)
+            search_string = &ctx.get_text();
+        break;
+    case history_search_mode::noninc:
+        // Uses search_string as-is.
+        break;
+    }
+
+    const bool substring = (mode != history_search_mode::anchored);
+    if (search_string)
+    {
+        const auto search_len = (mode == history_search_mode::noninc) ? int32(search_string->length()) : ctx.get_caret();
+        list->init_search(search_string->c_str(), search_len, substring);
+    }
 
     if (!list->has_search_string())
+    {
+        if (mode == history_search_mode::noninc)
+            goto ding;
         return navigate_history(ctx, count);
+    }
 
     if (history_prev_use_curr)
         list->reset_cursor();
@@ -1501,9 +1567,53 @@ ding:
 }
 
 //------------------------------------------------------------------------------
-static int32 s_saved_history = -1; // History number to fetch at the next prompt.
+template<bool reverse>
+static int32_t noninc_search_accept(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding*) noexcept
+{
+    tib::cstring search_string;
+    if (!ctx.accept_read_parameter(search_string))
+    {
+        tib::ding();
+        return 0;
+    }
+
+    if (search_string.empty())
+    {
+        tib::ding();
+        return 0;
+    }
+
+    const auto count = ctx.get_numeric_argument();
+    return search_history(ctx, reverse ? -count : count, history_search_mode::noninc, &search_string);
+}
 
 //------------------------------------------------------------------------------
+static int32_t noninc_search(tib::editor_context& ctx, bool reverse) noexcept
+{
+    static const tib::editor_command c_commands[] =
+    {
+        // { "readstr-complete", readstr_complete },
+        { "readstr-ding-cancel", readstr_ding_cancel },
+        { "noninc-reverse-search-accept", noninc_search_accept<true> },
+        { "noninc-forward-search-accept", noninc_search_accept<false> },
+    };
+
+    auto bindings = std::make_shared<tib::key_table>();
+    const auto accept = tib::binding_target_func(reverse ? "noninc-reverse-search-accept" : "noninc-forward-search-accept");
+    bindings->add("\r", accept);
+    bindings->add("\n", accept);
+
+    tib::parameter_request request;
+    request.prompt.set(":", 1);
+    request.bindings.push_back(std::move(bindings));
+    request.set_commands(c_commands);
+    if (!ctx.start_read_parameter(std::move(request)))
+        tib::ding();
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+static int32 s_saved_history = -1; // History number to fetch at the next prompt.
 bool has_saved_history()
 {
     return s_saved_history >= 0;
@@ -1552,25 +1662,49 @@ int32_t get_previous_history(tib::editor_context& ctx, int32_t key, const char* 
 //------------------------------------------------------------------------------
 int32_t history_search_backward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    return search_history(ctx, -ctx.get_numeric_argument(), false);
+    return search_history(ctx, -ctx.get_numeric_argument(), history_search_mode::anchored);
 }
 
 //------------------------------------------------------------------------------
 int32_t history_search_forward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    return search_history(ctx, ctx.get_numeric_argument(), false);
+    return search_history(ctx, ctx.get_numeric_argument(), history_search_mode::anchored);
 }
 
 //------------------------------------------------------------------------------
 int32_t history_substr_search_backward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    return search_history(ctx, -ctx.get_numeric_argument(), true);
+    return search_history(ctx, -ctx.get_numeric_argument(), history_search_mode::substring);
 }
 
 //------------------------------------------------------------------------------
 int32_t history_substr_search_forward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    return search_history(ctx, ctx.get_numeric_argument(), true);
+    return search_history(ctx, ctx.get_numeric_argument(), history_search_mode::substring);
+}
+
+//------------------------------------------------------------------------------
+int32_t noninc_reverse_search(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return noninc_search(ctx, true);
+}
+
+//------------------------------------------------------------------------------
+int32_t noninc_forward_search(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return noninc_search(ctx, false);
+}
+
+//------------------------------------------------------------------------------
+int32_t noninc_reverse_search_again(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return search_history(ctx, -ctx.get_numeric_argument(), history_search_mode::noninc);
+}
+
+//------------------------------------------------------------------------------
+int32_t noninc_forward_search_again(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return search_history(ctx, ctx.get_numeric_argument(), history_search_mode::noninc);
 }
 
 //------------------------------------------------------------------------------
@@ -2661,46 +2795,6 @@ int32_t glob_list_expansions(tib::editor_context& ctx, int32_t key, const char* 
 }
 
 
-
-//------------------------------------------------------------------------------
-static bool s_reading_named_command = false;
-bool is_reading_named_command() { return s_reading_named_command; }
-
-//------------------------------------------------------------------------------
-static int32_t readstr_complete(tib::editor_context& ctx, int32_t key, const char*, const tib::resolved_binding*) noexcept
-{
-// TODO: need a way to let the user override TAB during parameter requests.
-    auto resolved = g_tib->lookup_keyseq("\t", 1);
-    const char* command = "complete";
-
-    if (resolved.outcome == tib::dispatch_outcome::match &&
-        (resolved.is_func_name("complete") ||
-         resolved.is_func_name("menu-complete") ||
-         resolved.is_func_name("menu-complete-backward") ||
-         resolved.is_func_name("old-menu-complete") ||
-         resolved.is_func_name("old-menu-complete-backward") ||
-         resolved.is_func_name("clink-select-complete")))
-        command = resolved.binding_target.get_text();
-
-    const auto func = ctx.find_available_command(command);
-    if (func)
-    {
-        const auto ret = func(ctx, key, command, nullptr);
-        override_last_command(command, func);
-        return ret;
-    }
-
-    tib::ding();
-    return 0;
-}
-
-//------------------------------------------------------------------------------
-static int32_t readstr_ding_cancel(tib::editor_context& ctx, int32_t key, const char*, const tib::resolved_binding*) noexcept
-{
-    ctx.cancel_read_parameter();
-    tib::ding();
-    return 0;
-}
 
 //------------------------------------------------------------------------------
 static int32_t execute_named_command_accept(tib::editor_context& ctx, int32_t key, const char*, const tib::resolved_binding*) noexcept
