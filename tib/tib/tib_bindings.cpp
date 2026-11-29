@@ -557,6 +557,9 @@ bool resolved_binding::is_func_name(const char* name) const
 
 bool resolved_binding::dispatch()
 {
+    if (more())
+        return false;
+
     auto state = m_resolver_state.lock();
     if (!state)
         return false;

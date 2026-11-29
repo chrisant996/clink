@@ -64,6 +64,19 @@ struct section
         tree_iter->m_active = true;
 
         get_outer_store() = this;
+
+        // Retain the executed section path after its scopes have ended, so
+        // that failure traces show accurate section context in which the
+        // failure occurred.  The outer store is incorrect for tracing during
+        // any outer code that runs after a section ends.
+        if (m_active)
+            get_trace_store() = this;
+    }
+
+    void leave() {
+        get_outer_store() = m_parent;
+        if (!m_parent)
+            get_trace_store() = nullptr;
     }
 
     void report(const char* format, ...) {
@@ -76,7 +89,8 @@ struct section
     }
 
     static section*&    get_outer_store() { static section* section; return section; }
-    void                leave() { get_outer_store() = m_parent; }
+    static section*&    get_trace_store() { static section* section; return section; }
+
     explicit            operator bool () { return m_active; }
     const char*         m_name = "";
     section*            m_parent = nullptr;
@@ -122,6 +136,13 @@ struct test
             tail->m_next = this;
         get_tail() = this;
     }
+};
+
+struct prepare_test
+{
+    typedef std::function<void(void)> prepare_func;
+
+    static prepare_func& get_func() { static prepare_func func; return func; }
 };
 
 struct cleanup
@@ -171,6 +192,10 @@ inline bool run(const char* prefix="", bool times=false)
 
         section root;
         const double began = tib::clock();
+
+        // Invoke an optional preparation function before each test.
+        if (prepare_test::get_func())
+            prepare_test::get_func()();
 
         try
         {
@@ -259,7 +284,7 @@ inline void fail_no_throw(section* failed_section, const char* expr, const char*
 
 inline void fail(const char* expr, const char* file, int32_t line)
 {
-    section* failed_section = section::get_outer_store();
+    section* failed_section = section::get_trace_store();
     fail_no_throw(failed_section, expr, file, line);
     throw std::exception();
 }
