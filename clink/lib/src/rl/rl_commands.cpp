@@ -2867,6 +2867,8 @@ int32_t execute_named_command(tib::editor_context& ctx, int32_t key, const char*
         { "execute-named-command-accept", execute_named_command_accept },
     };
 
+    ctx.exclude_from_last_command();
+
     auto bindings = std::make_shared<tib::key_table>();
     bindings->add("\r", tib::binding_target_func("execute-named-command-accept"));
     bindings->add(" ", tib::binding_target_func("readstr-complete"));
@@ -2877,6 +2879,8 @@ int32_t execute_named_command(tib::editor_context& ctx, int32_t key, const char*
     request.set_commands(c_commands);
     request.on_end = [](bool)
     {
+        // TODO-TIB: upon cancel, ideally this could restore the original last
+        // command from before the execute-named-command was invoked.
         s_reading_named_command = false;
         reset_generate_matches();
     };
