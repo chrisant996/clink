@@ -333,6 +333,7 @@ public:
 
     std::shared_ptr<macro_recorder> get_macro_recorder() const;
     std::shared_ptr<macro_recorder> get_macro_recorder_if_recording() const;
+    bool                is_recording_kbd_macro() const;
 
 private:
     resolved_binding    resolve(bool force);

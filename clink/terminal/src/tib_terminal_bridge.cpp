@@ -360,6 +360,11 @@ bool tib_terminal_bridge::quoted_insert_pending() const
     return m_resolver.quoted_insert_pending();
 }
 
+bool tib_terminal_bridge::is_recording_kbd_macro() const
+{
+    return m_resolver.is_recording_kbd_macro();
+}
+
 bool tib_terminal_bridge::dispatch_timeout()
 {
     assert(m_timeout_pending);

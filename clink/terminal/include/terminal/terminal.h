@@ -79,6 +79,7 @@ public:
     bool                is_bound(const char* seq, int32 len);
     bool                pending_input() const;
     bool                quoted_insert_pending() const;
+    bool                is_recording_kbd_macro() const;
     bool                timeout_pending() const { return m_timeout_pending; }
     bool                dispatch_timeout();
     void                dispatch(uint8 key);

@@ -339,6 +339,7 @@ void line_editor_impl::begin_line()
     pipeline.reset();
 
     assert(tib_terminal_bridge::get());
+    assert(tib_terminal_bridge::get() == g_terminal);
     tib_terminal_bridge::get()->begin();
     m_terminal = g_terminal;
     assert(m_terminal);

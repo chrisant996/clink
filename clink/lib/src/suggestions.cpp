@@ -16,6 +16,7 @@
 #include <core/settings.h>
 #include <rl/rl_commands.h>
 #include <terminal/ecma48_iter.h>
+#include <terminal/terminal.h>      // For g_terminal.
 
 #if 0
 extern "C" {
@@ -304,6 +305,7 @@ void suggestion_manager::clear(bool redraw)
 //------------------------------------------------------------------------------
 bool suggestion_manager::can_suggest(const line_state& line)
 {
+    assert(g_terminal);
     assert(g_autosuggest_enable.get());
 
     if (!g_rl_buffer)
@@ -312,17 +314,16 @@ bool suggestion_manager::can_suggest(const line_state& line)
     if (m_paused)
         return false;
 
-    // Disable suggestions during incremental search and readstr because input
-    // is not for the command line.  Disable suggestions during macro playback
-    // or recording because suggestions are generated asynchronously so
-    // recorded keys won't behave as expected.
-    if (
+    // Disable suggestions while reading a parameter or during incremental
+    // search because input is not for the command line.  Disable suggestions
+    // during macro playback or recording because suggestions are generated
+    // asynchronously so recorded keys won't behave as expected.
+    if (g_tib->is_read_parameter() ||
 #ifdef TIB_TODO
-        RL_ISSTATE(RL_STATE_NSEARCH|        // incremental search
-                   RL_STATE_READSTR) ||     // readstr
+        RL_ISSTATE(RL_STATE_ISEARCH) ||         // incremental search
 #endif
-        g_tib->is_recording_kbd_macro() ||  // recording macro
-        tib::term_has_macro_input())        // macro playback
+        g_terminal->is_recording_kbd_macro() || // recording macro
+        tib::term_has_macro_input())            // macro playback
     {
         clear();
         return false;

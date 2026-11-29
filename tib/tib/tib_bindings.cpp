@@ -659,6 +659,8 @@ bool resolved_binding::dispatch()
     case dispatch_outcome::miss:
         ding();
         break;
+    case dispatch_outcome::more:
+        break;
     default:
         assert(false); // Should be impossible.
         break;
@@ -786,6 +788,11 @@ std::shared_ptr<macro_recorder> binding_resolver::get_macro_recorder_if_recordin
     if (!m_state->recorder || !m_state->recorder->is_recording_kbd_macro())
         return nullptr;
     return m_state->recorder;
+}
+
+bool binding_resolver::is_recording_kbd_macro() const
+{
+    return (m_state->recorder && m_state->recorder->is_recording_kbd_macro());
 }
 
 bool binding_resolver::is_keyseq_recognized(const char* const sequence, const size_t _len) const
