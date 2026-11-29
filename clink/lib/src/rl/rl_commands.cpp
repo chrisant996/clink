@@ -2504,19 +2504,66 @@ int32_t yank(tib::editor_context& ctx, int32_t key, const char* name, const tib:
     return 0;
 }
 
-#ifdef TIB_TODO
+//------------------------------------------------------------------------------
+static int32_t do_yank_arg(tib::editor_context& ctx, int32_t count, int32_t history_skip) noexcept
+{
+    history_list* list = history_list::get();
+    const char* line = list->get_line(list->get_index() - history_skip - 1);
+    if (!line)
+    {
+        tib::ding();
+        return 1;
+    }
+
+    char* arg = history_arg_extract(count, count, line);
+    if (!arg || !*arg)
+    {
+        free(arg);
+        tib::ding();
+        return 1;
+    }
+
+    ctx.begin_undo_group();
+    ctx.set_mark(ctx.get_caret());
+    ctx.insert_text(arg);
+    ctx.end_undo_group();
+    free(arg);
+    return 0;
+}
+
 //------------------------------------------------------------------------------
 int32_t yank_last_arg(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    return 0;
+    static int32_t history_skip = 0;
+    static int32_t count = '$';
+    static int32_t direction = 1;
+    static bool undo_needed = false;
+
+    if (ctx.get_last_command_func() != yank_last_arg)
+    {
+        history_skip = 0;
+        count = ctx.has_numeric_argument() ? ctx.get_numeric_argument() : '$';
+        direction = 1;
+    }
+    else
+    {
+        if (undo_needed)
+            ctx.undo();
+        if (ctx.get_numeric_argument() < 0)
+            direction = -direction;
+        history_skip = max(0, history_skip + direction);
+    }
+
+    const auto ret = do_yank_arg(ctx, count, history_skip);
+    undo_needed = (ret == 0);
+    return ret;
 }
 
 //------------------------------------------------------------------------------
 int32_t yank_nth_arg(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    return 0;
+    return do_yank_arg(ctx, ctx.get_numeric_argument(), 0);
 }
-#endif
 
 //------------------------------------------------------------------------------
 int32_t yank_pop(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
@@ -2730,15 +2777,16 @@ int32_t skip_csi_sequence(tib::editor_context& ctx, int32_t key, const char* nam
 }
 
 //------------------------------------------------------------------------------
-int32_t print_last_kbd_macro(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding*) noexcept
+int32_t print_last_kbd_macro(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding* resolved) noexcept
 {
-    if (!ctx.has_last_kbd_macro())
+    auto recorder = resolved ? resolved->get_macro_recorder() : nullptr;
+    if (!recorder || !recorder->has_last_kbd_macro())
     {
         tib::ding();
         return 0;
     }
 
-    char* text = _rl_untranslate_macro_value((char*)ctx.get_last_kbd_macro().c_str(), 1);
+    char* text = _rl_untranslate_macro_value((char*)recorder->get_last_kbd_macro().c_str(), 1);
 
     end_prompt(true/*crlf*/);
     tib::term_out(text, strlen(text));

@@ -268,8 +268,8 @@ static const func_desc c_func_descriptions[] =
     { "unix-word-rubout", unix_word_rubout, keycat_killyank, "Kill the word behind the cursor point, using white space as a word boundary.  The killed text is saved on the kill-ring" },
     { "upcase-word", tib::upper_case, keycat_misc, "Uppercase the current (or following) word.  With a negative argument, uppercases the previous word, but does not move the cursor point" },
     { "yank", yank, keycat_killyank, "Yank the top of the kill ring into the buffer at the cursor point" },
-    // { "yank-last-arg", yank_last_arg, keycat_history, "Insert last argument from the previous history entry.  With a numeric argument, behaves exactly like 'yank-nth-arg'.  Repeated execution moves back through the history list, inserting the last word (or nth word) of each line in turn" },
-    // { "yank-nth-arg", yank_nth_arg, keycat_history, "Insert the first argument from the previous history entry (e.g. second word on the line).  With an argument N, inserts the Nth word from the previous history entry (0 refers to the first word).  A negative argument inserts the Nth word from the end of the history entry.  The argument is extracted as if the '!N' history expansion had been specified" },
+    { "yank-last-arg", yank_last_arg, keycat_history, "Insert last argument from the previous history entry.  With a numeric argument, behaves exactly like 'yank-nth-arg'.  Repeated execution moves back through the history list, inserting the last word (or nth word) of each line in turn" },
+    { "yank-nth-arg", yank_nth_arg, keycat_history, "Insert the first argument from the previous history entry (e.g. second word on the line).  With an argument N, inserts the Nth word from the previous history entry (0 refers to the first word).  A negative argument inserts the Nth word from the end of the history entry.  The argument is extracted as if the '!N' history expansion had been specified" },
     { "yank-pop", yank_pop, keycat_killyank, "Rotate the kill-ring and yank the new top; but only if the prior command is 'yank' or 'yank-pop'" },
 
 #if defined (VI_MODE)
@@ -422,7 +422,7 @@ static const func_desc c_func_descriptions[] =
     { "alias-expand-line", clink_expand_doskey_alias },
     { "history-and-alias-expand-line", clink_expand_history_and_alias },
     { "history-expand-line", clink_expand_history },
-    // { "insert-last-argument", rl_yank_last_arg },
+    { "insert-last-argument", yank_last_arg },
     { "shell-expand-line", clink_expand_line },
 
     // CONTEXTUAL COMMANDS -- These only work in certain modes.

@@ -310,3 +310,57 @@ TEST_CASE("operate and get next replay")
     REQUIRE(list->get_index() == list->length());
     REQUIRE(list->length() == 3);
 }
+
+//------------------------------------------------------------------------------
+TEST_CASE("yank history argument")
+{
+    std::unique_ptr<history_list> owned_history;
+    if (!history_list::get())
+        owned_history = std::make_unique<history_list>();
+
+    line_editor_tester tester;
+    REQUIRE(tester.get_editor()->update());
+    clear_history();
+    MAKE_CLEANUP([]() { clear_history(); });
+    history_list* list = history_list::get();
+    list->add_history("old first oldest");
+    list->add_history("echo \"two words\" older");
+    list->add_history("cmd alpha newest");
+    list->reset_cursor();
+
+    const char* input = ESC".";
+    const char* expected = "newest";
+    SECTION("last") {}
+    SECTION("nth default") { input = ESC"\x19"; expected = "alpha"; }
+    SECTION("nth zero") { input = ESC"0" ESC"\x19"; expected = "cmd"; }
+    SECTION("nth positive") { input = ESC"2" ESC"\x19"; }
+    SECTION("nth negative") { input = ESC"-1" ESC"\x19"; expected = "alpha"; }
+    SECTION("nth out of range") { input = ESC"9" ESC"\x19"; expected = ""; }
+    SECTION("nth repeated inserts") { input = ESC"\x19" ESC"\x19"; expected = "alphaalpha"; }
+    SECTION("last explicit argument") { input = ESC"0" ESC"."; expected = "cmd"; }
+    SECTION("last cycles") { input = ESC"." ESC"."; expected = "older"; }
+    SECTION("last retains argument") { input = ESC"1" ESC"." ESC"."; expected = "\"two words\""; }
+    SECTION("last reverses") { input = ESC"." ESC"." ESC"-" ESC"."; }
+    SECTION("last keeps direction") { input = ESC"." ESC"." ESC"." ESC"-" ESC"." ESC"."; }
+    SECTION("last restarts after editing") { input = ESC"." " " ESC"."; expected = "newest newest"; }
+    SECTION("last boundary") { input = "prefix " ESC"." ESC"." ESC"." ESC"."; expected = "prefix "; }
+    SECTION("last recovers after failure") { input = ESC"." ESC"." ESC"." ESC"." ESC"-" ESC"."; expected = "oldest"; }
+    SECTION("last undo") { input = "prefix " ESC"." ESC"." "\x1f"; expected = "prefix "; }
+    SECTION("insert at caret") { input = "suffix" CTRL_A ESC"."; expected = "newestsuffix"; }
+    SECTION("previous to recalled entry")
+    {
+        tester.feed_input(CTRL_P CTRL_U);
+        expected = "older";
+    }
+    SECTION("empty history")
+    {
+        clear_history();
+        expected = "";
+    }
+
+    const auto index = list->get_index();
+    tester.set_input(input);
+    tester.set_expected_output(expected);
+    tester.run();
+    REQUIRE(list->get_index() == index);
+}
