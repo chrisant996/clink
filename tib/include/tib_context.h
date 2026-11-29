@@ -316,15 +316,6 @@ public:
     void                dump_undo_stack();
 #endif
 
-    // Keyboard macros.
-    int32_t             start_kbd_macro(bool append); // Returns -1 on overflow.
-    bool                end_kbd_macro();
-    int32_t             play_last_kbd_macro(int32_t count=1); // Returns -1 on overflow.
-    bool                is_recording_kbd_macro() const { return m_recording_macro; }
-    void                discard_last_recorded_keyseq() { m_discard_last_recorded_keyseq = true; }
-    bool                has_last_kbd_macro() const { return m_has_last_macro; }
-    const cstring&      get_last_kbd_macro() const { return m_last_macro; } // Can contain NUL chars.
-    void                clear_kbd_macro();
 #pragma endregion Editing operations
 
     // Self-insert optimization.
@@ -413,13 +404,6 @@ private:
     };
     std::unique_ptr<reading_parameter> m_reading_parameter;
 
-    // Keyboard macro recording.
-    cstring             m_recording;
-    cstring             m_last_macro;
-    bool                m_recording_macro = false;
-    bool                m_has_last_macro = false;
-    bool                m_discard_last_recorded_keyseq = false;
-
     // Display.
     display_manager     m_display;
 
@@ -436,9 +420,6 @@ private:
     // Commands.
     static std::vector<cstring> s_command_names;
     static std::map<const char*, editor_command_func_t, stricmp_less> s_commands;
-
-    // Friends.
-    friend int32_t self_insert(editor_context& ctx, int32_t key, const char* name, const resolved_binding* resolved) noexcept; // For m_recording.
 };
 
 struct editor_callbacks

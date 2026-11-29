@@ -110,7 +110,7 @@ int32_t do_with_numeric_argument(editor_context& ctx, int32_t key, const char* n
     }
 
     if (!did && !(flags & NO_DING))
-        tib::ding();
+        ding();
     return 0;
 
 }
@@ -505,8 +505,11 @@ int32_t self_insert(editor_context& ctx, int32_t key, const char* name, const re
                 }
 
                 ctx.insert_text(input.c_str(), input.length(), ctx.get_overwrite_mode());
-                if (ctx.is_recording_kbd_macro() && !ctx.m_recording.append(input.c_str(), input.length()))
-                    tib::ding();
+                if (auto recorder = resolved->get_macro_recorder_if_recording())
+                {
+                    if (!recorder->record_kbd_macro_input(input.c_str() + sequence_length, input.length() - sequence_length))
+                        ding();
+                }
 
                 handled = true;
             }
@@ -532,8 +535,6 @@ int32_t self_insert(editor_context& ctx, int32_t key, const char* name, const re
                     ctx.insert_char(c, ctx.get_overwrite_mode());
                 else
                     ctx.insert_text(sequence, sequence_length, ctx.get_overwrite_mode());
-                if (ctx.is_recording_kbd_macro() && !ctx.m_recording.append(sequence, sequence_length))
-                    tib::ding();
             }
             ctx.end_undo_group();
         }
@@ -729,41 +730,65 @@ int32_t bracketed_paste_begin(editor_context& ctx, int32_t key, const char* name
 
 int32_t start_kbd_macro(tib::editor_context& ctx, int32_t key, const char* name, const resolved_binding* resolved) noexcept
 {
-    const bool append = ctx.has_numeric_argument();
-    if (ctx.start_kbd_macro(append) <= 0)
+    auto recorder = resolved ? resolved->get_macro_recorder() : nullptr;
+    if (!recorder)
     {
-        ctx.discard_last_recorded_keyseq();
-        tib::ding();
+ding:
+        ding();
         return 0;
     }
+
+    const bool append = ctx.has_numeric_argument();
+    if (recorder->start_kbd_macro(append, &ctx) <= 0)
+    {
+        if (recorder->is_recording_kbd_macro())
+            recorder->discard_last_recorded_keyseq();
+        goto ding;
+    }
+
     return 0;
 }
 
 int32_t end_kbd_macro(tib::editor_context& ctx, int32_t key, const char* name, const resolved_binding* resolved) noexcept
 {
-    const int32_t count = ctx.get_numeric_argument();
-    if (!ctx.end_kbd_macro())
+    auto recorder = resolved ? resolved->get_macro_recorder_if_recording() : nullptr;
+    if (!recorder)
     {
-        tib::ding();
+ding:
+        ding();
         return 0;
     }
 
-    if (ctx.play_last_kbd_macro(count > 1 ? count - 1 : 0) <= 0)
-        tib::ding();
+    const int32_t count = ctx.get_numeric_argument();
+    recorder->discard_last_recorded_keyseq();
+    if (!recorder->end_kbd_macro())
+        goto ding;
+
+    if (recorder->play_last_kbd_macro(count > 1 ? count - 1 : 0, &ctx) <= 0)
+        goto ding;
+
     return 0;
 }
 
 int32_t call_last_kbd_macro(tib::editor_context& ctx, int32_t key, const char* name, const resolved_binding* resolved) noexcept
 {
-    if (ctx.is_recording_kbd_macro())
+    auto recorder = resolved ? resolved->get_macro_recorder() : nullptr;
+    if (!recorder)
     {
-        ctx.discard_last_recorded_keyseq();
-        tib::ding();
+ding:
+        ding();
         return 0;
     }
 
-    if (ctx.play_last_kbd_macro(ctx.get_numeric_argument()) <= 0)
-        tib::ding();
+    if (recorder->is_recording_kbd_macro())
+    {
+        recorder->discard_last_recorded_keyseq();
+        goto ding;
+    }
+
+    if (recorder->play_last_kbd_macro(ctx.get_numeric_argument(), &ctx) <= 0)
+        goto ding;
+
     return 0;
 }
 

@@ -545,16 +545,23 @@ int32_t term_push_playback(bool is_macro, const char* text, size_t len)
 #endif
 
     if (s_playback_depth[is_macro] >= c_max_playback_depth)
+    {
+        term_clear_playback();
         return -1;
+    }
 
     playback* m = new playback;
     if (!m)
+    {
+failed:
+        term_clear_playback();
         return false;
+    }
 
     if (!m->m_text.set(text, len))
     {
         delete m;
-        return false;
+        goto failed;
     }
 
     m->m_is_macro = is_macro;

@@ -821,54 +821,231 @@ TEST_CASE("Numeric argument bindings restore outer registrations")
     }
 }
 
+static void dispatch_recorded_input(tib::binding_resolver& resolver, const char* input, size_t len=tib::c_auto_length)
+{
+    len = tib::resolve_auto_length(len, input);
+    for (size_t i = 0; i < len; ++i)
+    {
+        auto resolved = resolver.step(uint8_t(input[i]));
+        if (!resolved.more())
+            REQUIRE(resolved.dispatch());
+    }
+    REQUIRE(!resolver.pending());
+}
+
+static void dispatch_recorded_playback(tib::binding_resolver& resolver)
+{
+    while (tib::term_in_avail(0))
+    {
+        const auto key = tib::term_in();
+        REQUIRE(tib::is_input_byte(key));
+        auto resolved = resolver.step(uint8_t(key));
+        if (!resolved.more())
+            REQUIRE(resolved.dispatch());
+    }
+    REQUIRE(!resolver.pending());
+}
+
+TEST_CASE("Keyboard macro recorder allocation is deferred")
+{
+    auto context = std::make_shared<tib::editor_context>();
+    context->initialize();
+    auto table = tib::make_default_key_table();
+    REQUIRE(add_binding(*table, "\030(", "start-kbd-macro"));
+    REQUIRE(add_binding(*table, "\030)", "end-kbd-macro"));
+    REQUIRE(add_binding(*table, "\030e", "call-last-kbd-macro"));
+    context->add_bindings(table, tib::binding_policy::exclusive);
+    tib::binding_resolver resolver;
+    resolver.add_target(context);
+    REQUIRE(!resolver.get_macro_recorder_if_recording());
+
+    const bool optimize_self_insert = tib::g_optimize_self_insert;
+    MAKE_CLEANUP([optimize_self_insert]() { tib::g_optimize_self_insert = optimize_self_insert; });
+    tib::g_optimize_self_insert = true;
+    test_input_stream input("bc");
+    auto resolved = resolver.step('a');
+    REQUIRE(!resolved.get_macro_recorder_if_recording());
+    REQUIRE(resolved.dispatch());
+    REQUIRE(input.empty());
+    REQUIRE(context->get_text() == "abc");
+    REQUIRE(!resolver.get_macro_recorder_if_recording());
+
+    // Ending a recording does not request a recorder.
+    dispatch_recorded_input(resolver, "\030)");
+    tib::binding_resolver probe(&resolved);
+    REQUIRE(!probe.get_macro_recorder_if_recording());
+    REQUIRE(!resolver.get_macro_recorder_if_recording());
+
+    dispatch_recorded_input(resolver, "\030(");
+    auto recorder = resolver.get_macro_recorder();
+    REQUIRE(recorder != nullptr);
+    REQUIRE(resolver.get_macro_recorder_if_recording() == recorder);
+    REQUIRE(resolved.get_macro_recorder() == recorder);
+    REQUIRE(resolved.get_macro_recorder_if_recording() == recorder);
+    REQUIRE(!probe.get_macro_recorder_if_recording());
+
+    dispatch_recorded_input(resolver, "x\030)");
+    REQUIRE(recorder->get_last_kbd_macro() == "x");
+    REQUIRE(!resolver.get_macro_recorder_if_recording());
+    REQUIRE(!resolved.get_macro_recorder_if_recording());
+    dispatch_recorded_input(resolver, "\030)");
+    REQUIRE(resolver.get_macro_recorder() == recorder);
+
+    recorder->clear_kbd_macro();
+    dispatch_recorded_input(resolver, "\030(\030)");
+    REQUIRE(resolver.get_macro_recorder() == recorder);
+    REQUIRE(recorder->get_last_kbd_macro().empty());
+    tib::resolved_binding expired;
+    REQUIRE(!expired.get_macro_recorder());
+    REQUIRE(!expired.get_macro_recorder_if_recording());
+}
+
 TEST_CASE("Keyboard macros")
 {
+    auto context = std::make_shared<tib::editor_context>();
+    context->initialize();
+    auto table = tib::make_default_key_table(true/*numeric_argument*/);
+    REQUIRE(add_binding(*table, "\030(", "start-kbd-macro"));
+    REQUIRE(add_binding(*table, "\030)", "end-kbd-macro"));
+    REQUIRE(add_binding(*table, "\030e", "call-last-kbd-macro"));
+    context->add_bindings(table, tib::binding_policy::exclusive);
+    tib::binding_resolver resolver;
+    resolver.add_target(context);
+    auto recorder = resolver.get_macro_recorder();
+    MAKE_CLEANUP([]() { tib::term_clear_playback(); });
+
     SECTION("records commands and omits recording controls")
     {
-        tib::editor_context context;
-        context.initialize();
-
-        dispatch_macro_command(context, "\030(", "start-kbd-macro");
-        REQUIRE(context.is_recording_kbd_macro());
-        REQUIRE(!context.has_last_kbd_macro());
-
-        REQUIRE(context.dispatch("a", 'a', nullptr, nullptr) == 0);
-        dispatch_macro_command(context, "\030)", "end-kbd-macro");
-        REQUIRE(!context.is_recording_kbd_macro());
-        REQUIRE(context.has_last_kbd_macro());
-        REQUIRE(context.get_last_kbd_macro() == "a");
-        REQUIRE(context.get_text() == "a");
+        dispatch_recorded_input(resolver, "\030(");
+        REQUIRE(recorder->is_recording_kbd_macro());
+        REQUIRE(!recorder->has_last_kbd_macro());
+        dispatch_recorded_input(resolver, "a");
+        dispatch_recorded_input(resolver, "\030("); // Already recording.
+        dispatch_recorded_input(resolver, "\030e"); // Cannot play while recording.
+        dispatch_recorded_input(resolver, "\030)");
+        REQUIRE(!recorder->is_recording_kbd_macro());
+        REQUIRE(recorder->has_last_kbd_macro());
+        REQUIRE(recorder->get_last_kbd_macro() == "a");
+        REQUIRE(context->get_text() == "a");
     }
 
     SECTION("replays the recorded input")
     {
-        tib::editor_context context;
-        context.initialize();
-        MAKE_CLEANUP([]() { tib::term_clear_playback(); });
+        REQUIRE(recorder->start_kbd_macro(false));
+        dispatch_recorded_input(resolver, "x");
+        REQUIRE(recorder->end_kbd_macro());
+        REQUIRE(recorder->get_last_kbd_macro() == "x");
 
-        REQUIRE(context.start_kbd_macro(false));
-        REQUIRE(context.dispatch("x", 'x', nullptr, nullptr) == 0);
-        REQUIRE(context.end_kbd_macro());
-        REQUIRE(context.get_last_kbd_macro() == "x");
-
-        context.set_numeric_argument(2);
-        dispatch_macro_command(context, "\030e", "call-last-kbd-macro");
+        context->set_numeric_argument(2);
+        dispatch_recorded_input(resolver, "\030e");
         REQUIRE(tib::term_has_macro_input());
-        for (int32_t repeat = 0; repeat < 2; ++repeat)
-        {
-            const int32_t key = tib::term_in();
-            REQUIRE(key == 'x');
-            REQUIRE(context.dispatch("x", key, nullptr, nullptr) == 0);
-        }
+        dispatch_recorded_playback(resolver);
         REQUIRE(!tib::term_has_macro_input());
-        REQUIRE(context.get_text() == "xxx");
+        REQUIRE(context->get_text() == "xxx");
 
-        REQUIRE(context.dispatch("y", 'y', nullptr, nullptr) == 0);
-        dispatch_macro_command(context, "\030(", "start-kbd-macro");
-        REQUIRE(context.dispatch("z", 'z', nullptr, nullptr) == 0);
-        dispatch_macro_command(context, "\030)", "end-kbd-macro");
-        REQUIRE(context.get_last_kbd_macro() == "z");
-        REQUIRE(context.get_text() == "xxxyz");
+        dispatch_recorded_input(resolver, "y\030(z\030)");
+        REQUIRE(recorder->get_last_kbd_macro() == "z");
+        REQUIRE(context->get_text() == "xxxyz");
+        recorder->clear_kbd_macro();
+        REQUIRE(!recorder->has_last_kbd_macro());
+        REQUIRE(recorder->get_last_kbd_macro().empty());
+    }
+
+    SECTION("ending with a repeat excludes the ending command from playback")
+    {
+        dispatch_recorded_input(resolver, "\030(x");
+        context->set_numeric_argument(3);
+        dispatch_recorded_input(resolver, "\030)");
+        REQUIRE(recorder->get_last_kbd_macro() == "x");
+        dispatch_recorded_playback(resolver);
+        REQUIRE(context->get_text() == "xxx");
+    }
+
+    SECTION("appending records playback into the same input stream")
+    {
+        dispatch_recorded_input(resolver, "\030(x\030)");
+        context->set_numeric_argument(1);
+        dispatch_recorded_input(resolver, "\030(");
+        dispatch_recorded_playback(resolver);
+        dispatch_recorded_input(resolver, "y\030)");
+        REQUIRE(recorder->get_last_kbd_macro() == "xy");
+        REQUIRE(context->get_text() == "xxy");
+    }
+
+    SECTION("records numeric self insert input once")
+    {
+        dispatch_recorded_input(resolver, "\030(\0333x\030)");
+        REQUIRE(context->get_text() == "xxx");
+        REQUIRE(recorder->get_last_kbd_macro() == "\0333x");
+        dispatch_recorded_input(resolver, "\030e");
+        dispatch_recorded_playback(resolver);
+        REQUIRE(context->get_text() == "xxxxxx");
+    }
+
+    SECTION("records explicit self insert bindings including rejected keys")
+    {
+        tib::editor_context::register_command("test-macro-self-insert", tib::self_insert);
+        REQUIRE(add_binding(*table, "y", "test-macro-self-insert"));
+        REQUIRE(add_binding(*table, "\002", "test-macro-self-insert"));
+        dispatch_recorded_input(resolver, "\030(y\002\030)");
+        REQUIRE(context->get_text() == "y");
+        REQUIRE(recorder->get_last_kbd_macro() == "y\002");
+    }
+
+    SECTION("records callback handled input")
+    {
+        struct callbacks : tib::editor_callbacks
+        {
+            bool on_dispatch(tib::editor_context&, const char*) override { return true; }
+        } callback;
+        context->set_callbacks(&callback);
+        REQUIRE(recorder->start_kbd_macro(false));
+        dispatch_recorded_input(resolver, "x");
+        REQUIRE(recorder->end_kbd_macro());
+        REQUIRE(context->get_text().empty());
+        REQUIRE(recorder->get_last_kbd_macro() == "x");
+        context->set_callbacks(nullptr);
+    }
+
+    SECTION("records misses without a selected dispatcher")
+    {
+        REQUIRE(recorder->start_kbd_macro(false));
+        auto miss = resolver.step('\002');
+        REQUIRE(miss.outcome == tib::dispatch_outcome::miss);
+        REQUIRE(!miss.dispatch());
+        REQUIRE(recorder->end_kbd_macro());
+        REQUIRE(recorder->get_last_kbd_macro() == "\002");
+    }
+
+    SECTION("records quoted control bytes")
+    {
+        REQUIRE(add_binding(*table, "\021", "quoted-insert"));
+        REQUIRE(recorder->start_kbd_macro(false));
+        dispatch_recorded_input(resolver, "\021\002", 2);
+        REQUIRE(recorder->end_kbd_macro());
+        REQUIRE(recorder->get_last_kbd_macro().equals("\021\002", 2));
+    }
+
+    SECTION("records macro expansions once")
+    {
+        REQUIRE(table->add("\002", tib::binding_target_macro("xy")));
+        REQUIRE(recorder->start_kbd_macro(false));
+        dispatch_recorded_input(resolver, "\002");
+        dispatch_recorded_playback(resolver);
+        REQUIRE(recorder->end_kbd_macro());
+        REQUIRE(context->get_text() == "xy");
+        REQUIRE(recorder->get_last_kbd_macro() == "xy");
+    }
+
+    SECTION("records shadow fallback suffixes when replayed")
+    {
+        REQUIRE(add_binding(*table, "abc", "begin-of-line"));
+        REQUIRE(recorder->start_kbd_macro(false));
+        dispatch_recorded_input(resolver, "abx");
+        dispatch_recorded_playback(resolver);
+        REQUIRE(recorder->end_kbd_macro());
+        REQUIRE(context->get_text() == "abx");
+        REQUIRE(recorder->get_last_kbd_macro() == "abx");
     }
 
     SECTION("records all batched self insert bytes")
@@ -876,45 +1053,192 @@ TEST_CASE("Keyboard macros")
         const bool optimize_self_insert = tib::g_optimize_self_insert;
         MAKE_CLEANUP([optimize_self_insert]() { tib::g_optimize_self_insert = optimize_self_insert; });
         tib::g_optimize_self_insert = true;
-
-        auto context = std::make_shared<tib::editor_context>();
-        context->initialize();
-        context->add_bindings(tib::make_default_key_table(), tib::binding_policy::exclusive);
-        tib::binding_resolver resolver;
-        resolver.add_target(context);
-        REQUIRE(context->start_kbd_macro(false));
-        test_input_stream stream("bc");
-        auto resolved = resolver.step('a');
-        REQUIRE(resolved.outcome == tib::dispatch_outcome::self_insert);
-        REQUIRE(resolved.dispatch());
-        REQUIRE(context->get_text() == "abc");
-        REQUIRE(context->end_kbd_macro());
-        REQUIRE(context->get_last_kbd_macro() == "abc");
+        REQUIRE(recorder->start_kbd_macro(false));
+        test_input_stream stream("b\xce\xbb");
+        dispatch_recorded_input(resolver, "a");
+        REQUIRE(stream.empty());
+        REQUIRE(context->get_text() == "ab\xce\xbb");
+        REQUIRE(recorder->end_kbd_macro());
+        REQUIRE(recorder->get_last_kbd_macro() == "ab\xce\xbb");
 
         test_input_stream unrecorded("ef");
-        resolved = resolver.step('d');
-        REQUIRE(resolved.outcome == tib::dispatch_outcome::self_insert);
-        REQUIRE(resolved.dispatch());
-        REQUIRE(context->get_text() == "abcdef");
-        REQUIRE(context->start_kbd_macro(false));
-        REQUIRE(context->end_kbd_macro());
-        REQUIRE(context->get_last_kbd_macro().empty());
+        dispatch_recorded_input(resolver, "d");
+        REQUIRE(context->get_text() == "ab\xce\xbb" "def");
+        REQUIRE(recorder->start_kbd_macro(false));
+        REQUIRE(recorder->end_kbd_macro());
+        REQUIRE(recorder->get_last_kbd_macro().empty());
+    }
+
+    SECTION("resolution and probes do not record input")
+    {
+        REQUIRE(recorder->start_kbd_macro(false));
+        REQUIRE(resolver.is_keyseq_recognized("abc", 3));
+        auto unused = resolver.step('x');
+        REQUIRE(unused.outcome == tib::dispatch_outcome::self_insert);
+        tib::binding_resolver probe(&unused);
+        auto probe_recorder = probe.get_macro_recorder();
+        REQUIRE(probe_recorder->start_kbd_macro(false));
+        dispatch_recorded_input(probe, "y");
+        REQUIRE(probe_recorder->end_kbd_macro());
+        REQUIRE(probe_recorder->get_last_kbd_macro() == "y");
+        REQUIRE(recorder->end_kbd_macro());
+        REQUIRE(recorder->get_last_kbd_macro().empty());
+    }
+
+    SECTION("retaining the recorder does not retain the resolver")
+    {
+        std::shared_ptr<tib::macro_recorder> retained;
+        tib::resolved_binding resolved;
+        {
+            tib::binding_resolver temporary;
+            temporary.add_target(context);
+            retained = temporary.get_macro_recorder();
+            REQUIRE(retained->start_kbd_macro(false));
+            resolved = temporary.step('x');
+            REQUIRE(resolved.dispatch());
+        }
+        REQUIRE(!resolved.get_macro_recorder());
+        REQUIRE(!resolved.dispatch());
+        REQUIRE(retained->end_kbd_macro());
+        REQUIRE(retained->get_last_kbd_macro() == "x");
     }
 
     SECTION("depth limit discards pending playback")
     {
-        tib::editor_context context;
-        context.initialize();
-        MAKE_CLEANUP([]() { tib::term_clear_playback(); });
-        REQUIRE(context.start_kbd_macro(false));
-        REQUIRE(context.dispatch("x", 'x', nullptr, nullptr) == 0);
-        REQUIRE(context.end_kbd_macro());
-
-        context.set_numeric_argument(tib::c_max_playback_depth + 1);
-        dispatch_macro_command(context, "\030e", "call-last-kbd-macro");
+        REQUIRE(recorder->start_kbd_macro(false));
+        dispatch_recorded_input(resolver, "x");
+        REQUIRE(recorder->end_kbd_macro());
+        context->set_numeric_argument(tib::c_max_playback_depth + 1);
+        dispatch_recorded_input(resolver, "\030e");
         REQUIRE(!tib::term_has_macro_input());
-        REQUIRE(context.count_error_messages() == 1);
-        REQUIRE(strstr(context.get_error_message(0), "Maximum macro execution depth exceeded") != nullptr);
+        REQUIRE(context->count_error_messages() == 1);
+        REQUIRE(strstr(context->get_error_message(0), "Maximum macro execution depth exceeded") != nullptr);
+    }
+
+    SECTION("recording follows focus switches through a non editor dispatcher")
+    {
+        struct dialog_dispatcher : tib::dispatcher_target
+        {
+            tib::binding_resolver* resolver = nullptr;
+            std::shared_ptr<tib::editor_context> fields[2];
+            int active = 0;
+            int32_t dispatch(const tib::cstring&, int32_t, const tib::binding_target*, const tib::resolved_binding*) noexcept override
+            {
+                active = 1 - active;
+                resolver->clear_targets();
+                resolver->add_target(shared_from_this());
+                resolver->add_target(fields[active]);
+                return 0;
+            }
+        };
+        auto other = std::make_shared<tib::editor_context>();
+        other->initialize();
+        other->add_bindings(table, tib::binding_policy::exclusive);
+        auto dialog = std::make_shared<dialog_dispatcher>();
+        dialog->resolver = &resolver;
+        dialog->fields[0] = context;
+        dialog->fields[1] = other;
+        auto navigation = std::make_shared<tib::key_table>();
+        REQUIRE(add_binding(*navigation, "\t", "next-field"));
+        dialog->add_bindings(navigation);
+        resolver.clear_targets();
+        resolver.add_target(dialog);
+        resolver.add_target(context);
+
+        dispatch_recorded_input(resolver, "\030(A\tB\030)");
+        REQUIRE(context->get_text() == "A");
+        REQUIRE(other->get_text() == "B");
+        REQUIRE(recorder->get_last_kbd_macro() == "A\tB");
+
+        dialog->active = 0;
+        resolver.clear_targets();
+        resolver.add_target(dialog);
+        resolver.add_target(context);
+        dispatch_recorded_input(resolver, "\030e");
+        dispatch_recorded_playback(resolver);
+        REQUIRE(context->get_text() == "AA");
+        REQUIRE(other->get_text() == "BB");
+    }
+
+    SECTION("discarding the last keyseq does not expose earlier sequences")
+    {
+        struct nested_dispatcher : tib::dispatcher_target
+        {
+            tib::binding_resolver* resolver = nullptr;
+            const char* nested_input = nullptr;
+            int32_t dispatch(const tib::cstring&, int32_t, const tib::binding_target*, const tib::resolved_binding* resolved) noexcept override
+            {
+                dispatch_recorded_input(*resolver, nested_input);
+                if (auto recorder = resolved->get_macro_recorder_if_recording())
+                {
+                    recorder->discard_last_recorded_keyseq();
+                    recorder->discard_last_recorded_keyseq();
+                }
+                return 0;
+            }
+        };
+        auto target = std::make_shared<nested_dispatcher>();
+        target->resolver = &resolver;
+        auto bindings = std::make_shared<tib::key_table>();
+        REQUIRE(add_binding(*bindings, "a", "nested"));
+        target->add_bindings(bindings);
+        resolver.clear_targets();
+        resolver.add_target(target);
+        resolver.add_target(context);
+
+        // A new sequence replaces the tracker. Discarding it, ending the
+        // recording, or rejecting it never makes an earlier sequence current.
+        for (const char* nested_input : { "b", "\030)", "\030e" })
+        {
+            recorder->clear_kbd_macro();
+            target->nested_input = nested_input;
+            REQUIRE(recorder->start_kbd_macro(false));
+            dispatch_recorded_input(resolver, "a");
+            if (recorder->is_recording_kbd_macro())
+                REQUIRE(recorder->end_kbd_macro());
+            REQUIRE(recorder->get_last_kbd_macro() == "a");
+        }
+    }
+
+    SECTION("non editor dispatchers can discard their sequence")
+    {
+        struct discard_dispatcher : tib::dispatcher_target
+        {
+            bool record_extra_input = false;
+            int32_t dispatch(const tib::cstring&, int32_t, const tib::binding_target*, const tib::resolved_binding* resolved) noexcept override
+            {
+                auto recorder = resolved->get_macro_recorder();
+                if (record_extra_input)
+                    REQUIRE(recorder->record_kbd_macro_input("!", 1));
+                recorder->discard_last_recorded_keyseq();
+                return 0;
+            }
+        };
+        auto target = std::make_shared<discard_dispatcher>();
+        auto bindings = std::make_shared<tib::key_table>();
+        REQUIRE(add_binding(*bindings, "\t", "discard"));
+        target->add_bindings(bindings);
+        resolver.clear_targets();
+        resolver.add_target(target);
+        resolver.add_target(context);
+        for (int prefix_length : { 0, 300 })
+        {
+            tib::cstring prefix;
+            for (int i = 0; i < prefix_length; ++i)
+                prefix.append("a");
+            for (bool record_extra_input : { false, true })
+            {
+                recorder->clear_kbd_macro();
+                target->record_extra_input = record_extra_input;
+                REQUIRE(recorder->start_kbd_macro(false));
+                dispatch_recorded_input(resolver, prefix.c_str(), prefix.length());
+                dispatch_recorded_input(resolver, "\tb");
+                REQUIRE(recorder->end_kbd_macro());
+                tib::cstring expected(prefix);
+                expected.append(record_extra_input ? "\t!b" : "b");
+                REQUIRE(recorder->get_last_kbd_macro() == expected);
+            }
+        }
     }
 }
 

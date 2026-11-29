@@ -18,6 +18,7 @@ namespace tib {
 struct binding_resolver_state
 {
     std::weak_ptr<dispatcher_target> quoted_insert_target;
+    std::shared_ptr<macro_recorder> recorder;
 };
 
 enum class binding_match
@@ -153,6 +154,8 @@ static pattern_match match_pattern(const key_binding* pattern, const char* input
     return result;
 }
 
+
+
 binding_target::binding_target(binding_type type, const char* text, size_t len) noexcept
 {
     switch (type)
@@ -266,6 +269,8 @@ void binding_target::set_lowercase_version() noexcept
     m_type = binding_type::lowercase_version;
 }
 
+
+
 key_table::~key_table()
 {
 }
@@ -351,6 +356,8 @@ void key_table::clear()
     m_bindings.clear();
 }
 
+
+
 binding_handle::operator bool() const noexcept
 {
     return bool(get_target());
@@ -378,6 +385,8 @@ void binding_handle::remove() noexcept
     m_target.reset();
     m_id = 0;
 }
+
+
 
 bool dispatcher_target::has_bindings(const binding_handle& handle) const noexcept
 {
@@ -424,11 +433,109 @@ int32_t dispatcher_target::push_macro_text(const char* macro, size_t len)
     {
         cstring msg;
         msg.printf("Maximum macro execution depth exceeded (%d).", c_max_playback_depth);
-        term_clear_playback();
         report_error(msg.c_str());
     }
     return pushed;
 }
+
+
+
+int32_t macro_recorder::start_kbd_macro(bool append, tib::dispatcher_target* target)
+{
+    if (m_recording_macro)
+        return false;
+
+    assert(m_recording.empty());
+
+    if (append)
+    {
+        const auto pushed = play_last_kbd_macro(1, target);
+        if (pushed < 0)
+            return pushed;
+    }
+
+    m_recording_macro = true;
+    m_discardable_length = 0;
+    return true;
+}
+
+bool macro_recorder::end_kbd_macro()
+{
+    if (!m_recording_macro)
+        return false;
+
+    m_discardable_length = 0;
+    m_recording_macro = false;
+    m_last_macro = m_recording;
+    m_has_last_macro = true;
+    m_recording.clear();
+    return true;
+}
+
+int32_t macro_recorder::play_last_kbd_macro(int32_t count, tib::dispatcher_target* target)
+{
+    if (m_recording_macro || !m_has_last_macro)
+        return false;
+
+    if (!m_last_macro.empty())
+    {
+        while (count-- > 0)
+        {
+            int32_t pushed;
+            if (target)
+                pushed = target->push_macro_text(m_last_macro.c_str(), m_last_macro.length());
+            else
+                pushed = term_push_playback(true/*is_macro*/, m_last_macro.c_str(), m_last_macro.length());
+            if (pushed <= 0)
+                return pushed;
+        }
+    }
+    return true;
+}
+
+bool macro_recorder::discard_last_recorded_keyseq()
+{
+    assert(m_recording_macro);
+    if (!m_recording_macro || !m_discardable_length)
+        return false;
+
+    const auto discard_len = m_discardable_length;
+    m_discardable_length = 0;
+    assert(m_discardable_offset + discard_len <= m_recording.length());
+    if (m_discardable_offset + discard_len != m_recording.length())
+        return false;
+
+    m_recording.set_length(m_discardable_offset);
+    return true;
+}
+
+bool macro_recorder::record_kbd_macro_input(const char* input, size_t len)
+{
+    assert(m_recording_macro);
+    if (!m_recording_macro)
+        return false;
+
+    m_discardable_offset = m_recording.length();
+    m_discardable_length = 0;
+
+    if (m_recording.append(input, len))
+        return true;
+
+    m_recording_macro = false;
+    m_recording.clear();
+    return false;
+}
+
+void macro_recorder::clear_kbd_macro()
+{
+    m_discardable_length = 0;
+    m_recording_macro = false;
+    m_recording.clear();
+    m_last_macro.clear();
+    m_has_last_macro = false;
+}
+
+
 
 resolved_binding::resolved_binding(std::weak_ptr<binding_resolver_state> state)
 : m_resolver_state(state)
@@ -476,6 +583,30 @@ bool resolved_binding::dispatch()
     assert(implies(quoted_insert, sequence.length() == 1));
     assert(implies(literal_insert, uint8_t(sequence.c_str()[0]) == key));
 
+    if (auto recorder = get_macro_recorder_if_recording())
+    {
+        // Each new dispatch loses the right to discard any earlier recorded
+        // key sequences.
+        recorder->m_discardable_length = 0;
+
+        const bool record = (outcome == dispatch_outcome::self_insert ||
+                             outcome == dispatch_outcome::quoted_insert ||
+                             outcome == dispatch_outcome::miss ||
+                             (outcome == dispatch_outcome::match && binding_target.get_type() != binding_type::macro));
+        if (record)
+        {
+            if (recorder->record_kbd_macro_input(sequence.c_str(), sequence.length()))
+            {
+                assert(sequence.length() <= 0xff);
+                recorder->m_discardable_length = uint8_t(sequence.length());
+            }
+            else
+            {
+                ding();
+            }
+        }
+    }
+
     switch (outcome)
     {
     case dispatch_outcome::self_insert:
@@ -490,7 +621,6 @@ bool resolved_binding::dispatch()
                 // first, followed by this suffix, then older pending input.
                 if (term_push_playback(false/*is_macro*/, m_replay.c_str(), m_replay.length()) <= 0)
                 {
-                    term_clear_playback();
                     ding();
                     return false;
                 }
@@ -529,10 +659,33 @@ bool resolved_binding::dispatch()
     case dispatch_outcome::miss:
         ding();
         break;
+    default:
+        assert(false); // Should be impossible.
+        break;
     }
 
     return false;
 }
+
+std::shared_ptr<macro_recorder> resolved_binding::get_macro_recorder() const
+{
+    auto state = m_resolver_state.lock();
+    if (!state)
+        return nullptr;
+    if (!state->recorder)
+        state->recorder = std::make_shared<macro_recorder>();
+    return state->recorder;
+}
+
+std::shared_ptr<macro_recorder> resolved_binding::get_macro_recorder_if_recording() const
+{
+    auto state = m_resolver_state.lock();
+    if (!state || !state->recorder || !state->recorder->is_recording_kbd_macro())
+        return nullptr;
+    return state->recorder;
+}
+
+
 
 binding_resolver::binding_resolver()
     : m_registrants(std::make_shared<binding_registrants>())
@@ -619,6 +772,20 @@ resolved_binding binding_resolver::resolve_pending()
 bool binding_resolver::quoted_insert_pending() const
 {
     return !m_state->quoted_insert_target.expired();
+}
+
+std::shared_ptr<macro_recorder> binding_resolver::get_macro_recorder() const
+{
+    if (!m_state->recorder)
+        m_state->recorder = std::make_shared<macro_recorder>();
+    return m_state->recorder;
+}
+
+std::shared_ptr<macro_recorder> binding_resolver::get_macro_recorder_if_recording() const
+{
+    if (!m_state->recorder || !m_state->recorder->is_recording_kbd_macro())
+        return nullptr;
+    return m_state->recorder;
 }
 
 bool binding_resolver::is_keyseq_recognized(const char* const sequence, const size_t _len) const
@@ -1014,6 +1181,8 @@ retry_sequence:
     reset();
     return resolved;
 }
+
+
 
 bool is_self_insertable(char c)
 {

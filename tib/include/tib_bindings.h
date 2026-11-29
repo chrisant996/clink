@@ -236,6 +236,37 @@ private:
     uint64_t            m_next_binding_id = 0;
 };
 
+// Keyboard macro recording for an input stream, independently of its targets.
+class macro_recorder
+{
+public:
+                        macro_recorder() = default;
+                        macro_recorder(const macro_recorder&) = delete;
+    macro_recorder&     operator=(const macro_recorder&) = delete;
+
+    // An optional target receives playback error messages.
+    int32_t             start_kbd_macro(bool append, dispatcher_target* target=nullptr); // Returns -1 on overflow.
+    bool                end_kbd_macro();
+    int32_t             play_last_kbd_macro(int32_t count=1, dispatcher_target* target=nullptr); // Returns -1 on overflow.
+    void                clear_kbd_macro();
+
+    bool                is_recording_kbd_macro() const { return m_recording_macro; }
+    bool                has_last_kbd_macro() const { return m_has_last_macro; }
+    const cstring&      get_last_kbd_macro() const { return m_last_macro; } // Can contain NUL chars.
+
+    bool                discard_last_recorded_keyseq();
+    bool                record_kbd_macro_input(const char* input, size_t len);
+
+private:
+    friend struct resolved_binding;
+    cstring             m_recording;
+    cstring             m_last_macro;
+    bool                m_recording_macro = false;
+    bool                m_has_last_macro = false;
+    size_t              m_discardable_offset = 0;
+    uint8_t             m_discardable_length = 0; // Zero means no tracked keyseq.
+};
+
 typedef std::vector<std::weak_ptr<dispatcher_target>> binding_registrants;
 
 struct resolved_binding
@@ -249,6 +280,10 @@ struct resolved_binding
     bool                ambiguous() const { return more() && m_ambiguous; }
     bool                is_func_name(const char* name) const;
     bool                dispatch();
+
+    // Create the recorder on demand for macro commands.
+    std::shared_ptr<macro_recorder> get_macro_recorder() const;
+    std::shared_ptr<macro_recorder> get_macro_recorder_if_recording() const;
 
     cstring             sequence;
     int32_t             key = 0;
@@ -295,6 +330,9 @@ public:
                         // and no quoted insert; does not dispatch or change
                         // pending input.
     bool                is_keyseq_recognized(const char* sequence, size_t len) const;
+
+    std::shared_ptr<macro_recorder> get_macro_recorder() const;
+    std::shared_ptr<macro_recorder> get_macro_recorder_if_recording() const;
 
 private:
     resolved_binding    resolve(bool force);

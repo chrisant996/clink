@@ -1785,61 +1785,6 @@ bool editor_context::redo()
     return true;
 }
 
-int32_t editor_context::start_kbd_macro(bool append)
-{
-    if (m_recording_macro)
-        return false;
-    assert(m_recording.empty());
-
-    if (append)
-    {
-        const auto pushed = play_last_kbd_macro(1);
-        if (pushed < 0)
-            return pushed;
-    }
-
-    m_recording_macro = true;
-    return true;
-}
-
-bool editor_context::end_kbd_macro()
-{
-    if (!m_recording_macro)
-        return false;
-
-    m_recording_macro = false;
-    m_last_macro = m_recording;
-    m_has_last_macro = true;
-    m_recording.clear();
-    return true;
-}
-
-int32_t editor_context::play_last_kbd_macro(int32_t count)
-{
-    if (m_recording_macro)
-        return false;
-    if (!m_has_last_macro)
-        return false;
-    if (!m_last_macro.empty())
-    {
-        while (count-- > 0)
-        {
-            const auto pushed = push_macro_text(m_last_macro.c_str(), m_last_macro.length());
-            if (pushed <= 0)
-                return pushed;
-        }
-    }
-    return true;
-}
-
-void editor_context::clear_kbd_macro()
-{
-    m_recording_macro = false;
-    m_recording.clear();
-    m_last_macro.clear();
-    m_has_last_macro = false;
-}
-
 void editor_context::transfer_text(cstring& out)
 {
     cancel_read_parameter();
@@ -1925,20 +1870,10 @@ int32_t editor_context::dispatch(const cstring& sequence, int32_t key, const bin
     clear_error_messages();
 
     const auto was_kill_command = get_was_kill_command();
-    const bool was_recording = m_recording_macro;
     bool prefix_meta_dispatched = false;
-    size_t recording_length;
 
     if (binding && *binding)
     {
-        if (m_recording_macro)
-        {
-            m_discard_last_recorded_keyseq = false;
-            recording_length = m_recording.length();
-            if (!m_recording.append(sequence.c_str(), sequence.length()))
-                tib::ding();
-        }
-
         switch (binding->get_type())
         {
         case binding_type::func:
@@ -2009,21 +1944,6 @@ int32_t editor_context::dispatch(const cstring& sequence, int32_t key, const bin
         else
         {
             ding();
-        }
-    }
-
-    if (was_recording && (!m_recording_macro || m_discard_last_recorded_keyseq))
-    {
-        if (m_recording_macro)
-        {
-            if (m_recording.length() > recording_length)
-                m_recording.set_length(recording_length);
-        }
-        else
-        {
-            assert(m_recording.empty());
-            if (m_last_macro.length() > recording_length)
-                m_last_macro.set_length(recording_length);
         }
     }
 
