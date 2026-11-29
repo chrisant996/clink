@@ -695,6 +695,7 @@ int32_t toggle_case(editor_context& ctx, int32_t key, const char* name, const re
 
 int32_t digit_argument(tib::editor_context& ctx, int32_t key, const char* name, const resolved_binding* resolved) noexcept
 {
+    ctx.exclude_from_last_command();
     if (!ctx.numeric_digit(key))
         ding();
     return 0;
@@ -702,6 +703,7 @@ int32_t digit_argument(tib::editor_context& ctx, int32_t key, const char* name, 
 
 int32_t universal_argument(tib::editor_context& ctx, int32_t key, const char* name, const resolved_binding* resolved) noexcept
 {
+    ctx.exclude_from_last_command();
     if (!ctx.universal_argument())
         ding();
     return 0;
@@ -709,6 +711,7 @@ int32_t universal_argument(tib::editor_context& ctx, int32_t key, const char* na
 
 int32_t prefix_meta(editor_context& ctx, int32_t key, const char* name, const resolved_binding* resolved) noexcept
 {
+    ctx.exclude_from_last_command();
     static const char prefix = 0x1b;
     if (term_push_playback(false/*is_macro*/, &prefix, 1) <= 0)
         ding();

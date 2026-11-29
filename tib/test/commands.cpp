@@ -1248,6 +1248,156 @@ static int32_t dummy_command(tib::editor_context&, int32_t, const char*, const t
     return 0;
 }
 
+// The low three key bits exclude A, B, and C, respectively.
+static int32_t nested_last_command(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding*)
+{
+    const int level = name[strlen(name) - 1] - 'a';
+    if (key & (1 << level))
+    {
+        ctx.exclude_from_last_command();
+        ctx.exclude_from_last_command();
+    }
+    if (key & 16)
+        ctx.set_last_command("dummy-command", dummy_command);
+    if (level < 2)
+    {
+        char next[] = "test-last-a";
+        next[sizeof(next) - 2] += char(level + 1);
+        const tib::binding_target binding = tib::binding_target_func(next);
+        return ctx.dispatch("", key, &binding, nullptr);
+    }
+    return (key & 8) ? -1 : 0;
+}
+
+TEST_CASE("Last command exclusion")
+{
+    struct callbacks : tib::editor_callbacks
+    {
+        bool exclude = false;
+        std::vector<tib::cstring> recorded;
+        bool on_dispatch(tib::editor_context& ctx, const char*) override
+        {
+            if (exclude)
+                ctx.exclude_from_last_command();
+            return false;
+        }
+        void on_dispatched(tib::editor_context&, const char* name) override
+        {
+            recorded.emplace_back(name);
+        }
+    } callback;
+    auto context_ptr = std::make_shared<tib::editor_context>();
+    auto& context = *context_ptr;
+    context.initialize("abc");
+    tib::editor_context::register_command("test-last-a", nested_last_command);
+    tib::editor_context::register_command("test-last-b", nested_last_command);
+    tib::editor_context::register_command("test-last-c", nested_last_command);
+    context.set_last_command("dummy-command", dummy_command);
+    context.set_callbacks(&callback);
+
+    SECTION("nested dispatches independently opt out while unwinding")
+    {
+        for (int mask = 0; mask < 8; ++mask)
+        {
+            context.set_last_command("dummy-command", dummy_command);
+            callback.recorded.clear();
+            const tib::binding_target binding = tib::binding_target_func("test-last-a");
+            REQUIRE(context.dispatch("", mask, &binding, nullptr) == 0);
+
+            const char* expected = "dummy-command";
+            size_t recorded = 0;
+            for (int level = 2; level >= 0; --level)
+            {
+                if (!(mask & (1 << level)))
+                {
+                    expected = level == 0 ? "test-last-a" : level == 1 ? "test-last-b" : "test-last-c";
+                    REQUIRE(callback.recorded.size() > recorded);
+                    REQUIRE(callback.recorded[recorded++] == expected);
+                }
+            }
+            REQUIRE(callback.recorded.size() == recorded);
+            REQUIRE(!strcmp(context.get_last_command_name(), expected));
+            REQUIRE(context.get_last_command_func() == (mask == 7 ? dummy_command : nested_last_command));
+
+            // Neither nested nor outer exclusions carry into the next dispatch.
+            REQUIRE(context.dispatch("x", 'x', nullptr, nullptr) == 0);
+            REQUIRE(!strcmp(context.get_last_command_name(), "self-insert"));
+            REQUIRE(context.get_last_command_func() == tib::self_insert);
+        }
+    }
+
+    SECTION("outside dispatch exclusion has no effect")
+    {
+        context.exclude_from_last_command();
+        dispatch_macro_command(context, "", "test-last-c");
+        REQUIRE(!strcmp(context.get_last_command_name(), "test-last-c"));
+        REQUIRE(context.get_last_command_func() == nested_last_command);
+        REQUIRE(callback.recorded.size() == 1);
+    }
+
+    SECTION("failed commands can exclude themselves without affecting later dispatches")
+    {
+        const tib::binding_target binding = tib::binding_target_func("test-last-c");
+        REQUIRE(context.dispatch("", 4 | 8, &binding, nullptr) == -1);
+        REQUIRE(!strcmp(context.get_last_command_name(), "dummy-command"));
+        REQUIRE(context.get_last_command_func() == dummy_command);
+        REQUIRE(callback.recorded.empty());
+        REQUIRE(context.dispatch("", 0, &binding, nullptr) == 0);
+        REQUIRE(context.get_last_command_func() == nested_last_command);
+        REQUIRE(callback.recorded.size() == 1);
+    }
+
+    SECTION("explicit updates still record and notify during an excluded command")
+    {
+        context.set_last_command("self-insert", tib::self_insert);
+        callback.recorded.clear();
+        const tib::binding_target binding = tib::binding_target_func("test-last-c");
+        REQUIRE(context.dispatch("", 4 | 16, &binding, nullptr) == 0);
+        REQUIRE(!strcmp(context.get_last_command_name(), "dummy-command"));
+        REQUIRE(context.get_last_command_func() == dummy_command);
+        REQUIRE(callback.recorded.size() == 1);
+        REQUIRE(callback.recorded[0] == "dummy-command");
+    }
+
+    SECTION("dispatch callbacks can exclude implicit self insert")
+    {
+        callback.exclude = true;
+        REQUIRE(context.dispatch("x", 'x', nullptr, nullptr) == 0);
+        REQUIRE(context.get_text() == "abcx");
+        REQUIRE(!strcmp(context.get_last_command_name(), "dummy-command"));
+        REQUIRE(context.get_last_command_func() == dummy_command);
+        REQUIRE(callback.recorded.empty());
+        callback.exclude = false;
+        REQUIRE(context.dispatch("y", 'y', nullptr, nullptr) == 0);
+        REQUIRE(context.get_last_command_func() == tib::self_insert);
+        REQUIRE(callback.recorded.size() == 1);
+    }
+
+    SECTION("numeric argument commands preserve the preceding command")
+    {
+        const tib::binding_target digit = tib::binding_target_func("digit-argument");
+        const tib::binding_target universal = tib::binding_target_func("universal-argument");
+        REQUIRE(context.dispatch("", '-', &digit, nullptr) == 0);
+        REQUIRE(context.dispatch("", '2', &digit, nullptr) == 0);
+        REQUIRE(context.get_numeric_argument() == -2);
+        REQUIRE(!strcmp(context.get_last_command_name(), "dummy-command"));
+        REQUIRE(context.get_last_command_func() == dummy_command);
+        context.clear_numeric_argument();
+        REQUIRE(context.dispatch("", 0, &universal, nullptr) == 0);
+        REQUIRE(context.dispatch("", 0, &universal, nullptr) == 0);
+        REQUIRE(context.dispatch("", '3', &digit, nullptr) == 0);
+        REQUIRE(context.get_numeric_argument() == 3);
+        REQUIRE(!strcmp(context.get_last_command_name(), "dummy-command"));
+        REQUIRE(context.get_last_command_func() == dummy_command);
+        REQUIRE(callback.recorded.empty());
+        REQUIRE(context.dispatch("x", 'x', nullptr, nullptr) == 0);
+        REQUIRE(context.get_text() == "abcxxx");
+        REQUIRE(context.get_last_command_func() == tib::self_insert);
+        REQUIRE(!context.has_numeric_argument());
+        REQUIRE(callback.recorded.size() == 1);
+    }
+}
+
 TEST_CASE("Prefix meta command")
 {
     tib::editor_context context;

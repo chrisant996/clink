@@ -243,6 +243,7 @@ public:
     const char*         get_last_command_name() const noexcept { return m_edit->m_last_command_name.c_str(); }
     editor_command_func_t get_last_command_func() const noexcept { return m_edit->m_last_command_func; }
     void                set_last_command(const char* name, editor_command_func_t func);
+    void                exclude_from_last_command() noexcept;
 
     // Named values (allows commands to store state in the editor_context).
     const char*         get_named_value(const char* name) const;
@@ -384,6 +385,7 @@ private:
     bool                m_allow_optimized_self_insert = true;
     int32_t             m_dispatching = 0;
     bool                m_in_on_dispatched = false;
+    bool                m_exclude_from_last_command = false;
 
     // Numeric argument.
     uint8_t             m_numflags = 0;

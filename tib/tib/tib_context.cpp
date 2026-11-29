@@ -973,6 +973,12 @@ void editor_context::replace_from_history(const cstring& s, bool keep_undo)
 }
 #endif
 
+void editor_context::exclude_from_last_command() noexcept
+{
+    if (m_dispatching)
+        m_exclude_from_last_command = true;
+}
+
 void editor_context::set_last_command(const char* name, editor_command_func_t func)
 {
     assert(!(name && *name) == !func);
@@ -1863,8 +1869,15 @@ int32_t editor_context::dispatch(const cstring& sequence, int32_t key, const bin
     if (!m_dispatching)
         clear_error_messages();
 
-    cleanup cleanup([this]() { --m_dispatching; });
+    const bool saved_exclusion = m_exclude_from_last_command;
+    cleanup cleanup([this, saved_exclusion]()
+    {
+        m_exclude_from_last_command = saved_exclusion;
+        --m_dispatching;
+    });
+
     ++m_dispatching;
+    m_exclude_from_last_command = false;
 
     set_auto_clear_numeric_argument();
     clear_error_messages();
@@ -1889,7 +1902,7 @@ int32_t editor_context::dispatch(const cstring& sequence, int32_t key, const bin
                     if (ret == c_dispatch_request_quoted_insert)
                         m_quoted_insert_count = get_numeric_argument();
                     prefix_meta_dispatched = (func == prefix_meta);
-                    if (!prefix_meta_dispatched)
+                    if (!m_exclude_from_last_command)
                         set_last_command(name, func);
                 }
                 else
@@ -1903,6 +1916,7 @@ int32_t editor_context::dispatch(const cstring& sequence, int32_t key, const bin
         case binding_type::quoted_insert:
             {
                 ret = 0;
+                assert(!m_exclude_from_last_command);
                 set_last_command("quoted-insert", quoted_insert);
                 const char c = binding->get_char();
                 int32_t repeat = m_quoted_insert_count;
@@ -1938,7 +1952,8 @@ int32_t editor_context::dispatch(const cstring& sequence, int32_t key, const bin
             {
                 editor_command_func_t func = self_insert;
                 ret = func(*this, key, name, resolved);
-                set_last_command(name, func);
+                if (!m_exclude_from_last_command)
+                    set_last_command(name, func);
             }
         }
         else
