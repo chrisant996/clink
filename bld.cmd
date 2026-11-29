@@ -54,6 +54,8 @@ set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2019\BuildTools\MSBui
 if exist %__MSBUILD% goto gotmsbuild
 set __MSBUILD="%ProgramFiles(x86)%\MSBuild\Current\Bin\MSBuild.exe"
 if exist %__MSBUILD% goto gotmsbuild
+set __MSBUILD="%ProgramFiles%\MSBuild\18.0\Bin\MSBuild.exe"
+if exist %__MSBUILD% goto gotmsbuild
 set __MSBUILD="%ProgramFiles%\MSBuild\17.0\Bin\MSBuild.exe"
 if exist %__MSBUILD% goto gotmsbuild
 set __MSBUILD="%ProgramFiles(x86)%\MSBuild\15.0\Bin\MSBuild.exe"
@@ -115,11 +117,18 @@ goto :doarg
 if exist %__SLN% (
 	set __SLN="%__SLN%"
 	goto :nextarg
+) else if exist %__SLN%.slnx (
+	set __SLN="%__SLN%.slnx"
+	goto :nextarg
 ) else if exist %__SLN%.sln (
 	set __SLN="%__SLN%.sln"
 	goto :nextarg
 ) else if exist .build\vs2026\%__SLN% (
 	set __SLN=".build\vs2026\%__SLN%"
+	set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+	goto :nextarg
+) else if exist .build\vs2026\%__SLN%.slnx (
+	set __SLN=".build\vs2026\%__SLN%.slnx"
 	set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
 	goto :nextarg
 ) else if exist .build\vs2026\%__SLN%.sln (
