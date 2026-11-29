@@ -58,10 +58,24 @@ struct section
         tree_iter->m_active = true;
 
         get_outer_store() = this;
+
+        // Retain the executed section path after its scopes have ended, so
+        // that failure traces show accurate section context in which the
+        // failure occurred.  The outer store is incorrect for tracing during
+        // any outer code that runs after a section ends.
+        if (m_active)
+            get_trace_store() = this;
+    }
+
+    void leave() {
+        get_outer_store() = m_parent;
+        if (!m_parent)
+            get_trace_store() = nullptr;
     }
 
     static section*&    get_outer_store() { static section* section; return section; }
-    void                leave() { get_outer_store() = m_parent; }
+    static section*&    get_trace_store() { static section* section; return section; }
+
     explicit            operator bool () { return m_active; }
     const char*         m_name = "";
     section*            m_parent = nullptr;
@@ -259,7 +273,7 @@ inline void fail_no_throw(section* failed_section, const char* expr, const char*
 //------------------------------------------------------------------------------
 inline void fail(const char* expr, const char* file, int32 line)
 {
-    section* failed_section = clatch::section::get_outer_store();
+    section* failed_section = clatch::section::get_trace_store();
     fail_no_throw(failed_section, expr, file, line);
     throw std::exception();
 }
