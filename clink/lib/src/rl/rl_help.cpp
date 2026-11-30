@@ -62,6 +62,7 @@ enum keycat
     keycat_MAX,
 
     keycat_selectcomplete,
+    keycat_isearch,
 };
 
 //------------------------------------------------------------------------------
@@ -218,7 +219,7 @@ static const func_desc c_func_descriptions[] =
 #if 0
     { "forward-byte", clink_forward_byte, keycat_cursor, "Move forward a single byte, or insert suggestion" },
 #endif
-    // { "forward-search-history", rl_forward_search_history, keycat_history, "Incremental search forward starting at the current line and moving 'down' through the history as necessary.  Sets the marked region to the matched text" },
+    { "forward-search-history", forward_search_history, keycat_history, "Incremental search forward starting at the current line and moving 'down' through the history as necessary.  Sets the marked region to the matched text" },
     { "forward-char", clink_forward_char, keycat_cursor, "Move forward a character, or insert suggestion" },
     { "forward-word", clink_forward_word, keycat_cursor, "Move forward to the end of the next word, or insert next suggested word" },
     { "history-search-backward", history_search_backward, keycat_history, "Search backward through the history for the string of characters between the start of the current line and the cursor point.  The search string must match at the beginning of a history line.  This is a non-incremental search" },
@@ -251,7 +252,7 @@ static const func_desc c_func_descriptions[] =
     { "quoted-insert", tib::quoted_insert, keycat_basic, "Add the next character typed to the line verbatim" },
     { "re-read-init-file", re_read_init_file, keycat_misc, "Read in the contents of the INPUTRC file, and incorporate any bindings or variable assignments found there" },
     { "redraw-current-line", refresh_line, keycat_misc, "Refresh the current line" },
-    // { "reverse-search-history", rl_reverse_search_history, keycat_history, "Incremental search backward starting at the current line and moving 'up' through the history as necessary.  Sets the marked region to the matched text" },
+    { "reverse-search-history", reverse_search_history, keycat_history, "Incremental search backward starting at the current line and moving 'up' through the history as necessary.  Sets the marked region to the matched text" },
     { "revert-line", tib::undo_all, keycat_basic, "Undo all changes made to this line.  This is like executing the 'undo' command enough times to get back to the beginning" },
     { "self-insert", tib::self_insert },
     { "set-mark", tib::set_mark, keycat_misc, "Set the mark to the cursor point.  If a numeric argument is supplied, sets the mark to that position" },
@@ -426,6 +427,17 @@ static const func_desc c_func_descriptions[] =
     { "shell-expand-line", clink_expand_line },
 
     // CONTEXTUAL COMMANDS -- These only work in certain modes.
+
+    // Incremental history search commands.
+    { "isearch-backward", isearch_backward, keycat_isearch },
+    { "isearch-forward", isearch_forward, keycat_isearch },
+    { "isearch-backspace", isearch_backspace, keycat_isearch },
+    { "isearch-accept", isearch_accept, keycat_isearch },
+    { "isearch-cancel", isearch_cancel, keycat_isearch },
+    { "isearch-yank-word", isearch_yank_word, keycat_isearch },
+    { "isearch-yank-line", isearch_yank_line, keycat_isearch },
+    { "isearch-insert", isearch_insert, keycat_isearch },
+    { "isearch-quoted-insert", isearch_quoted_insert, keycat_isearch },
 
     // clink-select-complete commands.
     { "select-complete-next", selectcomplete_impl::cmd_next, keycat_selectcomplete },

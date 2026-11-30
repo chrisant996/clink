@@ -30,6 +30,8 @@ void history_list::clear()
     m_entries.clear();
     clear_saved_entry();
     m_needle.clear();
+    m_search_mode = history_search_mode::anchored;
+    m_search_caret = 0;
     m_last_found = nullptr;
 }
 
@@ -98,21 +100,25 @@ const char* history_list::get_line(int32 index) const
 }
 
 //------------------------------------------------------------------------------
-void history_list::init_search(const char* line, int32 caret, bool substring)
+void history_list::init_search(const char* line, int32 caret, history_search_mode mode, bool start_new)
 {
-    m_needle.clear();
-    m_substring = substring;
-    m_last_found = nullptr;
+    assert(caret >= 0);
+    caret = max(0, caret);
+    if (start_new || mode != m_search_mode)
+        m_search_caret = caret;
+    if (mode != m_search_mode)
+        m_last_found = nullptr;
+    m_search_mode = mode;
+
+    // nullptr for line means reuse the existing needle.
     if (!line)
         return;
 
-    assert(caret >= 0);
+    m_needle.clear();
+    m_last_found = nullptr;
     const auto len = str_len(line);
-    if (caret < 0)
-        caret = 0;
-    if (uint32(caret) > len)
-        caret = len;
-    m_needle.concat(line, caret);
+    const bool prefix = mode == history_search_mode::anchored || mode == history_search_mode::substring;
+    m_needle.concat(line, prefix ? min<uint32>(caret, len) : len);
 }
 
 //------------------------------------------------------------------------------
@@ -122,37 +128,85 @@ bool history_list::has_search_string() const
 }
 
 //------------------------------------------------------------------------------
-int32 history_list::search(int32 start, int32 direction, int32& new_caret) const
+int32 history_list::search(int32 start, int32 direction, int32& begin_pos, int32& end_pos, bool next) const
 {
-    assert(has_search_string());
+    const bool incremental = (m_search_mode == history_search_mode::incremental);
     if (!has_search_string())
+    {
+        if (incremental)
+        {
+            // Empty incremental search string is a no-op.
+            begin_pos = end_pos = m_search_caret;
+            return start;
+        }
+failed:
+        begin_pos = 0;
+        end_pos = 0;
         return -1;
+    }
 
-    // Skip past duplicates.
-    const char* line;
+    const bool substring = (m_search_mode != history_search_mode::anchored);
+    const char* skip = incremental ? get_line(start) : m_last_found;
+    bool first = incremental;
     while (true)
     {
         // TODO: check for signaled.
 
-        start += direction;
-        line = get_line(start);
-        if (!line)
-            return -1;
+        if (!first)
+            start += direction;
 
-        if (m_last_found && strcmp(line, m_last_found) == 0)
+        // Get the candidate line.
+        const char* line = get_line(start);
+        if (!line)
+        {
+            // The new input position is past the last history entry.
+            if (first && start == length())
+            {
+                first = false;
+                continue;
+            }
+            goto failed;
+        }
+
+        // Skip past duplicates.
+        if (!first && skip && strcmp(line, skip) == 0)
             continue;
 
         // Compare the search string with the candidate line.
         bool match = false;
-        if (m_substring)
+        if (substring)
         {
-            for (str_iter iter(line); iter.more(); iter.next())
+            const char* begin = line;
+            size_t length = -1;
+            if (first)
             {
-                const auto cmp = str_compare(iter.get_pointer(), m_needle.c_str());
-                if (cmp < 0 || cmp == m_needle.length())
+                str_iter caret(line + min<int32>(m_search_caret, str_len(line)));
+                if (direction < 0)
+                {
+                    if (!next)
+                        caret.next();
+                    length = caret.get_pointer() - line;
+                }
+                else
+                {
+                    if (next)
+                        caret.next();
+                    begin = caret.get_pointer();
+                }
+            }
+
+            for (str_iter iter(begin, length); iter.more(); iter.next())
+            {
+                const auto pos = int32(iter.get_pointer() - line);
+                // Bound candidate starts, but let matches extend past the bound.
+                str_iter candidate(iter.get_pointer());
+                str_iter needle(m_needle.c_str());
+                str_compare(candidate, needle);
+                if (!needle.more())
                 {
                     match = true;
-                    new_caret = int32(iter.get_pointer() - line);
+                    end_pos = int32(candidate.get_pointer() - line);
+                    begin_pos = pos;
                     // Backwards search keeps going to make sure it gets the
                     // last match on the line.
                     if (direction >= 0)
@@ -164,13 +218,18 @@ int32 history_list::search(int32 start, int32 direction, int32& new_caret) const
         {
             const auto cmp = str_compare(line, m_needle.c_str());
             match = (cmp < 0 || cmp == m_needle.length());
-            new_caret = m_needle.length();
+            begin_pos = 0;
+            end_pos = m_needle.length();
         }
+
         if (match)
         {
             m_last_found = line;
+            m_search_caret = begin_pos;
             return start;
         }
+
+        first = false;
     }
 }
 

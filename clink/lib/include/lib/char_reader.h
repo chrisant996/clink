@@ -33,7 +33,8 @@ using read_number_change_callback = std::function<void(int32)>;
 // Pass the result from the current editor_module::on_input() invocation.
 // The callback runs once on success, invalid UTF-8, or cancellation.  ASCII
 // control bytes are accepted except Esc and Ctrl-G, which cancel the read.
-bool read_one_codepoint(editor_module::result& result, char_reader_callback callback);
+// Literal reads accept those bytes too, including physical Escape.
+bool read_one_codepoint(editor_module::result& result, char_reader_callback callback, bool literal=false);
 
 //------------------------------------------------------------------------------
 // Reads decimal digits until Enter, Esc, or Ctrl+G.  Backspace removes a

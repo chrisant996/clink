@@ -10,7 +10,7 @@
 class char_reader_impl : public editor_module
 {
 public:
-    bool            activate(result& result, char_reader_callback callback);
+    bool            activate(result& result, char_reader_callback callback, bool literal);
     bool            activate_number(result& result, read_number_callback callback,
                                     read_number_change_callback on_change, int32 max_number);
     bool            is_active() const;
@@ -36,7 +36,9 @@ private:
     char_reader_callback m_callback;
     read_number_callback m_number_callback;
     read_number_change_callback m_number_change;
+    bool            m_literal = false;
     int32           m_bind_group = -1;
+    int32           m_literal_bind_group = -1;
     int32           m_number_bind_group = -1;
     int32           m_prev_bind_group = -1;
     int32           m_number = -1;

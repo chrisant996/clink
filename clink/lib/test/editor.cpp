@@ -163,6 +163,30 @@ TEST_CASE("keyboard macro : record")
 }
 
 //------------------------------------------------------------------------------
+TEST_CASE("keyboard macro : incomplete dispatch")
+{
+    line_editor_tester tester;
+    REQUIRE(tester.get_editor()->update());
+    tib::binding_resolver resolver;
+    resolver.add_target(g_tib->weak_from_this());
+    auto recorder = resolver.get_macro_recorder();
+    REQUIRE(recorder->start_kbd_macro(false));
+    REQUIRE(resolver.step('x').dispatch());
+
+    // Neither a prefix nor a timeout without a complete binding is a dispatch.
+    auto prefix = resolver.step('\x18');
+    REQUIRE(prefix.more());
+    REQUIRE(!prefix.dispatch());
+    auto timeout = resolver.resolve_pending();
+    REQUIRE(timeout.more());
+    REQUIRE(!timeout.dispatch());
+    REQUIRE(g_tib->get_text() == "x");
+    REQUIRE(recorder->discard_last_recorded_keyseq());
+    REQUIRE(recorder->end_kbd_macro());
+    REQUIRE(recorder->get_last_kbd_macro().empty());
+}
+
+//------------------------------------------------------------------------------
 TEST_CASE("keyboard macro : print")
 {
     line_editor_tester tester;

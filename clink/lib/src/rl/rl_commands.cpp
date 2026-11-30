@@ -1467,22 +1467,22 @@ ding:
 }
 
 //------------------------------------------------------------------------------
-enum class history_search_mode { anchored, substring, noninc };
-static int32_t do_search_history(tib::editor_context& ctx, int32_t count, history_search_mode mode, const tib::cstring* search_string=nullptr, bool next=false, bool* matched=nullptr) noexcept
+static bool do_search_history(tib::editor_context& ctx, int32_t count, history_search_mode mode, const tib::cstring* search_string=nullptr, bool next=false) noexcept
 {
     if (!count)
-        return 0;
+        return false;
 
     assert(!ctx.is_read_parameter());
     if (ctx.is_read_parameter())
     {
 ding:
         tib::ding();
-        return 0;
+        return false;
     }
 
+    const bool incremental = (mode == history_search_mode::incremental);
     history_list* list = history_list::get();
-    if (list->length() <= 0)
+    if (list->length() <= 0 && !incremental)
         goto ding;
 
     const auto last_func = ctx.get_last_command_func();
@@ -1500,22 +1500,21 @@ ding:
             search_string = &ctx.get_text();
         break;
     case history_search_mode::noninc:
+    case history_search_mode::incremental:
         // Uses search_string as-is.
         break;
     }
 
     const bool substring = (mode != history_search_mode::anchored);
-    if (search_string)
-    {
-        const auto search_len = (mode == history_search_mode::noninc) ? int32(search_string->length()) : ctx.get_caret();
-        list->init_search(search_string->c_str(), search_len, substring);
-    }
+    list->init_search(search_string ? search_string->c_str() : nullptr, ctx.get_caret(), mode, !incremental);
 
-    if (!list->has_search_string())
+    if (!incremental && !list->has_search_string())
     {
         if (mode == history_search_mode::noninc)
             goto ding;
-        return do_navigate_history(ctx, count);
+        const auto old_index = list->get_index();
+        do_navigate_history(ctx, count);
+        return list->get_index() != old_index;
     }
 
     if (history_prev_use_curr)
@@ -1528,20 +1527,36 @@ ding:
     const auto old_index = list->get_index();
     auto new_index = old_index;
     tib::textpos_t new_caret = -1;
-    while (count)
+    tib::textpos_t new_mark = -1;
+    if (mode == history_search_mode::incremental)
     {
-        // TODO: check for signaled.
-
-        const auto found = list->search(new_index, direction, new_caret);
+        const auto found = list->search(old_index, direction, new_caret, new_mark, next);
         if (found < 0)
-            break;
+            return false;
 
         new_index = found;
-        count -= direction;
+        ctx.set_mark_active(!!_rl_enable_active_region && new_caret != new_mark);
+        ctx.clear_auto_deactivate_mark();
     }
+    else
+    {
+        while (count)
+        {
+            // TODO: check for signaled.
 
-    if (old_index == new_index)
-        goto ding;
+            const auto found = list->search(new_index, direction, new_caret, new_mark);
+            if (found < 0)
+                break;
+
+            new_index = found;
+            if (!substring)
+                new_caret = new_mark;
+            count -= direction;
+        }
+
+        if (old_index == new_index)
+            goto ding;
+    }
 
     replace_from_history(new_index);
 
@@ -1549,9 +1564,7 @@ ding:
     bool swap;
     if (substring)
     {
-        mark = new_caret + list->get_search_len();
-        if (new_caret < 0)
-            new_caret = mark;
+        mark = new_mark;
         swap = !!_rl_history_point_at_end_of_substring_search;
     }
     else
@@ -1563,7 +1576,7 @@ ding:
         std::swap(new_caret, mark);
     ctx.set_caret(new_caret);
     ctx.set_mark(mark);
-    return 0;
+    return true;
 }
 
 //------------------------------------------------------------------------------
@@ -1584,7 +1597,8 @@ static int32_t noninc_search_accept(tib::editor_context& ctx, int32_t, const cha
     }
 
     const auto count = ctx.get_numeric_argument();
-    return do_search_history(ctx, reverse ? -count : count, history_search_mode::noninc, &search_string);
+    do_search_history(ctx, reverse ? -count : count, history_search_mode::noninc, &search_string);
+    return 0;
 }
 
 //------------------------------------------------------------------------------
@@ -1699,25 +1713,29 @@ int32_t get_previous_history(tib::editor_context& ctx, int32_t key, const char* 
 //------------------------------------------------------------------------------
 int32_t history_search_backward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    return do_search_history(ctx, -ctx.get_numeric_argument(), history_search_mode::anchored);
+    do_search_history(ctx, -ctx.get_numeric_argument(), history_search_mode::anchored);
+    return 0;
 }
 
 //------------------------------------------------------------------------------
 int32_t history_search_forward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    return do_search_history(ctx, ctx.get_numeric_argument(), history_search_mode::anchored);
+    do_search_history(ctx, ctx.get_numeric_argument(), history_search_mode::anchored);
+    return 0;
 }
 
 //------------------------------------------------------------------------------
 int32_t history_substr_search_backward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    return do_search_history(ctx, -ctx.get_numeric_argument(), history_search_mode::substring);
+    do_search_history(ctx, -ctx.get_numeric_argument(), history_search_mode::substring);
+    return 0;
 }
 
 //------------------------------------------------------------------------------
 int32_t history_substr_search_forward(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    return do_search_history(ctx, ctx.get_numeric_argument(), history_search_mode::substring);
+    do_search_history(ctx, ctx.get_numeric_argument(), history_search_mode::substring);
+    return 0;
 }
 
 //------------------------------------------------------------------------------
@@ -1735,13 +1753,441 @@ int32_t noninc_forward_search(tib::editor_context& ctx, int32_t key, const char*
 //------------------------------------------------------------------------------
 int32_t noninc_reverse_search_again(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    return do_search_history(ctx, -ctx.get_numeric_argument(), history_search_mode::noninc);
+    do_search_history(ctx, -ctx.get_numeric_argument(), history_search_mode::noninc);
+    return 0;
 }
 
 //------------------------------------------------------------------------------
 int32_t noninc_forward_search_again(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    return do_search_history(ctx, ctx.get_numeric_argument(), history_search_mode::noninc);
+    do_search_history(ctx, ctx.get_numeric_argument(), history_search_mode::noninc);
+    return 0;
+}
+
+
+
+//------------------------------------------------------------------------------
+struct inc_search_state
+{
+    tib::binding_handle bindings;
+    tib::cstring        original_text;
+    tib::cstring        needle;
+    tib::textpos_t      original_caret = 0;
+    tib::textpos_t      original_mark = 0;
+    int32               original_index = 0;
+    int32               direction = -1;
+    bool                failed = false;
+    bool                suggestions_paused = false;
+};
+static std::unique_ptr<inc_search_state> s_inc_search_state;
+static tib::cstring s_last_inc_search_needle;
+
+//------------------------------------------------------------------------------
+static void set_inc_search_message(tib::editor_context& ctx)
+{
+    const auto& search = *s_inc_search_state;
+
+    tib::cstring message;
+    message.append(search.failed ? "(failed " : "(");
+    message.append(search.direction < 0 ? "reverse-i-search)`" : "i-search)`");
+
+    for (str_iter iter(search.needle.c_str()); iter.more();)
+    {
+        const auto ptr = iter.get_pointer();
+        const auto c = iter.next();
+        if (c < 0x20 || c == 0x7f)
+        {
+            message.append("^", 1);
+            const char display = c == 0x7f ? '?' : char(c + '@');
+            message.append(&display, 1);
+        }
+        else
+        {
+            message.append(ptr, iter.get_pointer() - ptr);
+        }
+    }
+
+    message.append("': ");
+
+    ctx.set_message_text(message.c_str(), cell_count(message.c_str()));
+}
+
+//------------------------------------------------------------------------------
+void end_inc_search_history(bool cancel)
+{
+    if (!s_inc_search_state)
+        return;
+
+    auto search = std::move(s_inc_search_state);
+    const auto target = search->bindings.get_target();
+    search->bindings.remove();
+    pause_suggestions(search->suggestions_paused);
+    if (!target)
+        return;
+
+    auto& ctx = *static_cast<tib::editor_context*>(target.get());
+    if (cancel)
+    {
+        ctx.remove_text(0, -1);
+        ctx.insert_text(search->original_text.c_str(), search->original_text.length());
+        ctx.set_caret(search->original_caret);
+        ctx.set_mark(search->original_mark);
+        auto* list = history_list::get();
+        list->set_index(search->original_index);
+        if (search->original_index == list->length())
+            list->clear_saved_entry();
+    }
+    else
+    {
+        dbg_ignore_scope(snapshot, "s_last_inc_search_needle");
+        s_last_inc_search_needle = search->needle;
+    }
+
+    ctx.set_mark_active(false);
+    ctx.set_message_text(nullptr, 0);
+}
+
+//------------------------------------------------------------------------------
+static void update_inc_search(tib::editor_context& ctx, bool next=false)
+{
+    auto& search = *s_inc_search_state;
+    search.failed = !do_search_history(ctx, search.direction, history_search_mode::incremental, &search.needle, next);
+    if (search.failed)
+    {
+        ctx.set_mark_active(false);
+        tib::ding();
+    }
+    set_inc_search_message(ctx);
+}
+
+//------------------------------------------------------------------------------
+bool is_inc_search_history_active()
+{
+    return s_inc_search_state && s_inc_search_state->bindings;
+}
+
+//------------------------------------------------------------------------------
+bool do_inc_search_self_insert(tib::editor_context& ctx, const char* text, size_t len)
+{
+    if (!is_inc_search_history_active())
+        return false;
+
+    s_inc_search_state->needle.append(text, len);
+    update_inc_search(ctx);
+    return true;
+}
+
+//------------------------------------------------------------------------------
+void on_inc_search_fallback(const tib::binding_handle& handle)
+{
+    if (s_inc_search_state && handle == s_inc_search_state->bindings)
+        end_inc_search_history();
+}
+
+//------------------------------------------------------------------------------
+static int32_t extend_inc_search(tib::editor_context& ctx, bool line)
+{
+    if (!is_inc_search_history_active())
+    {
+ding:
+        tib::ding();
+        return 0;
+    }
+
+    const auto& text = ctx.get_text();
+    const auto begin = s_inc_search_state->needle.empty() ? ctx.get_caret() : ctx.get_mark();
+    auto end = int32(text.length());
+    if (!line)
+    {
+        end = begin;
+        tib::pos_mover(text.c_str(), text.length(), end, true, 1);
+    }
+    if (end == begin)
+        goto ding;
+
+    s_inc_search_state->needle.append(text.c_str() + begin, end - begin);
+    update_inc_search(ctx);
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+static int32_t repeat_inc_search(tib::editor_context& ctx, int32 direction)
+{
+    if (!is_inc_search_history_active())
+    {
+        tib::ding();
+        return 0;
+    }
+
+    auto& search = *s_inc_search_state;
+    bool next = direction == search.direction;
+    search.direction = direction;
+    if (search.needle.empty())
+    {
+        if (!next || s_last_inc_search_needle.empty())
+        {
+            set_inc_search_message(ctx);
+            return 0;
+        }
+        search.needle = s_last_inc_search_needle;
+        next = false;
+    }
+
+    update_inc_search(ctx, next);
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+static void finish_inc_search_quoted_insert(const std::weak_ptr<tib::dispatcher_target>& owner, char_reader_result result)
+{
+    const auto target = owner.lock();
+    if (!target)
+    {
+ding:
+        tib::ding();
+        return;
+    }
+
+    auto& ctx = *static_cast<tib::editor_context*>(target.get());
+    if (!is_inc_search_history_active())
+        goto ding;
+
+    if (!result.success || result.utf8.empty() || !*result.utf8.c_str())
+        goto ding;
+
+    do_inc_search_self_insert(ctx, result.utf8.c_str(), result.utf8.length());
+}
+
+//------------------------------------------------------------------------------
+int32_t isearch_backward(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding*) noexcept
+{
+    return repeat_inc_search(ctx, -1);
+}
+
+//------------------------------------------------------------------------------
+int32_t isearch_forward(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding*) noexcept
+{
+    return repeat_inc_search(ctx, 1);
+}
+
+//------------------------------------------------------------------------------
+int32_t isearch_backspace(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding*) noexcept
+{
+    if (!is_inc_search_history_active() || s_inc_search_state->needle.empty())
+    {
+        tib::ding();
+        return 0;
+    }
+
+    auto& needle = s_inc_search_state->needle;
+    needle.set_length(tib::backward_one_grapheme(needle.c_str(), needle.length(), uint32(needle.length())));
+    update_inc_search(ctx);
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+int32_t isearch_accept(tib::editor_context&, int32_t, const char*, const tib::resolved_binding*) noexcept
+{
+    if (!is_inc_search_history_active())
+    {
+        tib::ding();
+        return 0;
+    }
+
+    end_inc_search_history();
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+int32_t isearch_cancel(tib::editor_context&, int32_t, const char*, const tib::resolved_binding*) noexcept
+{
+    if (!is_inc_search_history_active())
+    {
+        tib::ding();
+        return 0;
+    }
+
+    end_inc_search_history(true);
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+int32_t isearch_yank_word(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding*) noexcept
+{
+    return extend_inc_search(ctx, false/*line*/);
+}
+
+//------------------------------------------------------------------------------
+int32_t isearch_yank_line(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding*) noexcept
+{
+    return extend_inc_search(ctx, true/*line*/);
+}
+
+//------------------------------------------------------------------------------
+int32_t isearch_insert(tib::editor_context& ctx, int32_t key, const char*, const tib::resolved_binding* resolved) noexcept
+{
+    const char c = char(key);
+    const char* keyseq = resolved ? resolved->sequence.c_str() : &c;
+    const size_t len = resolved ? resolved->sequence.length() : 1;
+    do_inc_search_self_insert(ctx, keyseq, len);
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+int32_t isearch_quoted_insert(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding*) noexcept
+{
+    if (!is_inc_search_history_active() || !g_result)
+    {
+ding:
+        tib::ding();
+        return 0;
+    }
+
+    const auto owner = ctx.weak_from_this();
+    const auto callback = [owner](char_reader_result result)
+    {
+        finish_inc_search_quoted_insert(owner, std::move(result));
+    };
+
+    if (!read_one_codepoint(*g_result, callback, true/*literal*/))
+        goto ding;
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+struct inc_search_binding
+{
+    const char* command;
+    const char* search_command;
+    const char* special_key;
+};
+static constexpr inc_search_binding c_inc_search_bindings[] =
+{
+    //{ "bracketed-paste-begin",  "isearch-bracketed-paste-begin", nullptr },
+    { "reverse-search-history", "isearch-backward",              nullptr },
+    { "forward-search-history", "isearch-forward",               nullptr },
+    { "backward-delete-char",   "isearch-backspace",             nullptr },
+    { "abort",                  "isearch-cancel",                "\x07" },
+    { "unix-word-rubout",       "isearch-yank-word",             "\x17" },
+    { "yank",                   "isearch-yank-line",             "\x19" },
+    { "quoted-insert",          "isearch-quoted-insert",         "\x16" },
+    { "self-insert",            "isearch-insert",                nullptr },
+};
+
+//------------------------------------------------------------------------------
+static const inc_search_binding* find_inc_search_binding(const tib::binding_target& target)
+{
+    for (const auto& binding : c_inc_search_bindings)
+        if (target.is_func_name(binding.command))
+            return &binding;
+    return nullptr;
+}
+
+//------------------------------------------------------------------------------
+static std::shared_ptr<tib::key_table> make_inc_search_key_table(tib::editor_context& ctx)
+{
+    auto table = std::make_shared<tib::key_table>(true);
+
+    // Add the isearch terminators.  Physical Escape has its own sequence in
+    // Clink.  Keep raw ESC available as the prefix of normal terminal keys so
+    // they can cross the fallback.
+    const char* terminators = _rl_isearch_terminators ? _rl_isearch_terminators : "\x1b\n";
+    const char* esc = get_bindable_esc();
+    const auto accept = tib::binding_target_func("isearch-accept");
+    for (const char* term = terminators; *term; ++term)
+    {
+        if (*term != '\x1b' || !esc)
+            table->add(term, 1, accept);
+    }
+    if (esc && strchr(terminators, '\x1b'))
+        table->add(esc, accept);
+
+    // Certain keys have default isearch actions.
+    for (const auto& special : c_inc_search_bindings)
+    {
+        if (special.special_key)
+            table->add(special.special_key, tib::binding_target_func(special.search_command));
+    }
+
+    // Add aliases for certain commands that get mapped to isearch commands.
+    for (const auto& group : ctx.get_bindings())
+    {
+        for (const auto& bindings : *group.tables)
+        {
+            for (const auto& binding : *bindings)
+            {
+                if (binding.pattern)
+                    continue;
+
+                // Only look up relevant bindings.
+                const auto* command = find_inc_search_binding(binding.target);
+                if (!command)
+                    continue;
+
+                // Only copy bindings effective in the current binding stack.
+                const auto resolved = ctx.lookup_keyseq(binding.sequence.c_str(), binding.sequence.length());
+                if (resolved.outcome != tib::dispatch_outcome::match ||
+                    !(resolved.sequence == binding.sequence) ||
+                    !(resolved.binding_target == binding.target))
+                    continue;
+                if (binding.sequence.length() == 1 &&
+                    binding.target.is_func_name("self-insert") &&
+                    strchr(terminators, *binding.sequence.c_str()))
+                    continue;
+
+                table->add(binding.sequence.c_str(), binding.sequence.length(), tib::binding_target_func(command->search_command));
+            }
+        }
+    }
+
+    return table;
+}
+
+//------------------------------------------------------------------------------
+static int32_t do_inc_search_history(tib::editor_context& ctx, int32 direction) noexcept
+{
+    if (!direction || ctx.is_read_parameter())
+    {
+        tib::ding();
+        return 0;
+    }
+
+    if (is_inc_search_history_active())
+        return repeat_inc_search(ctx, direction < 0 ? -1 : 1);
+
+    end_inc_search_history();
+    auto bindings = make_inc_search_key_table(ctx);
+
+    auto* list = history_list::get();
+    if (history_prev_use_curr)
+        list->reset_cursor();
+
+    s_inc_search_state = std::make_unique<inc_search_state>();
+    auto& search = *s_inc_search_state;
+    search.original_text = ctx.get_text();
+    search.original_caret = ctx.get_caret();
+    search.original_mark = ctx.get_mark();
+    search.original_index = list->get_index();
+    search.direction = direction < 0 ? -1 : 1;
+    search.suggestions_paused = pause_suggestions(true);
+    search.bindings = ctx.add_bindings(std::move(bindings), tib::binding_policy::fallback);
+    list->init_search("", ctx.get_caret(), history_search_mode::incremental);
+
+    set_inc_search_message(ctx);
+    ctx.set_mark_active(false);
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+int32_t reverse_search_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return do_inc_search_history(ctx, -ctx.get_numeric_argument());
+}
+
+//------------------------------------------------------------------------------
+int32_t forward_search_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return do_inc_search_history(ctx, ctx.get_numeric_argument());
 }
 
 
@@ -2777,9 +3223,9 @@ int32_t skip_csi_sequence(tib::editor_context& ctx, int32_t key, const char* nam
 }
 
 //------------------------------------------------------------------------------
-int32_t print_last_kbd_macro(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding* resolved) noexcept
+int32_t print_last_kbd_macro(tib::editor_context&, int32_t, const char*, const tib::resolved_binding* resolved) noexcept
 {
-    auto recorder = resolved ? resolved->get_macro_recorder() : nullptr;
+    const auto recorder = resolved ? resolved->get_macro_recorder() : nullptr;
     if (!recorder || !recorder->has_last_kbd_macro())
     {
         tib::ding();

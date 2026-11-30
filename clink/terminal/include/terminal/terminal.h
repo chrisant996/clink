@@ -84,6 +84,7 @@ public:
     bool                dispatch_timeout();
     void                dispatch(uint8 key);
     void                reset_dispatch();
+    std::shared_ptr<tib::macro_recorder> get_macro_recorder_if_recording() const { return m_resolver.get_macro_recorder_if_recording(); }
 
     void                set_chord(const char* keys, uint32 len);
     bool                has_chord() const { return m_chord_len != 0; }

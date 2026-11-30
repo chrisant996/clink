@@ -1721,7 +1721,7 @@ static void init_emacs_standard_binds(bool force=false)
         { "\\C-o",          "operate-and-get-next" },   // Ctrl-O
         { "\\C-p",          "previous-history" },       // Ctrl-P
         { "\\C-q",          "quoted-insert" },          // Ctrl-Q
-        { "\\C-e",          "reverse-search-history" }, // Ctrl-R
+        { "\\C-r",          "reverse-search-history" }, // Ctrl-R
         { "\\C-s",          "forward-search-history" }, // Ctrl-S
         { "\\C-t",          "transpose-chars" },        // Ctrl-T
         { "\\C-u",          "unix-line-discard" },      // Ctrl-U
@@ -2644,7 +2644,7 @@ bool rl_module::translate(const char* seq, int32 len, str_base& out)
                 return true;
         }
     }
-    else if (RL_ISSTATE(RL_STATE_ISEARCH) || g_tib->is_read_parameter())
+    else if (g_tib->is_read_parameter())
     {
         if (strcmp(seq, bindableEsc) == 0)
         {
@@ -3069,6 +3069,8 @@ void rl_module::on_end_line()
         return;
 
     s_suggestion.clear(false/*redraw*/);
+// BUGBUG: for real?  What about clink-select-complete?
+    end_inc_search_history();
 
     if (!m_done)
         done(g_tib->get_text().c_str());

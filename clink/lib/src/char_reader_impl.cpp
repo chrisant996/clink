@@ -13,6 +13,7 @@
 enum {
     bind_id_catchall = 1,
     bind_id_codepoint_cancel,
+    bind_id_codepoint_escape,
     bind_id_number_input,
     bind_id_number_backspace,
     bind_id_number_enter,
@@ -23,15 +24,17 @@ enum {
 static char_reader_impl* s_char_reader = nullptr;
 
 //------------------------------------------------------------------------------
-bool char_reader_impl::activate(result& result, char_reader_callback callback)
+bool char_reader_impl::activate(result& result, char_reader_callback callback, bool literal)
 {
-    if (s_char_reader != this || m_bind_group < 0 || is_active() || !callback)
+    const auto bind_group = literal ? m_literal_bind_group : m_bind_group;
+    if (s_char_reader != this || bind_group < 0 || is_active() || !callback)
         return false;
 
     clear_bytes();
     m_mode = mode::codepoint;
     m_callback = std::move(callback);
-    m_prev_bind_group = result.set_bind_group(m_bind_group);
+    m_literal = literal;
+    m_prev_bind_group = result.set_bind_group(bind_group);
     g_terminal->only_simple_input(true);
     return true;
 }
@@ -66,6 +69,12 @@ void char_reader_impl::bind_input(binder& binder)
         binder.bind(m_bind_group, esc, bind_id_codepoint_cancel);
     binder.bind(m_bind_group, "", bind_id_catchall);
 
+    m_literal_bind_group = binder.create_group("literal_char_reader");
+    binder.bind(m_literal_bind_group, "\\e", bind_id_codepoint_escape);
+    if (const char* esc = get_bindable_esc())
+        binder.bind(m_literal_bind_group, esc, bind_id_codepoint_escape);
+    binder.bind(m_literal_bind_group, "", bind_id_catchall);
+
     m_number_bind_group = binder.create_group("read_number");
     binder.bind(m_number_bind_group, "\\r", bind_id_number_enter);
     binder.bind(m_number_bind_group, "\\n", bind_id_number_enter);
@@ -99,8 +108,24 @@ void char_reader_impl::on_need_input(int32& bind_group)
 }
 
 //------------------------------------------------------------------------------
+// BUGBUG: I accidentally let AI use Clink's binding_resolver for the
+// char_reader_impl; this is a completely wrong approach, as Clink's
+// binding_resolver and on_input will be eliminated.
 void char_reader_impl::on_input(const input& input, result& result, const context& context)
 {
+    assert(is_active());
+    if (!is_active())
+        return;
+
+// BUGBUG: the only reason this needs to explicitly record macro input (if
+// indeed it actually needs to) is because of going through Clink's module
+// routing, which isn't correct in the first place.
+    // This reader consumes input through Clink's module routing instead of
+    // Tib's binding resolver.  Record it on the same input stream here.
+    if (auto recorder = g_terminal->get_macro_recorder_if_recording())
+        if (!recorder->record_kbd_macro_input(input.keys, input.len))
+            tib::ding();
+
     if (m_mode == mode::number)
     {
         on_number_input(input, result);
@@ -120,10 +145,14 @@ void char_reader_impl::on_input(const input& input, result& result, const contex
 
     // The catchall normally yields one byte.  Check every byte in case a
     // terminal binding later starts delivering a whole sequence.
-    for (uint32 i = 0; i < input.len; ++i)
+// BUGBUG: nope, wrong, this unconditionally changes how ESC is processed.
+// BUGBUG: also, get_bindable_esc() means 1 can be the wrong length.
+    const bool escape = input.id == bind_id_codepoint_escape;
+    const auto length = escape ? 1 : input.len;
+    for (uint32 i = 0; i < length; ++i)
     {
-        const uint8 byte = uint8(input.keys[i]);
-        if (byte == 0x07 || byte == 0x1b)
+        const uint8 byte = escape ? 0x1b : uint8(input.keys[i]);
+        if (!m_literal && (byte == 0x07 || byte == 0x1b))
         {
             result.set_bind_group(m_prev_bind_group);
             m_prev_bind_group = -1;
@@ -308,6 +337,7 @@ void char_reader_impl::finish(bool success)
             auto callback = std::move(m_callback);
 
             clear_bytes();
+            m_literal = false;
             m_callback = nullptr;
             m_mode = mode::none;
 
@@ -363,12 +393,12 @@ bool is_char_reader_active()
 }
 
 //------------------------------------------------------------------------------
-bool read_one_codepoint(editor_module::result& result, char_reader_callback callback)
+bool read_one_codepoint(editor_module::result& result, char_reader_callback callback, bool literal)
 {
     if (!s_char_reader)
         return false;
 
-    return s_char_reader->activate(result, std::move(callback));
+    return s_char_reader->activate(result, std::move(callback), literal);
 }
 
 //------------------------------------------------------------------------------

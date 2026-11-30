@@ -130,3 +130,7 @@ typedef const char* two_strings[2];
 extern "C" void clink_bind_list(const two_strings* list, int table);
 extern "C" void set_key_table(int table);
 extern "C" int get_key_table(void);
+
+//------------------------------------------------------------------------------
+extern "C" char *rl_variable_value (const char *);
+extern "C" int rl_variable_bind (const char *, const char *);

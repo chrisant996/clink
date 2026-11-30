@@ -44,6 +44,8 @@ void reset_tib()
 #ifdef TIB_TODO
     rl_callback_handler_remove();
 #else
+// BUGBUG: for real?  What about clink-select-complete?
+    end_inc_search_history();
     g_tib->initialize();
 #endif
 }
@@ -383,12 +385,20 @@ void rl_sync_with_clink::verify()
 //------------------------------------------------------------------------------
 int32_t clink_tib::dispatch(const tib::cstring& sequence, int32_t key, const tib::binding_target* binding, const tib::resolved_binding* resolved) noexcept
 {
-    if ((!binding || !*binding) &&
-        is_select_complete_active() &&
-        tib::is_self_insertable(key) &&
-        do_select_complete_self_insert(sequence.c_str(), sequence.length()))
+    if ((!binding || !*binding) && tib::is_self_insertable(key))
     {
-        return 0;
+// PERF: may be worth having a global flag that's kept in sync with which
+// special input mode(s) are active.
+        if (is_select_complete_active())
+        {
+            if (do_select_complete_self_insert(sequence.c_str(), sequence.length()))
+                return 0;
+        }
+        else if (is_inc_search_history_active())
+        {
+            if (do_inc_search_self_insert(*this, sequence.c_str(), sequence.length()))
+                return 0;
+        }
     }
 
     return base::dispatch(sequence, key, binding, resolved);
@@ -397,8 +407,11 @@ int32_t clink_tib::dispatch(const tib::cstring& sequence, int32_t key, const tib
 //------------------------------------------------------------------------------
 void clink_tib::on_binding_fallback(const tib::binding_handle& handle_crossed) noexcept
 {
-    if (is_select_complete_active())
-        on_select_complete_fallback(handle_crossed);
+    on_select_complete_fallback(handle_crossed);
+    on_inc_search_fallback(handle_crossed);
+
+    // editor_context owns the numeric-argument fallback boundary.
+    base::on_binding_fallback(handle_crossed);
 }
 
 

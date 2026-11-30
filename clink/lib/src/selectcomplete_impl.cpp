@@ -2251,16 +2251,16 @@ bool selectcomplete_impl::accepts_mouse_input(mouse_input_type type) const
 //------------------------------------------------------------------------------
 void selectcomplete_impl::on_binding_fallback(const tib::binding_handle& handle_crossed)
 {
+    if (handle_crossed != m_bindings)
+        return;
+
     assert(is_active());
     if (!is_active())
         return;
 
-    if (handle_crossed == m_bindings)
-    {
-        // The key sequence being dispatched is from a different key table, so
-        // cancel the select-complete mode.
-        cancel(true/*can_reactivate*/);
-    }
+    // The key sequence being dispatched is from a different key table, so
+    // cancel the select-complete mode.
+    cancel(true/*can_reactivate*/);
 }
 
 

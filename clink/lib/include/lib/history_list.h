@@ -24,6 +24,8 @@ struct hist_entry
 typedef std::vector<std::unique_ptr<hist_entry>> history_entries;
 constexpr uint32 history_base = 1;
 
+enum class history_search_mode { anchored, substring, noninc, incremental };
+
 //------------------------------------------------------------------------------
 class history_list : public singleton<history_list>
 {
@@ -47,10 +49,17 @@ public:
     const char*                 get_line(int32 index) const;
 
     // Searching.
-    void                        init_search(const char* line, int32 caret, bool substring);
+    // Anchored and substring searches use the prefix ending at caret; other
+    // modes use the whole needle.  nullptr retains the previous needle.
+    // start_new initializes the effective caret; false retains it when
+    // continuing a search in the same mode, even with an empty needle.
+    void                        init_search(const char* line, int32 caret, history_search_mode mode, bool start_new=true);
     bool                        has_search_string() const;
     int32                       get_search_len() const { return int32(m_needle.length()); }
-    int32                       search(int32 start, int32 direction, int32& new_caret) const;
+    // Incremental searches re-search the starting entry.  next skips the
+    // current occurrence; otherwise include the effective caret.  An empty
+    // incremental needle matches at the effective caret without advancing.
+    int32                       search(int32 start, int32 direction, int32& begin_pos, int32& end_pos, bool next=false) const;
 
     // Saved entry.
     void                        clear_saved_entry();
@@ -70,7 +79,8 @@ private:
     std::unique_ptr<hist_entry> m_saved;
 
     str_moveable                m_needle;
-    bool                        m_substring = false;
+    history_search_mode         m_search_mode = history_search_mode::anchored;
+    mutable int32               m_search_caret = 0;
     mutable const char*         m_last_found = nullptr; // Borrowed from m_entries.
 };
 
