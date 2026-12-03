@@ -26,6 +26,7 @@ set __CONFIG=%__debug_config%
 set __PLATFORM=%__x64_platform%
 set __TARGETS=
 set __SLN=
+set __FINDSLN=
 set __MSBUILD=
 
 set __DEFAULTCONFIG=%__CONFIG%
@@ -68,105 +69,69 @@ set __MSBUILD=
 
 rem -- Try to find solution file.
 
-if exist *.slnx (
-	for %%a in (*.slnx) do (
-		set __SLN="%%a"
-		goto :gotsln
-	)
-) else if exist *.sln (
-	for %%a in (*.sln) do (
-		set __SLN="%%a"
-		goto :gotsln
-	)
-) else if exist .build\vs2026\*.slnx (
-	for %%a in (.build\vs2026\*.slnx) do (
-		set __SLN="%%a"
-		set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-		goto :gotsln
-	)
-) else if exist .build\vs2026\*.sln (
-	for %%a in (.build\vs2026\*.sln) do (
-		set __SLN="%%a"
-		set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-		goto :gotsln
-	)
-) else if exist .build\vs2022\*.sln (
-	for %%a in (.build\vs2022\*.sln) do (
-		set __SLN="%%a"
-		set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-		goto :gotsln
-	)
-) else if exist .build\vs2022\*.sln (
-	for %%a in (.build\vs2022\*.sln) do (
-		set __SLN="%%a"
-		set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-		goto :gotsln
-	)
-) else if exist .build\vs2019\*.sln (
-	for %%a in (.build\vs2019\*.sln) do (
-		set __SLN="%%a"
-		set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2019\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-		goto :gotsln
-	)
-) else if exist .build\vs2017\*.sln (
-	for %%a in (.build\vs2017\*.sln) do (
-		set __SLN="%%a"
-		set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2017\Enterprise\MSBuild\15.0\Bin\MSBuild.exe"
-		goto :gotsln
-	)
-)
+call :findstarsln_worker *.slnx "%__MSBUILD%"
+if not "%__SLN%" == "" goto :nextarg
+call :findstarsln_worker *.sln "%__MSBUILD%"
+if not "%__SLN%" == "" goto :nextarg
+call :findstarsln_worker .build\vs2026\*.slnx "%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+if not "%__SLN%" == "" goto :nextarg
+call :findstarsln_worker .build\vs2026\*.sln "%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+if not "%__SLN%" == "" goto :nextarg
+call :findstarsln_worker .build\vs2022\*.sln "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+if not "%__SLN%" == "" goto :nextarg
+call :findstarsln_worker .build\vs2019\*.sln "%ProgramFiles(x86)%\Microsoft Visual Studio\2019\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+if not "%__SLN%" == "" goto :nextarg
+call :findstarsln_worker .build\vs2017\*.sln "%ProgramFiles(x86)%\Microsoft Visual Studio\2017\Enterprise\MSBuild\15.0\Bin\MSBuild.exe"
+if not "%__SLN%" == "" goto :nextarg
 
 :gotsln
 goto :doarg
 
-:findsln
-if exist %__SLN% (
-	set __SLN="%__SLN%"
-	goto :nextarg
-) else if exist %__SLN%.slnx (
-	set __SLN="%__SLN%.slnx"
-	goto :nextarg
-) else if exist %__SLN%.sln (
-	set __SLN="%__SLN%.sln"
-	goto :nextarg
-) else if exist .build\vs2026\%__SLN% (
-	set __SLN=".build\vs2026\%__SLN%"
-	set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-	goto :nextarg
-) else if exist .build\vs2026\%__SLN%.slnx (
-	set __SLN=".build\vs2026\%__SLN%.slnx"
-	set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-	goto :nextarg
-) else if exist .build\vs2026\%__SLN%.sln (
-	set __SLN=".build\vs2026\%__SLN%.sln"
-	set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-	goto :nextarg
-) else if exist .build\vs2022\%__SLN% (
-	set __SLN=".build\vs2022\%__SLN%"
-	set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-	goto :nextarg
-) else if exist .build\vs2022\%__SLN%.sln (
-	set __SLN=".build\vs2022\%__SLN%.sln"
-	set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-	goto :nextarg
-) else if exist .build\vs2019\%__SLN% (
-	set __SLN=".build\vs2019\%__SLN%"
-	set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2019\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-	goto :nextarg
-) else if exist .build\vs2019\%__SLN%.sln (
-	set __SLN=".build\vs2019\%__SLN%.sln"
-	set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2019\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-	goto :nextarg
-) else if exist .build\vs2017\%__SLN% (
-	set __SLN=".build\vs2017\%__SLN%"
-	set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2019\Enterprise\MSBuild\15.0\Bin\MSBuild.exe"
-	goto :nextarg
-) else if exist .build\vs2017\%__SLN%.sln (
-	set __SLN=".build\vs2017\%__SLN%.sln"
-	set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2019\Enterprise\MSBuild\15.0\Bin\MSBuild.exe"
-	goto :nextarg
+:findstarsln_worker
+if exist %~1 (
+	for %%a in (%~1) do (
+		set __SLN="%%a"
+		set __MSBUILD="%~2"
+		goto :eof
+	)
 )
-echo Unable to find solution '%__SLN%'.
+goto :eof
+
+:findslnx_worker
+if exist "%~1" (
+	set __SLN="%~1"
+	set __MSBUILD="%~2"
+) else if exist "%~1.slnx" (
+	set __SLN="%~1.slnx"
+	set __MSBUILD="%~2"
+) else if exist "%~1.sln" (
+	set __SLN="%~1.sln"
+	set __MSBUILD="%~2"
+)
+goto :eof
+
+:findsln_worker
+if exist "%~1" (
+	set __SLN="%~1"
+	set __MSBUILD="%~2"
+) else if exist "%~1.sln" (
+	set __SLN="%~1.sln"
+	set __MSBUILD="%~2"
+)
+goto :eof
+
+:findsln
+call :findslnx_worker "%__FINDSLN%" "%__MSBUILD%"
+if not "%__SLN%" == "" goto :nextarg
+call :findslnx_worker ".build\vs2026\%__FINDSLN%" "%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+if not "%__SLN%" == "" goto :nextarg
+call :findsln_worker ".build\vs2022\%__FINDSLN%" "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+if not "%__SLN%" == "" goto :nextarg
+call :findsln_worker ".build\vs2019\%__FINDSLN%" "%ProgramFiles(x86)%\Microsoft Visual Studio\2019\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+if not "%__SLN%" == "" goto :nextarg
+call :findsln_worker ".build\vs2017\%__FINDSLN%" "%ProgramFiles(x86)%\Microsoft Visual Studio\2017\Enterprise\MSBuild\15.0\Bin\MSBuild.exe"
+if not "%__SLN%" == "" goto :nextarg
+echo Unable to find solution '%__FINDSLN%'.
 exit /b 1
 
 rem -- Get next arg.
@@ -207,8 +172,8 @@ if "%1" == "/t" ( set __TARGETS=%__TARGETS% -t:%2&shift&goto :nextarg )
 if "%1" == "-t" ( set __TARGETS=%__TARGETS% -t:%2&shift&goto :nextarg )
 if "%1" == "/target" ( set __TARGETS=%__TARGETS% -t:%2&shift&goto :nextarg )
 if "%1" == "--target" ( set __TARGETS=%__TARGETS% -t:%2&shift&goto :nextarg )
-if "%1" == "/sln" ( set __SLN=%2&shift&goto :findsln )
-if "%1" == "--sln" ( set __SLN=%2&shift&goto :findsln )
+if "%1" == "/sln" ( set __FINDSLN=%2&shift&goto :findsln )
+if "%1" == "--sln" ( set __FINDSLN=%2&shift&goto :findsln )
 :notminus
 
 set __ARGS=
@@ -219,6 +184,7 @@ rem -- Try to run MSBuild with the solution file.
 
 if x%__SLN% == x echo error: Unable to find .sln file.&goto :eof
 if x%__MSBUILD% == x echo error: Unable to find MSBuild.&goto :eof
+if not exist %__MSBUILD% echo error: Unable to find MSBuild.&goto :eof
 
 set __SLNNAME=%__SLN%
 call :setslnname %__SLN%
