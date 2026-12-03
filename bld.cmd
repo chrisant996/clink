@@ -96,6 +96,12 @@ if exist *.slnx (
 		set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
 		goto :gotsln
 	)
+) else if exist .build\vs2022\*.sln (
+	for %%a in (.build\vs2022\*.sln) do (
+		set __SLN="%%a"
+		set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+		goto :gotsln
+	)
 ) else if exist .build\vs2019\*.sln (
 	for %%a in (.build\vs2019\*.sln) do (
 		set __SLN="%%a"
@@ -141,7 +147,7 @@ if exist %__SLN% (
 	goto :nextarg
 ) else if exist .build\vs2022\%__SLN%.sln (
 	set __SLN=".build\vs2022\%__SLN%.sln"
-	set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+	set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
 	goto :nextarg
 ) else if exist .build\vs2019\%__SLN% (
 	set __SLN=".build\vs2019\%__SLN%"

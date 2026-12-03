@@ -56,6 +56,10 @@ set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2019\BuildTools\MSBui
 if exist %__MSBUILD% goto gotmsbuild
 set __MSBUILD="%ProgramFiles(x86)%\MSBuild\Current\Bin\MSBuild.exe"
 if exist %__MSBUILD% goto gotmsbuild
+set __MSBUILD="%ProgramFiles%\MSBuild\18.0\Bin\MSBuild.exe"
+if exist %__MSBUILD% goto gotmsbuild
+set __MSBUILD="%ProgramFiles%\MSBuild\17.0\Bin\MSBuild.exe"
+if exist %__MSBUILD% goto gotmsbuild
 set __MSBUILD="%ProgramFiles(x86)%\MSBuild\15.0\Bin\MSBuild.exe"
 if exist %__MSBUILD% goto gotmsbuild
 set __MSBUILD="%ProgramFiles(x86)%\MSBuild\12.0\Bin\MSBuild.exe"
@@ -66,15 +70,32 @@ set __MSBUILD=
 
 rem -- Try to find solution file.
 
-if exist *.sln (
+if exist *.slnx (
+	for %%a in (*.slnx) do (
+		set __SLN="%%a"
+		goto :gotsln
+	)
+) else if exist *.sln (
 	for %%a in (*.sln) do (
 		set __SLN="%%a"
+		goto :gotsln
+	)
+) else if exist .build\vs2026\*.slnx (
+	for %%a in (.build\vs2026\*.slnx) do (
+		set __SLN="%%a"
+		set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
 		goto :gotsln
 	)
 ) else if exist .build\vs2026\*.sln (
 	for %%a in (.build\vs2026\*.sln) do (
 		set __SLN="%%a"
-		set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+		set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+		goto :gotsln
+	)
+) else if exist .build\vs2022\*.sln (
+	for %%a in (.build\vs2022\*.sln) do (
+		set __SLN="%%a"
+		set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
 		goto :gotsln
 	)
 ) else if exist .build\vs2022\*.sln (
