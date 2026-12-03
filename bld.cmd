@@ -73,7 +73,7 @@ if exist *.slnx (
 		set __SLN="%%a"
 		goto :gotsln
 	)
-else if exist *.sln (
+) else if exist *.sln (
 	for %%a in (*.sln) do (
 		set __SLN="%%a"
 		goto :gotsln
