@@ -364,11 +364,12 @@ column_widths calculate_columns(const match_adapter& adapter, int32 max_matches,
     const bool variable_widths = !(fixed_cols || max_cols <= 0);
     if (!variable_widths)
     {
-        const size_t col_max = max_len + col_padding;
+        const width_t fixed_width = no_right_justify ? max_match + max_desc : max_len;
+        const size_t col_max = fixed_width + col_padding;
         limit = one_column ? 1 : max<size_t>(line_length / col_max, 1);
         for (size_t i = 0; i < limit; ++i)
         {
-            widths.m_widths.push_back(max_len);
+            widths.m_widths.push_back(fixed_width);
             widths.m_max_match_len_in_column.push_back(max_match);
         }
     }

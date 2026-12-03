@@ -929,7 +929,7 @@ static int32 display_match_list_internal(const match_adapter& adapter, const col
             if (l >= count)
                 break;
 
-            const int32 col_max = ((show_descriptions && !widths.m_right_justify) ?
+            const int32 col_max = ((show_descriptions && !widths.m_right_justify && limit == 1) ?
                                    cols - 1 :
                                    widths.column_width(j)); // Allow to wrap lines.
 
