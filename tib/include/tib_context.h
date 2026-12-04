@@ -86,6 +86,21 @@ struct undo_entry
     undo_entry*         m_next = nullptr;
 };
 
+// Describes the typed input that produced the tail undo_entry, so that more
+// typed input can decide whether to join the same entry.  Only meaningful
+// while m_entry is the tail entry and the buffer has not changed since.
+struct undo_join_state
+{
+    void                clear() noexcept { *this = undo_join_state(); }
+
+    const undo_entry*   m_entry = nullptr;      // The entry typed input went into (nullptr means none).
+    uint32_t            m_change_counter = 0;   // Buffer change counter after the typed input.
+    textpos_t           m_end = 0;              // Caret position after the typed input.
+    uint32_t            m_units = 0;            // Number of characters typed into the entry.
+    double              m_time = 0;             // Time of the most recent typed input.
+    bool                m_overwrite = false;    // Whether the typed input used overwrite mode.
+};
+
 struct undo_history
 {
                         undo_history() = default;
@@ -97,6 +112,7 @@ struct undo_history
     undo_entry*         m_head = nullptr;
     undo_entry*         m_tail = nullptr;
     undo_entry*         m_current = nullptr;
+    undo_join_state     m_join;
     int16_t             m_grouping = 0;
     bool                m_defer_init = false;
 };
@@ -264,6 +280,7 @@ public:
 #endif
     void                insert_char(char c, bool overwrite=false);
     void                insert_text(const char* text, size_t len=c_auto_length, bool overwrite=false);
+    void                insert_typed_text(const char* text, size_t len, bool overwrite);
     void                remove_text(textpos_t begin, textpos_t end);
     bool                elide_selected_text();
 
@@ -329,9 +346,8 @@ public:
     void                cancel_inner_modes(const binding_handle& handle) noexcept;
     void                cancel_modes() noexcept;
 
-    // Register exclusive %b input, returning a handle for inspection/removal.
-    // A second start while quoted input is pending is rejected.
     binding_handle      start_quoted_insert();
+    bool                is_quoted_insert_pending() const noexcept { return bool(m_quoted_insert_mode); }
 
     // Read parameter string.
     void                set_read_parameter_base_bindings(std::shared_ptr<const key_table> table) { m_parameter_base_bindings = std::move(table); }
@@ -403,6 +419,8 @@ private:
     void                clear_undo_internal();
     void                unlink_endo_entry(undo_entry* p);
     void                begin_undo_group(bool merge);
+    bool                is_typed_undo_joinable(bool overwrite) const;
+    bool                is_overwrite_input_continuing(char c) const;
     void                insert_raw_char(char c);
     void                clear_overwrite_input();
     void                apply_message_text();

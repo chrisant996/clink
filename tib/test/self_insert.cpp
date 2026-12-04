@@ -633,10 +633,176 @@ TEST_CASE("Quoted insert does not read ahead")
     REQUIRE(stream.empty());
     REQUIRE(input->get_text() == "ab");
 
-    input->undo();
-    REQUIRE(input->get_text() == "a");
+    // Rapid typed input joins into a single undo entry.
     input->undo();
     REQUIRE(input->get_text().empty());
+}
+
+// Steps all but the last byte of a multibyte quoted unit, verifying that each
+// waits for more input, and then returns the result of stepping the last byte.
+static tib::resolved_binding step_quoted_codepoint(tib::binding_resolver& resolver, const char* codepoint)
+{
+    const size_t length = strlen(codepoint);
+    REQUIRE(length > 0);
+    for (size_t i = 0; i + 1 < length; ++i)
+    {
+        auto resolved = resolver.step(uint8_t(codepoint[i]));
+        REQUIRE(resolved.more());
+        // The one-byte fallback makes the partial codepoint ambiguous, so a
+        // timeout can commit it.
+        REQUIRE(resolved.ambiguous());
+    }
+    return resolver.step(uint8_t(codepoint[length - 1]));
+}
+
+TEST_CASE("Quoted insert of UTF8")
+{
+    auto input = std::make_shared<self_insert_tester>();
+    input->initialize();
+    input->add_bindings(make_quoted_insert_key_table(), tib::binding_policy::exclusive);
+
+    tib::binding_resolver resolver;
+    resolver.add_target(input);
+
+    SECTION("Quotes a complete codepoint as a unit")
+    {
+        const char* const codepoints[] = { "\xc2\xa2", "\xe2\x82\xac", "\xf0\x9f\x98\x80" };
+        for (const char* const codepoint : codepoints)
+        {
+            input->initialize();
+            invoke_quoted_insert(resolver);
+
+            auto resolved = step_quoted_codepoint(resolver, codepoint);
+            REQUIRE(resolved.is_func_name("quoted-insert-byte"));
+            REQUIRE(resolved.sequence == tib::cstring(codepoint));
+            REQUIRE(resolved.dispatch());
+            REQUIRE(input->get_text() == tib::cstring(codepoint));
+            REQUIRE(!input->is_quoted_insert_pending());
+            REQUIRE(!strcmp(input->get_last_command_name(), "quoted-insert"));
+
+            resolved = resolver.step('\r');
+            REQUIRE(resolved.outcome == tib::dispatch_outcome::match);
+            REQUIRE(resolved.binding_target.is_func_name("accept-line"));
+        }
+    }
+
+    SECTION("Quoting the first codepoint of a ZWJ sequence preserves the sequence")
+    {
+        // U+1F469 WOMAN, U+200D ZERO WIDTH JOINER, U+1F3ED FACTORY.
+        const char woman[] = "\xf0\x9f\x91\xa9";
+        const char zwj[] = "\xe2\x80\x8d";
+        const char factory[] = "\xf0\x9f\x8f\xad";
+
+        invoke_quoted_insert(resolver);
+        auto resolved = step_quoted_codepoint(resolver, woman);
+        REQUIRE(resolved.is_func_name("quoted-insert-byte"));
+        REQUIRE(resolved.dispatch());
+
+        for (const char* const codepoint : { zwj, factory })
+        {
+            const size_t length = strlen(codepoint);
+            for (size_t i = 0; i < length; ++i)
+            {
+                resolved = resolver.step(uint8_t(codepoint[i]));
+                if (i + 1 < length)
+                    REQUIRE(resolved.more());
+            }
+            REQUIRE(resolved.is_func_name("self-insert"));
+            REQUIRE(resolved.dispatch());
+        }
+
+        tib::cstring expected(woman);
+        expected.append(zwj);
+        expected.append(factory);
+        REQUIRE(input->get_text() == expected);
+    }
+
+    SECTION("Positive numeric argument repeats the whole codepoint")
+    {
+        const char codepoint[] = "\xf0\x9f\x98\x80";
+        input->set_numeric_argument(3);
+        invoke_quoted_insert(resolver);
+
+        auto resolved = step_quoted_codepoint(resolver, codepoint);
+        REQUIRE(resolved.is_func_name("quoted-insert-byte"));
+        REQUIRE(resolved.dispatch());
+
+        tib::cstring expected;
+        for (int32_t n = 0; n < 3; ++n)
+            expected.append(codepoint);
+        REQUIRE(input->get_text() == expected);
+        REQUIRE(!input->has_numeric_argument());
+
+        input->undo();
+        REQUIRE(input->get_text().empty());
+    }
+
+    SECTION("Negative numeric argument counts codepoints")
+    {
+        const char codepoint[] = "\xf0\x9f\x98\x80";
+        input->set_numeric_argument(-2);
+        invoke_quoted_insert(resolver);
+
+        auto resolved = step_quoted_codepoint(resolver, codepoint);
+        REQUIRE(resolved.is_func_name("quoted-insert-byte"));
+        REQUIRE(resolved.dispatch());
+        REQUIRE(input->get_numeric_argument() == -1);
+        REQUIRE(input->is_quoted_insert_pending());
+
+        resolved = resolver.step('\r');
+        REQUIRE(resolved.is_func_name("quoted-insert-byte"));
+        REQUIRE(resolved.dispatch());
+        REQUIRE(!input->has_numeric_argument());
+        REQUIRE(!input->is_quoted_insert_pending());
+
+        tib::cstring expected(codepoint);
+        expected.append("\r");
+        REQUIRE(input->get_text() == expected);
+
+        resolved = resolver.step('\r');
+        REQUIRE(resolved.outcome == tib::dispatch_outcome::match);
+        REQUIRE(resolved.binding_target.is_func_name("accept-line"));
+    }
+
+    SECTION("Timeout on a partial codepoint quotes the lead byte")
+    {
+        invoke_quoted_insert(resolver);
+        auto resolved = resolver.step(0xf0);
+        REQUIRE(resolved.more());
+        REQUIRE(resolved.ambiguous());
+
+        resolved = resolver.resolve_pending();
+        REQUIRE(resolved.is_func_name("quoted-insert-byte"));
+        REQUIRE(resolved.sequence == "\xf0");
+        REQUIRE(resolved.dispatch());
+        REQUIRE(input->get_text() == "\xf0");
+        REQUIRE(!input->is_quoted_insert_pending());
+
+        resolved = resolver.step('x');
+        REQUIRE(resolved.is_func_name("self-insert"));
+        REQUIRE(resolved.dispatch());
+        REQUIRE(input->get_text() == "\xf0x");
+    }
+
+    SECTION("Lead byte followed by a non-continuation byte quotes only the lead byte")
+    {
+        invoke_quoted_insert(resolver);
+        REQUIRE(resolver.step(0xf0).more());
+
+        auto resolved = resolver.step('a');
+        REQUIRE(resolved.is_func_name("quoted-insert-byte"));
+        REQUIRE(resolved.sequence == "\xf0");
+        REQUIRE(resolved.dispatch());
+        REQUIRE(input->get_text() == "\xf0");
+        REQUIRE(!input->is_quoted_insert_pending());
+
+        // The mismatched byte is replayed through the ordinary bindings.
+        REQUIRE(tib::term_in() == 'a');
+        resolved = resolver.step('a');
+        REQUIRE(resolved.is_func_name("self-insert"));
+        REQUIRE(resolved.dispatch());
+        REQUIRE(input->get_text() == "\xf0" "a");
+    }
 }
 
 TEST_CASE("Self insert optimization")

@@ -5,6 +5,7 @@
 #include "test.h"
 #include "test_util.h"
 #include "tib.h"
+#include "tib_private.h"
 
 static void invoke_command(tib::editor_context& context, const char* name)
 {
@@ -63,6 +64,204 @@ TEST_CASE("Undo grouping")
         context.insert_char('b');
         context.undo();
         REQUIRE(context.get_text() == "a");
+    }
+}
+
+TEST_CASE("Typed undo joining rules")
+{
+    SECTION("Rapid input always joins")
+    {
+        REQUIRE(tib::can_join_typed_undo(0.05, 0, false, false));
+        REQUIRE(tib::can_join_typed_undo(0.05, 100, false, false));
+        REQUIRE(tib::can_join_typed_undo(0.05, 5, true, false));
+    }
+
+    SECTION("Input after a long pause never joins")
+    {
+        REQUIRE(!tib::can_join_typed_undo(5.0, 1, false, false));
+        REQUIRE(!tib::can_join_typed_undo(10.0, 1, false, true));
+    }
+
+    SECTION("Moderately paced input joins up to 20 characters")
+    {
+        REQUIRE(tib::can_join_typed_undo(1.0, 1, false, false));
+        REQUIRE(tib::can_join_typed_undo(1.0, 19, false, false));
+        REQUIRE(!tib::can_join_typed_undo(1.0, 20, false, false));
+    }
+
+    SECTION("Moderately paced input starts a new entry at a word")
+    {
+        REQUIRE(tib::can_join_typed_undo(1.0, 3, false, true));     // "abc" + " "
+        REQUIRE(tib::can_join_typed_undo(1.0, 4, true, true));      // "abc " + " "
+        REQUIRE(!tib::can_join_typed_undo(1.0, 4, true, false));    // "abc " + "d"
+    }
+}
+
+TEST_CASE("Typed input joins undo entries")
+{
+    tib::editor_context context;
+    context.initialize();
+
+    const auto type = [&context](const char* s) {
+        context.insert_typed_text(s, strlen(s), context.get_overwrite_mode());
+    };
+
+    SECTION("Rapid typed input joins")
+    {
+        type("a");
+        type("b");
+        type("c");
+        REQUIRE(context.get_text() == "abc");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text().empty());
+        REQUIRE(context.redo());
+        REQUIRE(context.get_text() == "abc");
+    }
+
+    SECTION("Multibyte typed input joins")
+    {
+        type("\xf0\x9f\x98\x80");   // U+1F600
+        type("x");
+        type("\xe2\x82\xac");       // U+20AC
+        type("yz");                 // A batch.
+        REQUIRE(context.get_text() == "\xf0\x9f\x98\x80x\xe2\x82\xacyz");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text().empty());
+    }
+
+    SECTION("Typed bytes of a codepoint join")
+    {
+        type("a");
+        type("\xe2");
+        type("\x82");
+        type("\xac");
+        REQUIRE(context.get_text() == "a\xe2\x82\xac");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text().empty());
+    }
+
+    SECTION("Non-typed insertion does not join")
+    {
+        context.insert_char('a');
+        context.insert_char('b');
+        type("c");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "ab");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "a");
+    }
+
+    SECTION("Another edit starts a new entry")
+    {
+        type("a");
+        type("b");
+        context.insert_text("XY");
+        type("c");
+        REQUIRE(context.get_text() == "abXYc");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "abXY");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "ab");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text().empty());
+    }
+
+    SECTION("Deleting starts a new entry")
+    {
+        type("a");
+        type("b");
+        REQUIRE(context.backspace());
+        type("c");
+        REQUIRE(context.get_text() == "ac");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "a");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "ab");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text().empty());
+    }
+
+    SECTION("Moving the caret starts a new entry")
+    {
+        type("a");
+        type("b");
+        context.set_caret(1);
+        type("x");
+        REQUIRE(context.get_text() == "axb");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "ab");
+    }
+
+    SECTION("Replacing a selection starts a new entry")
+    {
+        type("a");
+        type("b");
+        context.set_selection(2, 1);
+        REQUIRE(context.get_selection_state().has_selection());
+        type("x");
+        REQUIRE(context.get_text() == "ax");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "ab");
+    }
+
+    SECTION("Typed input after undo does not join")
+    {
+        type("a");
+        type("b");
+        context.insert_text("XY");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "ab");
+        type("c");
+        REQUIRE(context.get_text() == "abc");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "ab");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text().empty());
+    }
+
+    SECTION("Typed input nested in an undo group does not join")
+    {
+        context.begin_undo_group();
+        type("a");
+        type("b");
+        context.end_undo_group();
+        type("c");
+        REQUIRE(context.get_text() == "abc");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "ab");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text().empty());
+    }
+
+    SECTION("Switching overwrite mode starts a new entry")
+    {
+        type("a");
+        type("b");
+        context.set_overwrite_mode(true);
+        type("c");
+        REQUIRE(context.get_text() == "abc");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "ab");
+    }
+
+    SECTION("Overwrite mode typed input joins")
+    {
+        context.initialize("abcdef");
+        context.set_caret(0);
+        context.clear_undo();
+        context.set_overwrite_mode(true);
+        type("x");
+        type("y");
+        type("\xe2");               // U+20AC typed one byte at a time.
+        type("\x82");
+        type("\xac");
+        type("z");
+        REQUIRE(context.get_text() == "xy\xe2\x82\xac" "zef");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "abcdef");
+        REQUIRE(context.get_selection_state().get_caret() == 0);
+        REQUIRE(context.redo());
+        REQUIRE(context.get_text() == "xy\xe2\x82\xac" "zef");
     }
 }
 

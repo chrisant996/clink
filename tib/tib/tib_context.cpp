@@ -235,6 +235,43 @@ void undo_history::clear() noexcept
         delete entry;
     }
     m_current = nullptr;
+    m_join.clear();
+}
+
+bool can_join_typed_undo(double elapsed, uint32_t units, bool was_space, bool is_space)
+{
+    // Input arriving in a rapid burst (e.g. pasted or batched) always joins.
+    if (elapsed < 0.1)
+        return true;
+    // Input after a pause of 5 seconds or more never joins.
+    if (elapsed >= 5.0)
+        return false;
+    // Don't join if the entry already has 20 characters (codepoints, not
+    // chars), or if it's the first non-space after a space (so undo tends to
+    // operate on words).
+    if (units >= 20)
+        return false;
+    if (was_space && !is_space)
+        return false;
+    // Otherwise join.
+    return true;
+}
+
+static bool is_undo_join_space(char c)
+{
+    return c == ' ' || c == '\t';
+}
+
+static uint32_t count_typed_units(const char* s, size_t len)
+{
+    uint32_t units = 0;
+    str_iter iter(s, len);
+    while (iter.more())
+    {
+        iter.next();
+        ++units;
+    }
+    return units;
 }
 
 void contextual_mode::set_commands(const editor_command* commands, size_t num)
@@ -1616,19 +1653,7 @@ void editor_context::insert_char(char c, bool overwrite)
 
     // FUTURE:  The overwrite mode was added by AI, and it's becoming
     // increasingly clear that it's a bit jumbled and poorly factored.
-    bool continuing = (!m_edit->m_overwrite_input.empty() &&
-                       m_edit->m_overwrite_input_change_counter == m_buffer.m_change_counter &&
-                       m_edit->m_overwrite_input_navigation_counter == m_buffer.m_selection.get_navigation_counter() &&
-                       !m_buffer.m_selection.has_selection());
-    if (continuing)
-    {
-        cstring candidate(m_edit->m_overwrite_input);
-        candidate.append(&c, 1);
-        str_iter iter(candidate.c_str(), candidate.length());
-        iter.next();
-        continuing = !iter.more();
-    }
-
+    const bool continuing = is_overwrite_input_continuing(c);
     if (continuing)
     {
         m_edit->m_overwrite_input.append(&c, 1);
@@ -1653,6 +1678,109 @@ void editor_context::insert_char(char c, bool overwrite)
 
     m_edit->m_overwrite_input_change_counter = m_buffer.m_change_counter;
     m_edit->m_overwrite_input_navigation_counter = m_buffer.m_selection.get_navigation_counter();
+}
+
+bool editor_context::is_overwrite_input_continuing(char c) const
+{
+    // Whether c continues composing the character most recently overwritten.
+    if (m_edit->m_overwrite_input.empty() ||
+        m_edit->m_overwrite_input_change_counter != m_buffer.m_change_counter ||
+        m_edit->m_overwrite_input_navigation_counter != m_buffer.m_selection.get_navigation_counter() ||
+        m_buffer.m_selection.has_selection())
+        return false;
+
+    cstring candidate(m_edit->m_overwrite_input);
+    candidate.append(&c, 1);
+    str_iter iter(candidate.c_str(), candidate.length());
+    iter.next();
+    return !iter.more();
+}
+
+bool editor_context::is_typed_undo_joinable(bool overwrite) const
+{
+    // Typed input can only join the tail entry if the preceding typed input
+    // created it, nothing has changed the buffer since, the caret is still at
+    // the end of the typed input, the input mode is the same, and there has
+    // been no undo or redo since.
+    const undo_join_state& join = m_edit->undo.m_join;
+    return (join.m_entry &&
+            join.m_entry == m_edit->undo.m_tail &&
+            join.m_entry != m_edit->undo.m_head &&
+            !m_edit->undo.m_current &&
+            join.m_change_counter == m_buffer.m_change_counter &&
+            join.m_end == m_buffer.m_selection.get_caret() &&
+            !m_buffer.m_selection.has_selection() &&
+            join.m_overwrite == overwrite);
+}
+
+void editor_context::insert_typed_text(const char* s, size_t len, bool overwrite)
+{
+    if (!len)
+        return;
+
+    // Typed input nested inside some other undo group (e.g. a repeated insert
+    // due to a numeric argument) is part of that group, and doesn't join.
+    if (!m_edit->undo.m_head || m_edit->undo.m_grouping)
+    {
+        if (len == 1)
+            insert_char(s[0], overwrite);
+        else
+            insert_text(s, len, overwrite);
+        return;
+    }
+
+    if (m_edit->undo.m_defer_init)
+        init_undo();
+
+    // A single byte that continues composing a character always merges, the
+    // same as insert_raw_char() and insert_char() do on their own.  It
+    // doesn't add to the number of typed characters.
+    const bool continues = (len == 1 &&
+                            (overwrite ?
+                             is_overwrite_input_continuing(s[0]) :
+                             (uint8_t(s[0]) & 0xc0) == 0x80));
+
+    const bool joinable = is_typed_undo_joinable(overwrite);
+    const double now = clock();
+    bool join = false;
+    if (continues)
+    {
+        join = joinable;
+    }
+    else if (joinable)
+    {
+        const undo_join_state& state = m_edit->undo.m_join;
+        const double elapsed = (now >= 0 && state.m_time >= 0) ? now - state.m_time : 1.0;
+        const textpos_t caret = m_buffer.m_selection.get_caret();
+        const bool was_space = (caret > 0 && is_undo_join_space(m_buffer.m_text.c_str()[caret - 1]));
+        const bool is_space = (len == 1 && is_undo_join_space(s[0]));
+        join = can_join_typed_undo(elapsed, state.m_units, was_space, is_space);
+    }
+
+    begin_undo_group(join || continues);
+    if (len == 1)
+        insert_char(s[0], overwrite);
+    else
+        insert_text(s, len, overwrite);
+    end_undo_group();
+
+    undo_join_state& state = m_edit->undo.m_join;
+    if (continues && !joinable)
+    {
+        // Merged into an entry that typed input didn't create.
+        state.clear();
+        return;
+    }
+
+    if (!join && !continues)
+        state.m_units = 0;
+    if (!continues)
+        state.m_units += count_typed_units(s, len);
+    state.m_entry = m_edit->undo.m_tail;
+    state.m_change_counter = m_buffer.m_change_counter;
+    state.m_end = m_buffer.m_selection.get_caret();
+    state.m_time = now;
+    state.m_overwrite = overwrite;
 }
 
 void editor_context::insert_text(const char* s, size_t available, bool overwrite)
@@ -1869,6 +1997,7 @@ bool editor_context::undo()
         return false;
 
     inc_change_counter();
+    m_edit->undo.m_join.clear();
     m_buffer.m_text.set(p->m_text);
     m_buffer.m_selection = m_edit->undo.m_current->m_sel_before;
     m_edit->undo.m_current = p;
@@ -1895,6 +2024,7 @@ bool editor_context::undo_all()
     assert(first);
 
     inc_change_counter();
+    m_edit->undo.m_join.clear();
     m_buffer.m_text.set(m_edit->undo.m_head->m_text);
     m_buffer.m_selection = first->m_sel_before;
     m_edit->undo.m_current = m_edit->undo.m_head;
@@ -1919,6 +2049,7 @@ bool editor_context::redo()
     assert(r);
 
     inc_change_counter();
+    m_edit->undo.m_join.clear();
     m_buffer.m_text.set(r->m_text);
     m_buffer.m_selection = r->m_sel_after;
 

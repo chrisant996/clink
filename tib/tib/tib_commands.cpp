@@ -520,7 +520,7 @@ ding:
                         hook_input_trace("insert batch byte", uint8_t(input.c_str()[i]), i);
                 }
 
-                ctx.insert_text(input.c_str(), input.length(), ctx.get_overwrite_mode());
+                ctx.insert_typed_text(input.c_str(), input.length(), ctx.get_overwrite_mode());
                 if (auto recorder = resolved->get_macro_recorder_if_recording())
                 {
                     if (!recorder->record_kbd_macro_input(input.c_str() + sequence_length, input.length() - sequence_length))
@@ -539,7 +539,11 @@ ding:
         int32_t n = ctx.get_numeric_argument();
         if (n > 0)
         {
-            ctx.begin_undo_group();
+            // A repeated insert is its own undo entry; a single insert is
+            // typed input that may join the preceding typed input.
+            const bool repeated = (n > 1);
+            if (repeated)
+                ctx.begin_undo_group();
             while (n-- > 0)
             {
                 if (hook_input_trace)
@@ -547,12 +551,10 @@ ding:
                     for (size_t i = 0; i < sequence_length; ++i)
                         hook_input_trace("insert char", uint8_t(sequence[i]), n);
                 }
-                if (sequence_length == 1)
-                    ctx.insert_char(sequence[0], ctx.get_overwrite_mode());
-                else
-                    ctx.insert_text(sequence, sequence_length, ctx.get_overwrite_mode());
+                ctx.insert_typed_text(sequence, sequence_length, ctx.get_overwrite_mode());
             }
-            ctx.end_undo_group();
+            if (repeated)
+                ctx.end_undo_group();
         }
     }
 
@@ -567,8 +569,13 @@ binding_handle editor_context::start_quoted_insert()
     if (m_quoted_insert_mode)
         return {};
 
+    // Quoting is byte oriented, but a complete UTF8 codepoint is quoted as a
+    // unit.  %s matches a complete codepoint and %b is the one-byte fallback
+    // for anything else (control bytes, invalid UTF8, or a partial codepoint
+    // followed by a mismatch or a timeout); the resolver picks the longest.
     static const auto tables = []() {
         auto table = std::make_shared<key_table>();
+        table->add("%s", binding_target_func("quoted-insert-byte"), true);
         table->add("%b", binding_target_func("quoted-insert-byte"), true);
         auto list = std::make_shared<key_table_list>();
         list->push_back(table);
@@ -596,11 +603,19 @@ binding_handle editor_context::start_quoted_insert()
 
 int32_t editor_context::quoted_insert_byte_command(editor_context& ctx, int32_t key, const char* name, const resolved_binding* resolved) noexcept
 {
-    if (!resolved || resolved->sequence.length() != 1)
+    // The sequence is either one byte (%b) or one complete UTF8 codepoint
+    // (%s), which is at most 4 bytes.
+    if (!resolved || !resolved->sequence.length() || resolved->sequence.length() > 4)
+    {
+        tib::ding();
         return 0;
-    const char c = resolved->sequence.c_str()[0];
-    // Positive counts repeat one byte; negative counts consume that many
-    // bytes once each, retaining the remaining argument between dispatches.
+    }
+
+    const char* const sequence = resolved->sequence.c_str();
+    const size_t sequence_length = resolved->sequence.length();
+    // Positive counts repeat one quoted unit; negative counts consume that
+    // many units once each, retaining the remaining argument between
+    // dispatches.  A unit is a complete UTF8 codepoint, or else one byte.
     int32_t repeat = ctx.get_numeric_argument();
     // FUTURE: I don't understand the difference between negative and
     // positive numeric argument here...
@@ -617,12 +632,17 @@ int32_t editor_context::quoted_insert_byte_command(editor_context& ctx, int32_t 
         repeat = 1;
 
     // Consume NUL as a quoted byte without inserting it into the text buffer.
-    if (repeat > 0 && c)
+    if (repeat > 0 && (sequence_length > 1 || sequence[0]))
     {
-        ctx.begin_undo_group();
+        // A repeated insert is its own undo entry; a single insert is typed
+        // input that may join the preceding typed input.
+        const bool repeated = (repeat > 1);
+        if (repeated)
+            ctx.begin_undo_group();
         while (repeat-- > 0)
-            ctx.insert_char(c, ctx.get_overwrite_mode());
-        ctx.end_undo_group();
+            ctx.insert_typed_text(sequence, sequence_length, ctx.get_overwrite_mode());
+        if (repeated)
+            ctx.end_undo_group();
     }
 
     // Record the public command, rather than the private byte consumer, while

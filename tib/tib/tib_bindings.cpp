@@ -585,7 +585,6 @@ bool resolved_binding::dispatch()
         return false;
 
     // An incomplete binding is not dispatchable.
-    assert(!more());
     if (more())
         return false;
 
