@@ -15,12 +15,6 @@
 
 namespace tib {
 
-struct binding_resolver_state
-{
-    std::weak_ptr<dispatcher_target> quoted_insert_target;
-    std::shared_ptr<macro_recorder> recorder;
-};
-
 enum class binding_match
 {
     none,
@@ -57,6 +51,8 @@ static binding_match match_self_insert_codepoint(const char* input, size_t input
             return binding_match::none;
     }
 
+    // An incomplete codepoint is only a prefix and cannot be dispatched or
+    // timed out as self-insert input.
     return input_length < length ? binding_match::prefix : binding_match::complete;
 }
 
@@ -88,6 +84,22 @@ static pattern_match match_pattern(const key_binding* pattern, const char* input
             const char op = sequence[sequence_pos + 1];
             switch (op)
             {
+            case 's':
+            case 'b':
+                {
+                    // %s and %b cannot be combined with other operators.
+                    // Enforced in add(), but also here for added safety.
+                    if (sequence_pos != 0 || sequence_length != 2)
+                        return result;
+                    size_t length = 1;
+                    result.match = ((op == 's') ?
+                                    match_self_insert_codepoint(input, input_length, length) :
+                                    binding_match::complete);
+                    if (result.match == binding_match::complete)
+                        result.length = length;
+                }
+                return result;
+
             case '#':
                 // Match 1 or more digits.
                 if (input[input_pos] >= '0' && input[input_pos] <= '9')
@@ -96,7 +108,8 @@ static pattern_match match_pattern(const key_binding* pattern, const char* input
                     do
                     {
                         ++input_pos;
-                    } while (input_pos < input_length && input[input_pos] >= '0' && input[input_pos] <= '9');
+                    }
+                    while (input_pos < input_length && input[input_pos] >= '0' && input[input_pos] <= '9');
                     result.params.emplace_back(input + param_begin, input_pos - param_begin);
                     sequence_pos += 2;
                     continue;
@@ -170,11 +183,6 @@ binding_target::binding_target(binding_type type, const char* text, size_t len) 
     case binding_type::macro:
         set_macro(text, len);
         break;
-    case binding_type::quoted_insert:
-        assert(len == 1);
-        assert(*text);
-        set_quoted_insert(*text);
-        break;
     case binding_type::lowercase_version:
         assert(!text);
         assert(!len);
@@ -194,11 +202,6 @@ binding_target binding_target_func(const char* name)
 binding_target binding_target_macro(const char* text, size_t len)
 {
     return binding_target(binding_type::macro, text, len);
-}
-
-binding_target binding_target_quoted_insert(char c)
-{
-    return binding_target(binding_type::quoted_insert, &c, 1);
 }
 
 binding_target binding_target_lowercase_version()
@@ -257,13 +260,6 @@ void binding_target::set_macro(const char* text, size_t len) noexcept
     m_text.set(text, len);
 }
 
-void binding_target::set_quoted_insert(char c) noexcept
-{
-    assert(c);
-    m_type = binding_type::quoted_insert;
-    m_text.append_char(c);
-}
-
 void binding_target::set_lowercase_version() noexcept
 {
     m_type = binding_type::lowercase_version;
@@ -297,6 +293,24 @@ bool key_table::add(key_binding&& binding)
     if (!binding.sequence.length())
         return false;
 
+    if (binding.pattern)
+    {
+        // Enforce that %s and %b cannot be combined with other operators.
+        const char* const sequence = binding.sequence.c_str();
+        const size_t length = binding.sequence.length();
+        for (size_t pos = 0; pos < length; ++pos)
+        {
+            if (sequence[pos] == '%')
+            {
+                if (++pos >= length)
+                    return false;
+                if ((sequence[pos] == 's' || sequence[pos] == 'b') &&
+                    (pos != 1 || length != 2))
+                    return false;
+            }
+        }
+    }
+
     if (binding.target.get_type() == binding_type::lowercase_version)
     {
         const char last = binding.sequence.c_str()[binding.sequence.length() - 1];
@@ -307,7 +321,7 @@ bool key_table::add(key_binding&& binding)
 
     const auto found = std::lower_bound(m_bindings.begin(), m_bindings.end(), binding, sort_predicate);
 
-    if (found != m_bindings.end() && found->sequence == binding.sequence)
+    if (found != m_bindings.end() && found->pattern == binding.pattern && found->sequence == binding.sequence)
         *found = std::move(binding);
     else
         m_bindings.insert(found, std::move(binding));
@@ -345,7 +359,7 @@ bool key_table::remove(const cstring& sequence, bool pattern)
 
     const auto found = std::lower_bound(m_bindings.begin(), m_bindings.end(), binding, sort_predicate);
 
-    if (found != m_bindings.end() && found->sequence == sequence)
+    if (found != m_bindings.end() && found->pattern == pattern && found->sequence == sequence)
         m_bindings.erase(found);
 
     return true;
@@ -380,10 +394,12 @@ std::shared_ptr<dispatcher_target> binding_handle::get_target() const noexcept
 
 void binding_handle::remove() noexcept
 {
-    if (auto target = m_target.lock())
-        target->remove_bindings(*this);
+    const auto handle = *this;
     m_target.reset();
     m_id = 0;
+    // Removal callbacks may replace or destroy the caller's held handle.
+    if (auto target = handle.m_target.lock())
+        target->remove_bindings(handle);
 }
 
 
@@ -399,12 +415,18 @@ void dispatcher_target::remove_bindings(const binding_handle& handle) noexcept
     auto found = std::find_if(m_bindings.begin(), m_bindings.end(),
         [&](const binding_group& group) { return group.handle == handle; });
     if (found != m_bindings.end())
+    {
         m_bindings.erase(found);
+        on_bindings_removed(handle);
+    }
 }
 
 void dispatcher_target::clear_all_bindings()
 {
+    auto groups = std::move(m_bindings);
     m_bindings.clear();
+    for (auto group = groups.rbegin(); group != groups.rend(); ++group)
+        on_bindings_removed(group->handle);
 }
 
 binding_handle dispatcher_target::add_bindings(std::shared_ptr<const key_table> table, binding_policy policy)
@@ -537,16 +559,14 @@ void macro_recorder::clear_kbd_macro()
 
 
 
-resolved_binding::resolved_binding(std::weak_ptr<binding_resolver_state> state)
-: m_resolver_state(state)
+resolved_binding::resolved_binding(std::weak_ptr<macro_recorder> recorder)
+: m_recorder(recorder)
 {
 }
 
 resolved_binding::operator bool()
 {
-    return (outcome == dispatch_outcome::match ||
-            outcome == dispatch_outcome::self_insert ||
-            outcome == dispatch_outcome::quoted_insert);
+    return outcome == dispatch_outcome::match;
 }
 
 bool resolved_binding::is_func_name(const char* name) const
@@ -557,11 +577,16 @@ bool resolved_binding::is_func_name(const char* name) const
 
 bool resolved_binding::dispatch()
 {
-    if (more())
+    // Don't attempt to dispatch if the binding_resolver that produced this
+    // is gone.  The recorder is owned by the binding_resolver, so if the
+    // recorder weak reference has expired then the binding_resolver is gone.
+    auto recorder = get_macro_recorder();
+    if (!recorder)
         return false;
 
-    auto state = m_resolver_state.lock();
-    if (!state)
+    // An incomplete binding is not dispatchable.
+    assert(!more());
+    if (more())
         return false;
 
     // Resolution defers fallback switches until dispatch, since dispatch
@@ -578,23 +603,13 @@ bool resolved_binding::dispatch()
             target->on_binding_fallback(handle);
     }
 
-    const bool self_insert = (outcome == dispatch_outcome::self_insert);
-    const bool quoted_insert = (outcome == dispatch_outcome::quoted_insert);
-    const bool literal_insert = self_insert || quoted_insert;
-    assert(implies(self_insert, is_self_insertable(key)));
-    assert(implies(literal_insert, sequence.length() >= 1));
-    assert(implies(quoted_insert, sequence.length() == 1));
-    assert(implies(literal_insert, uint8_t(sequence.c_str()[0]) == key));
-
-    if (auto recorder = get_macro_recorder_if_recording())
+    if (recorder->is_recording_kbd_macro())
     {
         // Each new dispatch loses the right to discard any earlier recorded
         // key sequences.
         recorder->m_discardable_length = 0;
 
-        const bool record = (outcome == dispatch_outcome::self_insert ||
-                             outcome == dispatch_outcome::quoted_insert ||
-                             outcome == dispatch_outcome::miss ||
+        const bool record = (outcome == dispatch_outcome::miss ||
                              (outcome == dispatch_outcome::match && binding_target.get_type() != binding_type::macro));
         if (record)
         {
@@ -612,8 +627,6 @@ bool resolved_binding::dispatch()
 
     switch (outcome)
     {
-    case dispatch_outcome::self_insert:
-    case dispatch_outcome::quoted_insert:
     case dispatch_outcome::match:
         {
             if (m_replay.length())
@@ -632,25 +645,11 @@ bool resolved_binding::dispatch()
             auto ctx = dispatcher_target.lock();
             if (ctx)
             {
-                tib::binding_target quoted_target;
                 const tib::binding_target* target = &binding_target;
-                if (quoted_insert)
-                {
-                    quoted_target.set_quoted_insert(char(key));
-                    target = &quoted_target;
-                }
-
-                assert(self_insert == (!target || !*target));
                 if (target && target->get_type() == binding_type::macro)
-                {
                     ctx->push_macro_text(target->get_text(), target->get_length());
-                }
                 else
-                {
-                    const int32_t result = ctx->dispatch(sequence, key, target, this);
-                    if (result == c_dispatch_request_quoted_insert)
-                        state->quoted_insert_target = ctx;
-                }
+                    ctx->dispatch(sequence, key, target, this);
                 return true;
             }
             else
@@ -674,32 +673,47 @@ bool resolved_binding::dispatch()
 
 std::shared_ptr<macro_recorder> resolved_binding::get_macro_recorder() const
 {
-    auto state = m_resolver_state.lock();
-    if (!state)
-        return nullptr;
-    if (!state->recorder)
-        state->recorder = std::make_shared<macro_recorder>();
-    return state->recorder;
+    auto recorder = m_recorder.lock();
+    return recorder && recorder->m_resolver_alive ? recorder : nullptr;
 }
 
 std::shared_ptr<macro_recorder> resolved_binding::get_macro_recorder_if_recording() const
 {
-    auto state = m_resolver_state.lock();
-    if (!state || !state->recorder || !state->recorder->is_recording_kbd_macro())
-        return nullptr;
-    return state->recorder;
+    auto recorder = get_macro_recorder();
+    return recorder && recorder->is_recording_kbd_macro() ? recorder : nullptr;
 }
 
 
 
+binding_resolver::~binding_resolver()
+{
+    if (m_recorder)
+        m_recorder->m_resolver_alive = false;
+}
+
+binding_resolver& binding_resolver::operator=(binding_resolver&& other) noexcept
+{
+    if (this != &other)
+    {
+        if (m_recorder)
+            m_recorder->m_resolver_alive = false;
+        m_registrants = std::move(other.m_registrants);
+        m_borrowed_registrants = other.m_borrowed_registrants;
+        m_sequence = std::move(other.m_sequence);
+        m_recorder = std::move(other.m_recorder);
+        m_fallbacks = std::move(other.m_fallbacks);
+    }
+    return *this;
+}
+
 binding_resolver::binding_resolver()
     : m_registrants(std::make_shared<binding_registrants>())
-    , m_state(std::make_shared<binding_resolver_state>())
+    , m_recorder(std::make_shared<macro_recorder>())
 {
 }
 
 binding_resolver::binding_resolver(const resolved_binding* resolved)
-    : m_state(std::make_shared<binding_resolver_state>())
+    : m_recorder(std::make_shared<macro_recorder>())
     , m_borrowed_registrants(true)
 {
     if (resolved)
@@ -709,7 +723,7 @@ binding_resolver::binding_resolver(const resolved_binding* resolved)
 }
 
 binding_resolver::binding_resolver(const binding_resolver* resolver)
-    : m_state(std::make_shared<binding_resolver_state>())
+    : m_recorder(std::make_shared<macro_recorder>())
     , m_borrowed_registrants(true)
 {
     if (resolver)
@@ -723,7 +737,6 @@ void binding_resolver::clear_targets()
     assert(!m_borrowed_registrants);
     if (!m_borrowed_registrants)
         m_registrants->clear();
-    m_state->quoted_insert_target.reset();
     m_fallbacks.clear();
 }
 
@@ -737,32 +750,16 @@ void binding_resolver::add_target(std::weak_ptr<dispatcher_target> target)
 
 void binding_resolver::reset()
 {
-    m_state->quoted_insert_target.reset();
     m_sequence.clear();
     m_fallbacks.clear();
 }
 
 resolved_binding binding_resolver::step(uint8_t c)
 {
-    if (quoted_insert_pending())
-    {
-        const std::weak_ptr<dispatcher_target> weak = m_state->quoted_insert_target;
-        reset();
-
-        resolved_binding resolved(m_state);
-        resolved.sequence.append(reinterpret_cast<const char*>(&c), 1);
-        resolved.key = c;
-        resolved.dispatcher_target = weak;
-        resolved.outcome = dispatch_outcome::quoted_insert;
-        resolved.m_registrants = m_registrants;
-        resolved.m_resolver_state = m_state;
-        return resolved;
-    }
-
     m_sequence.append(reinterpret_cast<const char*>(&c), 1);
     auto resolved = resolve(false);
     resolved.m_registrants = m_registrants;
-    resolved.m_resolver_state = m_state;
+    resolved.m_recorder = m_recorder;
     return resolved;
 }
 
@@ -770,39 +767,29 @@ resolved_binding binding_resolver::resolve_pending()
 {
     auto resolved = resolve(true);
     resolved.m_registrants = m_registrants;
-    resolved.m_resolver_state = m_state;
+    resolved.m_recorder = m_recorder;
     return resolved;
-}
-
-bool binding_resolver::quoted_insert_pending() const
-{
-    return !m_state->quoted_insert_target.expired();
 }
 
 std::shared_ptr<macro_recorder> binding_resolver::get_macro_recorder() const
 {
-    if (!m_state->recorder)
-        m_state->recorder = std::make_shared<macro_recorder>();
-    return m_state->recorder;
+    return m_recorder;
 }
 
 std::shared_ptr<macro_recorder> binding_resolver::get_macro_recorder_if_recording() const
 {
-    if (!m_state->recorder || !m_state->recorder->is_recording_kbd_macro())
-        return nullptr;
-    return m_state->recorder;
+    return is_recording_kbd_macro() ? m_recorder : nullptr;
 }
 
 bool binding_resolver::is_recording_kbd_macro() const
 {
-    return (m_state->recorder && m_state->recorder->is_recording_kbd_macro());
+    return m_recorder && m_recorder->is_recording_kbd_macro();
 }
 
 bool binding_resolver::is_keyseq_recognized(const char* const sequence, const size_t _len) const
 {
     assert(_len);
-    assert(!quoted_insert_pending());
-    if (quoted_insert_pending() || !_len)
+    if (!_len)
         return false;
 
     // Index the pending and new bytes together, allowing replay across either
@@ -812,7 +799,7 @@ bool binding_resolver::is_keyseq_recognized(const char* const sequence, const si
 
     // Share the active bindings, starting with no input state.
     binding_resolver probe(this);
-    size_t self_insert_bytes = 0;
+    size_t unit_bytes = 0;
     size_t consumed = 0;
     while (consumed < len)
     {
@@ -825,7 +812,7 @@ bool binding_resolver::is_keyseq_recognized(const char* const sequence, const si
 
         // Every examined byte must remain in the result or its replay.
         // Recovery that discarded a prefix cannot recognize the sequence.
-        if (resolved.sequence.length() + resolved.m_replay.length() != consumed - self_insert_bytes)
+        if (resolved.sequence.length() + resolved.m_replay.length() != consumed - unit_bytes)
             return false;
 
         if (resolved.more())
@@ -835,14 +822,14 @@ bool binding_resolver::is_keyseq_recognized(const char* const sequence, const si
 
             // The input was fully consumed.
 
-            // If no bytes were self-insert yet, the outcome is conclusive;
+            // If no input units were consumed yet, the outcome is conclusive;
             // either the full input is a prefix of a binding, or the full
             // input exactly matches a binding.
-            if (!self_insert_bytes)
+            if (!unit_bytes)
                 return true;
 
             // The remaining suffix has no complete fallback, so not all input
-            // can be handled as self-insert, and therefore the input does not
+            // can be handled as input units, and therefore the input does not
             // represent a bound key sequence.
             if (!resolved.ambiguous())
                 return false;
@@ -851,27 +838,25 @@ bool binding_resolver::is_keyseq_recognized(const char* const sequence, const si
             resolved = probe.resolve_pending();
             assert(!resolved.more()); // Impossible without a bug elsewhere.
         }
-        else if (resolved.outcome == dispatch_outcome::match)
+        else if (resolved.outcome == dispatch_outcome::match && !resolved.is_input_unit())
         {
             // Fallback recovery could result in the resolved sequence being
             // less than len.  Any recovery means not a recognized sequence.
             return resolved.sequence.length() == len;
         }
 
-        // The two valid non-self-insert cases were handled above.  At this
-        // point, if it isn't self-insert then it isn't recognized.
-        if (resolved.outcome != dispatch_outcome::self_insert)
+        // Other complete bindings and pure prefixes were handled above.
+        // Only standalone input-unit patterns can form a recognized run.
+        if (resolved.outcome != dispatch_outcome::match || !resolved.is_input_unit())
             return false;
 
-        // Examine any surplus input again after self-insert.
-        self_insert_bytes += resolved.sequence.length();
-        consumed = self_insert_bytes;
+        // Examine any surplus input again after the matched input unit.
+        unit_bytes += resolved.sequence.length();
+        consumed = unit_bytes;
     }
 
-    // Valid non-self-insert cases are handled earlier.  Once the input is
-    // fully consumed but isn't a valid non-self-insert case, then the input
-    // is only a recognized key sequence if the entire input is self-insert.
-    return self_insert_bytes == len;
+    // A run is recognized only if every byte belongs to an input unit.
+    return unit_bytes == len;
 }
 
 resolved_binding binding_resolver::resolve(bool force)
@@ -885,13 +870,12 @@ resolved_binding binding_resolver::resolve(bool force)
     struct step_state
     {
         bool            is_prefix = false;
-        int8_t          can_self_insert = -1;
 
         // Resolution cannot return the first complete match: it must retain
         // enough information to construct a resolved_binding after every
         // table has had a chance to provide a longer match or prefix.  The
-        // saved_state below copies this once per group so a fallback retry
-        // can discard the missed group's self-insert policy.
+        // saved_state further below preserves earlier targets across fallback
+        // retries.
         struct candidate
         {
             size_t          length = 0;
@@ -900,7 +884,7 @@ resolved_binding binding_resolver::resolve(bool force)
             const binding_target* binding = nullptr;
             std::weak_ptr<dispatcher_target> dispatcher;
             binding_params  params;
-            bool            self_insert = false;
+            bool            input_unit = false;
         } best;
     };
 
@@ -915,9 +899,7 @@ retry_sequence:
 
     // Centralize selection of the best complete fallback found so far.
     // Longer matches win across tables and dispatcher targets.  At equal
-    // length, the first explicit binding retains normal resolver priority;
-    // the sole exception lets an explicit binding replace the synthesized
-    // self-insert candidate for the same byte.
+    // length, the first binding retains normal resolver priority.
     const auto consider_best = [](step_state& state,
                                   size_t length,
                                   const char* sequence,
@@ -925,9 +907,8 @@ retry_sequence:
                                   const binding_target* binding,
                                   const std::weak_ptr<dispatcher_target>& dispatcher,
                                   binding_params&& params,
-                                  bool self_insert=false) {
-        if (length < state.best.length ||
-            (length == state.best.length && (!state.best.self_insert || self_insert)))
+                                  bool input_unit=false) {
+        if (length <= state.best.length)
             return;
 
         state.best.length = length;
@@ -936,7 +917,7 @@ retry_sequence:
         state.best.binding = binding;
         state.best.dispatcher = dispatcher;
         state.best.params = std::move(params);
-        state.best.self_insert = self_insert;
+        state.best.input_unit = input_unit;
     };
 
     // Search the key tables in priority order (later tables overlay earlier
@@ -961,33 +942,6 @@ retry_sequence:
             {
                 const auto& table = *entry;
                 assert(table);
-                // Only one table can accept self-insert input; the last one in
-                // the bindings list from the first dispatcher_target with a
-                // self-insert table wins.
-                assert(state.can_self_insert <= 0);
-                if (state.can_self_insert < 0)
-                    state.can_self_insert = table->can_self_insert();
-
-                // Self-insert acts as an implicit binding for the first complete
-                // UTF8 codepoint.  An incomplete codepoint remains a prefix, so
-                // it cannot be dispatched or timed out as a single byte.
-                // The can_self_insert bookkeeping above preserves the rule that
-                // the highest-priority table which explicitly sets self-insert
-                // policy decides whether this fallback is available.
-                if (state.can_self_insert > 0)
-                {
-                    size_t length = 0;
-                    const auto match = match_self_insert_codepoint(input, input_length, length);
-                    if (match == binding_match::prefix)
-                        state.is_prefix = true;
-                    else if (match == binding_match::complete)
-                    {
-                        binding_params no_params;
-                        consider_best(state, length, input, uint8_t(input[0]),
-                                      nullptr, weak, std::move(no_params), true);
-                    }
-                }
-
                 const auto& bindings = table->m_bindings;
                 const auto patterns = std::partition_point(bindings.begin(), bindings.end(), [](const key_binding& binding) {
                     return !binding.pattern;
@@ -1096,24 +1050,21 @@ retry_sequence:
                         // case it is the longest fallback.  Any unconsumed input
                         // becomes replay text when that fallback is selected.
                         consider_best(state, result.length, input, uint8_t(input[result.length - 1]),
-                                      &pattern->target, weak, std::move(result.params));
+                                      &pattern->target, weak, std::move(result.params),
+                                      pattern->sequence == "%s" || pattern->sequence == "%b");
                     }
                     else if (result.match == binding_match::prefix)
                     {
                         state.is_prefix = true;
                     }
                 }
-
-                // Only one table gets to accept self-insert input.
-                if (state.can_self_insert > 0)
-                    state.can_self_insert = 0;
             }
 
             // A viable longer binding is not a miss, nor is input for which a
-            // complete fallback (including self-insert) has already been
-            // found.  The binding_policy determines whether resolution can
-            // continue past a fallback boundary.  Record the transition here,
-            // but tell the target only if and when the result is dispatched.
+            // complete fallback has already been found.  The binding_policy
+            // determines whether resolution can continue past a fallback
+            // boundary.  Record the transition here, but tell the target only
+            // if and when the result is dispatched.
             if (group->policy == binding_policy::overlay)
                 continue;
             if (!state.is_prefix && !state.best.length && std::next(group) != groups.rend() &&
@@ -1151,14 +1102,15 @@ retry_sequence:
     // reset the resolver for the next logical input sequence.
     if (state.best.length)
     {
-        resolved_binding resolved(m_state);
+        resolved_binding resolved(m_recorder);
         resolved.sequence = std::move(state.best.sequence);
         resolved.key = state.best.key;
         if (state.best.binding)
             resolved.binding_target = *state.best.binding;
         resolved.dispatcher_target = state.best.dispatcher;
         resolved.params = std::move(state.best.params);
-        resolved.outcome = state.best.self_insert ? dispatch_outcome::self_insert : dispatch_outcome::match;
+        resolved.outcome = dispatch_outcome::match;
+        resolved.m_input_unit = state.best.input_unit;
         if (state.best.length < input_length)
             resolved.m_replay.set(input + state.best.length, input_length - state.best.length);
         resolved.m_fallbacks = std::move(m_fallbacks);
@@ -1171,7 +1123,6 @@ retry_sequence:
         // Discard the sequence before c and try again.  Keep any table
         // fallback pending until a result is dispatched.
         m_sequence.clear();
-        m_state->quoted_insert_target.reset();
         m_sequence.set(reinterpret_cast<const char*>(&c), 1);
 #ifdef DEBUG
         assert(!retried_sequence);

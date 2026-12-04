@@ -4,6 +4,7 @@
 #include "maybe_windows.h"
 #include "tib_base.h"
 #include "tib_bindings.h"
+#include "tib_context.h"
 #include "tib_terminal.h"
 #include "test_util.h"
 #include <assert.h>
@@ -141,4 +142,17 @@ void install_test_terminal()
 bool add_binding(tib::key_table& table, const char* sequence, const char* name)
 {
     return table.add(sequence, tib::binding_target_func(name));
+}
+
+std::shared_ptr<tib::key_table> make_self_insert_key_table()
+{
+    auto table = std::make_shared<tib::key_table>();
+    table->add("%s", tib::binding_target_func("self-insert"), true);
+    return table;
+}
+
+int32_t dispatch_self_insert(tib::editor_context& ctx, const char* sequence, int32_t key)
+{
+    const auto target = tib::binding_target_func("self-insert");
+    return ctx.dispatch(sequence, key, &target, nullptr);
 }

@@ -184,11 +184,14 @@ int32_t print_parameter(tib::editor_context& ctx, int32_t, const char*, const ti
     auto bindings = std::make_shared<tib::key_table>();
     bindings->add("\r", tib::binding_target_func("print-parameter-result"));
 
-    tib::parameter_request request;
-    request.prompt.set("Text: ", 6);
-    request.bindings.push_back(std::move(bindings));
-    request.set_commands(c_commands);
-    if (!ctx.start_read_parameter(std::move(request)))
+    auto tables = std::make_shared<tib::key_table_list>();
+    tables->push_back(std::move(bindings));
+
+    auto request = std::make_shared<tib::parameter_request>();
+    request->prompt.set("Text: ", 6);
+    request->bindings = std::move(tables);
+    request->set_commands(c_commands);
+    if (!ctx.start_read_parameter(request))
         tib::ding();
     return 0;
 }
@@ -874,7 +877,7 @@ no_border:
         show_sequence.set(sequence.c_str(), sequence.length());
     };
 
-    auto update_sequence_after_step = [&](tib::dispatch_outcome outcome)
+    auto update_sequence_after_step = [&](const tib::resolved_binding& resolved)
     {
         if (tib->count_error_messages())
         {
@@ -894,17 +897,9 @@ no_border:
 
         if (!s_show_keys)
             return;
-        switch (outcome)
-        {
-        case tib::dispatch_outcome::self_insert:
-        case tib::dispatch_outcome::quoted_insert:
-            if (sequence.length() == 1/*c*/ + 1/*space*/)
-                sequence.clear();
-            break;
-        case tib::dispatch_outcome::match:
+        if (resolved.outcome == tib::dispatch_outcome::match &&
+            (!resolved.is_input_unit() || sequence.length() == 1/*c*/ + 1/*space*/))
             sequence.clear();
-            break;
-        }
 
         old_extent = tib->get_extent();
     };
@@ -934,7 +929,7 @@ no_border:
 
         resolved.dispatch();                                // Required.
 
-                /*Custom*/  update_sequence_after_step(resolved.outcome);
+                /*Custom*/  update_sequence_after_step(resolved);
     }
 
 #pragma region Show custom feedback.

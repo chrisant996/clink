@@ -92,3 +92,7 @@ private:
 };
 
 bool add_binding(tib::key_table& table, const char* sequence, const char* name);
+
+// A minimal insertion table, without the other default editor bindings.
+std::shared_ptr<tib::key_table> make_self_insert_key_table();
+int32_t dispatch_self_insert(tib::editor_context& ctx, const char* sequence, int32_t key);

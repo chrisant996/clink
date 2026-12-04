@@ -58,6 +58,18 @@ size_t resolve_auto_length(size_t len, const WCHAR* s) noexcept;
 
 template <class T> inline void suppress_unused_var(T var) {}
 
+struct no_copy
+{
+                        ~no_copy() = default;
+                        no_copy() = default;
+
+private:
+                        no_copy(const no_copy&) = delete;
+                        no_copy(no_copy&&) = delete;
+    no_copy&            operator = (const no_copy&) = delete;
+    no_copy&            operator = (no_copy&&) = delete;
+};
+
 typedef int32_t textpos_t;
 
 struct coord
@@ -68,7 +80,21 @@ struct coord
     int32_t             y;
 };
 
-class cleanup
+template<class T>
+class rollback : public no_copy
+{
+public:
+                        ~rollback() { if (m_var != m_rollback) m_var = m_rollback; }
+                        rollback(T& var) : m_var(var), m_rollback(var) {}
+                        rollback(T& var, const T value) : rollback(var) { m_var = value; }
+    void                reset() { if (m_var != m_rollback) m_var = m_rollback; }
+
+private:
+    T&                  m_var;
+    const T             m_rollback;
+};
+
+class cleanup : public no_copy
 {
 public:
                         ~cleanup() { if (m_func) m_func(); }

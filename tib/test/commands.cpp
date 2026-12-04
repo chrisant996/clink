@@ -9,6 +9,25 @@
 #include "tib.h"
 #include "tib_private.h"
 
+static std::shared_ptr<tib::key_table_list> make_test_tables(std::initializer_list<std::shared_ptr<const tib::key_table>> tables)
+{
+    auto list = std::make_shared<tib::key_table_list>();
+    list->insert(list->end(), tables.begin(), tables.end());
+    return list;
+}
+
+struct counted_parameter_request : tib::parameter_request
+{
+    int calls = 0;
+    bool canceled = false;
+    void on_end(tib::editor_context& ctx, bool was_canceled) override
+    {
+        parameter_request::on_end(ctx, was_canceled);
+        ++calls;
+        canceled = was_canceled;
+    }
+};
+
 static void initialize_context(tib::editor_context& context, const char* text,
                                tib::textpos_t caret)
 {
@@ -45,31 +64,31 @@ TEST_CASE("Parameter request command lookup")
         { "parameter-end", tib::end_of_line },
         { "PARAMETER-BEGIN", tib::begin_of_line },
     };
-    tib::parameter_request request;
-    REQUIRE(request.find_command("parameter-end") == nullptr);
-    REQUIRE(request.find_command(nullptr) == nullptr);
-    REQUIRE(request.find_command("forward-char") == nullptr);
+    auto request = std::make_shared<tib::parameter_request>();
+    REQUIRE(request->find_command("parameter-end") == nullptr);
+    REQUIRE(request->find_command(nullptr) == nullptr);
+    REQUIRE(request->find_command("forward-char") == nullptr);
 
-    request.set_commands(commands, 1);
-    REQUIRE(request.find_command("PaRaMeTeR-EnD") == tib::end_of_line);
-    REQUIRE(request.find_command("parameter-begin") == nullptr);
+    request->set_commands(commands, 1);
+    REQUIRE(request->find_command("PaRaMeTeR-EnD") == tib::end_of_line);
+    REQUIRE(request->find_command("parameter-begin") == nullptr);
 
-    request.set_commands(commands);
-    REQUIRE(request.find_command("parameter-end") == tib::end_of_line);
-    REQUIRE(request.find_command("parameter-begin") == tib::begin_of_line);
-    REQUIRE(request.find_command(nullptr) == nullptr);
-    REQUIRE(request.find_command("missing-command") == nullptr);
-    REQUIRE(request.find_command("parameter") == nullptr);
-    REQUIRE(request.find_command("parameter-end-extra") == nullptr);
-    REQUIRE(request.find_command("forward-char") == nullptr);
+    request->set_commands(commands);
+    REQUIRE(request->find_command("parameter-end") == tib::end_of_line);
+    REQUIRE(request->find_command("parameter-begin") == tib::begin_of_line);
+    REQUIRE(request->find_command(nullptr) == nullptr);
+    REQUIRE(request->find_command("missing-command") == nullptr);
+    REQUIRE(request->find_command("parameter") == nullptr);
+    REQUIRE(request->find_command("parameter-end-extra") == nullptr);
+    REQUIRE(request->find_command("forward-char") == nullptr);
 
-    request.set_commands(commands + 1, 1);
-    REQUIRE(request.find_command("parameter-end") == nullptr);
-    REQUIRE(request.find_command("parameter-begin") == tib::begin_of_line);
+    request->set_commands(commands + 1, 1);
+    REQUIRE(request->find_command("parameter-end") == nullptr);
+    REQUIRE(request->find_command("parameter-begin") == tib::begin_of_line);
 
-    request.set_commands(nullptr, 0);
-    REQUIRE(request.find_command("parameter-begin") == nullptr);
-    REQUIRE(request.find_command(nullptr) == nullptr);
+    request->set_commands(nullptr, 0);
+    REQUIRE(request->find_command("parameter-begin") == nullptr);
+    REQUIRE(request->find_command(nullptr) == nullptr);
 }
 
 TEST_CASE("Parameter request commands")
@@ -77,34 +96,36 @@ TEST_CASE("Parameter request commands")
     auto context = std::make_shared<tib::editor_context>();
     context->initialize("original");
     context->add_bindings(tib::make_default_key_table(), tib::binding_policy::exclusive);
-    tib::parameter_request request;
-    request.initial_text = "abc";
-    request.bindings = { std::make_shared<tib::key_table>() };
+    auto request = std::make_shared<tib::parameter_request>();
+    request->initial_text = "abc";
+    auto request_table = std::make_shared<tib::key_table>();
+    auto request_tables = make_test_tables({ request_table });
+    request->bindings = request_tables;
 
     SECTION("request commands shadow globals without changing other editors")
     {
         auto other_owner = std::make_shared<tib::editor_context>();
         auto& other = *other_owner;
         other.initialize();
-        tib::parameter_request other_request;
-        other_request.bindings = { std::make_shared<tib::key_table>() };
+        auto other_request = std::make_shared<tib::parameter_request>();
+        other_request->bindings = make_test_tables({ std::make_shared<tib::key_table>() });
         static const tib::editor_command other_commands[] =
         {
             { "parameter-end", tib::begin_of_line },
         };
-        other_request.set_commands(other_commands);
-        REQUIRE(other.start_read_parameter(std::move(other_request)));
+        other_request->set_commands(other_commands);
+        REQUIRE(other.start_read_parameter(other_request));
 
         static const tib::editor_command commands[] =
         {
             { "parameter-end", tib::end_of_line },
             { "FORWARD-CHAR", tib::begin_of_line },
         };
-        request.set_commands(commands);
-        request.bindings.front()->add("\t", tib::binding_target_func("PARAMETER-END"));
-        request.bindings.front()->add("\006", tib::binding_target_func("forward-char"));
+        request->set_commands(commands);
+        request_table->add("\t", tib::binding_target_func("PARAMETER-END"));
+        request_table->add("\006", tib::binding_target_func("forward-char"));
         REQUIRE(context->find_available_command("parameter-end") == nullptr);
-        REQUIRE(context->start_read_parameter(std::move(request)));
+        REQUIRE(context->start_read_parameter(request));
         REQUIRE(context->find_available_command("PaRaMeTeR-EnD") == tib::end_of_line);
         REQUIRE(context->find_available_command("forward-char") == tib::begin_of_line);
         REQUIRE(context->find_available_command("backward-char") == tib::backward_char);
@@ -146,9 +167,9 @@ TEST_CASE("Parameter request commands")
         {
             { name.c_str(), accept_test_parameter },
         };
-        request.set_commands(commands);
-        request.bindings.front()->add("\r", tib::binding_target_func(name.c_str()));
-        REQUIRE(context->start_read_parameter(std::move(request)));
+        request->set_commands(commands);
+        request_table->add("\r", tib::binding_target_func(name.c_str()));
+        REQUIRE(context->start_read_parameter(request));
         REQUIRE(context->find_available_command("parameter-accept") == accept_test_parameter);
 
         tib::binding_resolver resolver;
@@ -171,12 +192,12 @@ TEST_CASE("Parameter request commands")
         auto other_owner = std::make_shared<tib::editor_context>();
         auto& other = *other_owner;
         other.initialize();
-        tib::parameter_request other_request;
-        other_request.bindings = { std::make_shared<tib::key_table>() };
-        other_request.set_commands(commands);
-        request.set_commands(commands);
-        REQUIRE(context->start_read_parameter(std::move(request)));
-        REQUIRE(other.start_read_parameter(std::move(other_request)));
+        auto other_request = std::make_shared<tib::parameter_request>();
+        other_request->bindings = make_test_tables({ std::make_shared<tib::key_table>() });
+        other_request->set_commands(commands);
+        request->set_commands(commands);
+        REQUIRE(context->start_read_parameter(request));
+        REQUIRE(other.start_read_parameter(other_request));
         context->reset_state();
         REQUIRE(!context->is_read_parameter());
         REQUIRE(context->find_available_command("parameter-end") == nullptr);
@@ -188,7 +209,7 @@ TEST_CASE("Parameter request commands")
 
     SECTION("additional tables share resolution and later tables override earlier tables")
     {
-        auto first = request.bindings.front();
+        auto first = request_table;
         REQUIRE(first->add("\t", tib::binding_target_func("begin-of-line")));
         REQUIRE(first->add("\006", tib::binding_target_func("end-of-line")));
         REQUIRE(first->add("\033x", tib::binding_target_func("begin-of-line")));
@@ -196,8 +217,8 @@ TEST_CASE("Parameter request commands")
         REQUIRE(second->add("\t", tib::binding_target_func("end-of-line")));
         REQUIRE(second->add("\033[F", tib::binding_target_func("begin-of-line")));
         REQUIRE(second->add("\033xy", tib::binding_target_func("end-of-line")));
-        request.bindings.push_back(second);
-        REQUIRE(context->start_read_parameter(std::move(request)));
+        request_tables->push_back(second);
+        REQUIRE(context->start_read_parameter(request));
         tib::binding_resolver resolver;
         resolver.add_target(context);
 
@@ -235,9 +256,9 @@ TEST_CASE("Parameter request commands")
         {
             { "parameter-accept", accept_test_parameter },
         };
-        request.set_commands(commands);
-        REQUIRE(request.bindings.front()->add("\r", tib::binding_target_func("parameter-accept")));
-        REQUIRE(context->start_read_parameter(std::move(request)));
+        request->set_commands(commands);
+        REQUIRE(request_table->add("\r", tib::binding_target_func("parameter-accept")));
+        REQUIRE(context->start_read_parameter(request));
         tib::binding_resolver resolver;
         resolver.add_target(context);
         REQUIRE(resolver.step('\033').more());
@@ -255,57 +276,149 @@ TEST_CASE("Parameter request commands")
 
     SECTION("requests without additional commands keep global lookup")
     {
-        REQUIRE(context->start_read_parameter(std::move(request)));
+        REQUIRE(context->start_read_parameter(request));
         REQUIRE(context->find_available_command("forward-char") == tib::forward_char);
         context->cancel_read_parameter();
-        request.bindings = { std::make_shared<tib::key_table>() };
-        request.set_commands(nullptr, 0);
-        REQUIRE(context->start_read_parameter(std::move(request)));
+        request->bindings = make_test_tables({ std::make_shared<tib::key_table>() });
+        request->set_commands(nullptr, 0);
+        REQUIRE(context->start_read_parameter(request));
         REQUIRE(context->find_available_command("forward-char") == tib::forward_char);
     }
 }
 
-TEST_CASE("Parameter request end callback")
+struct object_parameter_consumer;
+
+struct object_parameter_request : tib::parameter_request
 {
-    int32_t calls = 0;
-    bool expected_canceled = true;
-    bool start_next = false;
-    tib::cstring parameter;
+    object_parameter_request()
+    {
+        auto table = std::make_shared<tib::key_table>();
+        table->add("\r", tib::binding_target_func("object-parameter-accept"));
+        bindings = make_test_tables({ table });
+        static const tib::editor_command commands[] = {
+            { "object-parameter-accept", accept },
+        };
+        set_commands(commands);
+    }
+
+    static int32_t accept(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding*);
+    void on_end(tib::editor_context& ctx, bool canceled) override;
+
+    tib::cstring result;
+    int commands = 0;
+    int ends = 0;
+    bool canceled = false;
+};
+
+struct object_parameter_consumer : tib::editor_context
+{
+    std::shared_ptr<object_parameter_request> request;
+};
+
+int32_t object_parameter_request::accept(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding*)
+{
+    // The consumer owns the typed access path; the framework needs no lookup.
+    auto request = static_cast<object_parameter_consumer&>(ctx).request;
+    ++request->commands;
+    return ctx.accept_read_parameter(request->result) ? 0 : -1;
+}
+
+void object_parameter_request::on_end(tib::editor_context& ctx, bool was_canceled)
+{
+    REQUIRE(static_cast<object_parameter_consumer&>(ctx).request.get() == this);
+    parameter_request::on_end(ctx, was_canceled);
+    REQUIRE(!get_handle());
+    REQUIRE(!ctx.is_read_parameter());
+    REQUIRE(ctx.get_text() == "original");
+    REQUIRE(ctx.get_numeric_argument() == 7);
+    ++ends;
+    canceled = was_canceled;
+}
+
+TEST_CASE("A derived parameter request keeps its commands state and lifecycle together")
+{
+    auto context = std::make_shared<object_parameter_consumer>();
+    context->initialize("original");
+    context->set_numeric_argument(7);
+    auto request = std::make_shared<object_parameter_request>();
+    context->request = request;
+    request->initial_text = "abc";
+    const auto supplied = request->bindings;
+
+    REQUIRE(context->start_read_parameter(request));
+    const auto first = request->get_handle();
+    REQUIRE(first == context->get_bindings().back().handle);
+    REQUIRE(request->bindings == supplied);
+    REQUIRE(supplied->size() == 1);
+    REQUIRE(context->get_bindings().back().tables->size() == 2);
+
+    tib::binding_resolver resolver;
+    resolver.add_target(context);
+    auto resolved = resolver.step('\r');
+    REQUIRE(resolved.dispatch());
+    REQUIRE(request->commands == 1);
+    REQUIRE(request->ends == 1);
+    REQUIRE(!request->canceled);
+    REQUIRE(request->result == "abc");
+    REQUIRE(!first);
+
+    request->initial_text = "xyz";
+    context->set_numeric_argument(7);
+    REQUIRE(context->start_read_parameter(request));
+    auto second = request->get_handle();
+    REQUIRE(second != first);
+    REQUIRE(request->bindings == supplied);
+    REQUIRE(supplied->size() == 1);
+    REQUIRE(context->get_bindings().back().tables->size() == 2);
+    second.remove();
+    REQUIRE(request->ends == 2);
+    REQUIRE(request->canceled);
+    REQUIRE(request->result == "abc");
+}
+
+TEST_CASE("Parameter request virtual end notification")
+{
+    struct request_type : tib::parameter_request
+    {
+        int calls = 0;
+        bool expected_canceled = true;
+        tib::cstring parameter;
+        tib::binding_handle normal;
+        void on_end(tib::editor_context& ctx, bool canceled) override
+        {
+            parameter_request::on_end(ctx, canceled);
+            ++calls;
+            REQUIRE(canceled == expected_canceled);
+            REQUIRE(!ctx.is_read_parameter());
+            REQUIRE(ctx.get_text() == "original");
+            REQUIRE(ctx.get_anchor() == 2);
+            REQUIRE(ctx.get_caret() == 5);
+            REQUIRE(ctx.get_overwrite_mode());
+            REQUIRE(ctx.get_numeric_argument() == 7);
+            REQUIRE(ctx.get_bindings().size() == 1);
+            REQUIRE(normal);
+            if (!canceled)
+                REQUIRE(parameter == "abc");
+        }
+    };
+
     auto context = std::make_shared<tib::editor_context>();
     context->initialize("original");
     context->set_selection(2, 5);
     context->set_overwrite_mode(true);
     context->set_numeric_argument(7);
-    const auto normal = context->add_bindings(tib::make_default_key_table(), tib::binding_policy::exclusive);
-    tib::parameter_request request;
-    request.initial_text = "abc";
-    request.on_end = [&](bool canceled)
-    {
-        ++calls;
-        REQUIRE(canceled == expected_canceled);
-        REQUIRE(!context->is_read_parameter());
-        REQUIRE(context->get_text() == "original");
-        REQUIRE(context->get_anchor() == 2);
-        REQUIRE(context->get_caret() == 5);
-        REQUIRE(context->get_overwrite_mode());
-        REQUIRE(context->get_numeric_argument() == 7);
-        REQUIRE(context->get_bindings().size() == 1);
-        REQUIRE(normal);
-        if (!canceled)
-            REQUIRE(parameter == "abc");
-        context->cancel_read_parameter(); // The ended request cannot notify twice.
-        if (start_next)
-            REQUIRE(context->start_read_parameter(tib::parameter_request()));
-    };
-    REQUIRE(context->start_read_parameter(std::move(request)));
-    REQUIRE(calls == 0);
+    auto request = std::make_shared<request_type>();
+    request->normal = context->add_bindings(tib::make_default_key_table(), tib::binding_policy::exclusive);
+    request->initial_text = "abc";
+    REQUIRE(context->start_read_parameter(request));
+    REQUIRE(request->calls == 0);
 
     SECTION("acceptance")
     {
-        expected_canceled = false;
-        REQUIRE(context->accept_read_parameter(parameter));
-        REQUIRE(parameter == "abc");
-        REQUIRE(!context->accept_read_parameter(parameter));
+        request->expected_canceled = false;
+        REQUIRE(context->accept_read_parameter(request->parameter));
+        REQUIRE(request->parameter == "abc");
+        REQUIRE(!context->accept_read_parameter(request->parameter));
     }
 
     SECTION("explicit cancellation")
@@ -327,6 +440,7 @@ TEST_CASE("Parameter request end callback")
     SECTION("initialize")
     {
         context->initialize("replacement");
+        REQUIRE(context->get_text() == "replacement");
     }
 
     SECTION("transfer text")
@@ -336,32 +450,73 @@ TEST_CASE("Parameter request end callback")
         REQUIRE(text == "original");
     }
 
-    SECTION("the callback can start the next request")
+    SECTION("removing the request binding cancels and restores the operation")
     {
-        start_next = true;
-        expected_canceled = false;
-        REQUIRE(context->accept_read_parameter(parameter));
-        REQUIRE(context->is_read_parameter());
+        auto handle = context->get_bindings().back().handle;
+        handle.remove();
+        REQUIRE(context->get_text() == "original");
+    }
+
+    SECTION("the caller starts the next request after completion returns")
+    {
+        request->expected_canceled = false;
+        REQUIRE(context->accept_read_parameter(request->parameter));
+        REQUIRE(context->start_read_parameter(std::make_shared<tib::parameter_request>()));
         context->cancel_read_parameter();
     }
 
-    REQUIRE(calls == 1);
+    REQUIRE(request->calls == 1);
+}
+
+TEST_CASE("Reset notification cleans up the old input before initialization replaces it")
+{
+    struct callbacks : tib::editor_callbacks
+    {
+        int calls = 0;
+        void on_dispatched(tib::editor_context& ctx, const char* name) override
+        {
+            REQUIRE(name == nullptr);
+            REQUIRE(!ctx.is_read_parameter());
+            REQUIRE(ctx.get_text() == "original");
+            REQUIRE(ctx.get_named_value("old-state") == nullptr);
+            REQUIRE(ctx.get_last_command_func() == nullptr);
+            ++calls;
+            ctx.insert_text("cleanup");
+        }
+    } callback;
+    auto context = std::make_shared<tib::editor_context>();
+    context->initialize("original");
+    context->set_named_value("old-state", "value");
+    context->set_callbacks(&callback);
+    auto request = std::make_shared<tib::parameter_request>();
+    request->initial_text = "parameter";
+    REQUIRE(context->start_read_parameter(request));
+
+    SECTION("Reset notifies after restoring the original editing state")
+    {
+        context->reset_state();
+        REQUIRE(context->get_text() == "originalcleanup");
+    }
+    SECTION("Initialize notifies before installing the replacement input")
+    {
+        context->initialize("replacement");
+        REQUIRE(context->get_text() == "replacement");
+    }
+    REQUIRE(callback.calls == 1);
 }
 
 TEST_CASE("Rejected parameter request does not call end callback")
 {
-    int32_t calls = 0;
     auto context = std::make_shared<tib::editor_context>();
     context->initialize();
-    tib::parameter_request request;
-    request.initial_text = "x";
-    request.max_length = 0;
-    request.on_end = [&](bool) { ++calls; };
-    REQUIRE(!context->start_read_parameter(std::move(request)));
+    auto request = std::make_shared<counted_parameter_request>();
+    request->initial_text = "x";
+    request->max_length = 0;
+    REQUIRE(!context->start_read_parameter(request));
     context->cancel_read_parameter();
     tib::cstring parameter;
     REQUIRE(!context->accept_read_parameter(parameter));
-    REQUIRE(calls == 0);
+    REQUIRE(request->calls == 0);
 }
 
 TEST_CASE("Parameter request backspace")
@@ -374,11 +529,9 @@ TEST_CASE("Parameter request backspace")
     const auto normal = context->add_bindings(tib::make_default_key_table(), tib::binding_policy::exclusive);
     REQUIRE(!context->is_read_parameter());
 
-    int32_t end_calls = 0;
-    tib::parameter_request request;
-    request.on_end = [&](bool canceled) { ++end_calls; REQUIRE(canceled); };
-    request.bindings = { std::make_shared<tib::key_table>() };
-    REQUIRE(context->start_read_parameter(std::move(request)));
+    auto request = std::make_shared<counted_parameter_request>();
+    request->bindings = make_test_tables({ std::make_shared<tib::key_table>() });
+    REQUIRE(context->start_read_parameter(request));
     REQUIRE(context->is_read_parameter());
     const auto request_bindings = context->get_bindings().back().handle;
     tib::cstring output;
@@ -438,7 +591,8 @@ TEST_CASE("Parameter request backspace")
     REQUIRE(resolved.is_func_name("del-char-left"));
     REQUIRE(resolved.dispatch());
     REQUIRE(!context->is_read_parameter());
-    REQUIRE(end_calls == 1);
+    REQUIRE(request->calls == 1);
+    REQUIRE(request->canceled);
     REQUIRE(!request_bindings);
     REQUIRE(normal);
     REQUIRE(context->get_text() == "original");
@@ -469,20 +623,20 @@ TEST_CASE("Parameter request default key table")
     auto context = std::make_shared<tib::editor_context>();
     context->initialize("original");
     context->add_bindings(tib::make_default_key_table(), tib::binding_policy::exclusive);
-    auto custom = std::make_shared<tib::key_table>(true/*can_self_insert*/);
+    auto custom = make_self_insert_key_table();
     REQUIRE(custom->add("\006", tib::binding_target_func("host-forward")));
     REQUIRE(custom->add("\t", tib::binding_target_func("parameter-end")));
     REQUIRE(custom->add("\001", tib::binding_target_func("parameter-begin")));
 
-    tib::parameter_request request;
-    request.initial_text = "abc";
+    auto request = std::make_shared<tib::parameter_request>();
+    request->initial_text = "abc";
     auto first = std::make_shared<tib::key_table>();
     auto second = std::make_shared<tib::key_table>();
     REQUIRE(first->add("\r", tib::binding_target_func("parameter-accept")));
     REQUIRE(first->add("\001", tib::binding_target_func("parameter-end")));
     REQUIRE(first->add("\t", tib::binding_target_func("parameter-end")));
     REQUIRE(second->add("\t", tib::binding_target_func("parameter-begin")));
-    request.bindings = { first, second };
+    request->bindings = make_test_tables({ first, second });
     static const tib::editor_command commands[] =
     {
         { "host-forward", tib::forward_char },
@@ -490,7 +644,7 @@ TEST_CASE("Parameter request default key table")
         { "parameter-end", tib::end_of_line },
         { "parameter-accept", accept_test_parameter },
     };
-    request.set_commands(commands);
+    request->set_commands(commands);
 
     bool use_custom = false;
     SECTION("the built-in table remains the default")
@@ -503,13 +657,13 @@ TEST_CASE("Parameter request default key table")
     }
     SECTION("a request can omit the built-in table")
     {
-        request.no_base_bindings = true;
+        request->no_base_bindings = true;
     }
     SECTION("a request can omit the custom context table")
     {
         use_custom = true;
         context->set_read_parameter_base_bindings(custom);
-        request.no_base_bindings = true;
+        request->no_base_bindings = true;
     }
     SECTION("nullptr restores the built-in table")
     {
@@ -528,14 +682,14 @@ TEST_CASE("Parameter request default key table")
                 tib::editor_context::register_command(command.first.c_str(), command.second);
         }
     });
-    const bool skip = request.no_base_bindings;
+    const bool skip = request->no_base_bindings;
     if (use_custom || skip)
     {
         for (const auto& command : tib::editor_context::get_registered_commands())
             saved_commands.emplace_back(command.first, command.second);
         tib::editor_context::clear_all_commands();
     }
-    REQUIRE(context->start_read_parameter(std::move(request)));
+    REQUIRE(context->start_read_parameter(request));
     const auto& group = context->get_bindings().back();
     REQUIRE(group.policy == tib::binding_policy::exclusive);
     const auto& tables = *group.tables;
@@ -593,21 +747,22 @@ TEST_CASE("Ending a parameter request removes only its binding group")
     auto normal = tib::make_default_key_table();
     normal->add("!", tib::binding_target_func("accept-line"));
     const auto normal_handle = context->add_bindings(normal, tib::binding_policy::exclusive);
-    tib::parameter_request request;
-    request.initial_text = "abc";
-    request.bindings = { std::make_shared<tib::key_table>(), std::make_shared<tib::key_table>() };
-    const std::weak_ptr<tib::key_table> first_table = request.bindings.front();
-    const std::weak_ptr<tib::key_table> second_table = request.bindings.back();
-    REQUIRE(context->start_read_parameter(std::move(request)));
+    auto request = std::make_shared<tib::parameter_request>();
+    request->initial_text = "abc";
+    request->bindings = make_test_tables({ std::make_shared<tib::key_table>(), std::make_shared<tib::key_table>() });
+    const std::weak_ptr<const tib::key_table> first_table = request->bindings->front();
+    const std::weak_ptr<const tib::key_table> second_table = request->bindings->back();
+    REQUIRE(context->start_read_parameter(request));
     const auto request_handle = context->get_bindings().back().handle;
     const std::weak_ptr<const tib::key_table_list> request_tables = context->get_bindings().back().tables;
+    request.reset(); // The editor now owns the request through its active scope.
 
     auto later = std::make_shared<tib::key_table>();
     later->add("\006", tib::binding_target_func("begin-of-line"));
     const auto later_handle = context->add_bindings(later);
     tib::binding_resolver resolver;
     resolver.add_target(context);
-    REQUIRE(resolver.step('!').outcome == tib::dispatch_outcome::self_insert);
+    REQUIRE(resolver.step('!').is_func_name("self-insert"));
 
     const auto verify_request_ended = [&]()
     {
@@ -704,19 +859,20 @@ TEST_CASE("Parameter request binding sub-modes")
     tib::editor_context::register_command("test-end-completion", completion_context::end_completion);
     context->table->add("\006", tib::binding_target_func("begin-of-line"));
     context->table->add("\r", tib::binding_target_func("test-end-completion"));
-    tib::parameter_request request;
-    request.initial_text = "abc";
-    request.bindings = { std::make_shared<tib::key_table>() };
-    request.bindings.front()->add("\t", tib::binding_target_func("test-start-completion"));
-    request.bindings.front()->add("\006", tib::binding_target_func("end-of-line"));
-    request.bindings.front()->add("\005", tib::binding_target_func("end-of-line"));
-    request.bindings.front()->add("\r", tib::binding_target_func("test-accept-parameter"));
+    auto request = std::make_shared<tib::parameter_request>();
+    request->initial_text = "abc";
+    auto request_table = std::make_shared<tib::key_table>();
+    request->bindings = make_test_tables({ request_table });
+    request_table->add("\t", tib::binding_target_func("test-start-completion"));
+    request_table->add("\006", tib::binding_target_func("end-of-line"));
+    request_table->add("\005", tib::binding_target_func("end-of-line"));
+    request_table->add("\r", tib::binding_target_func("test-accept-parameter"));
     static const tib::editor_command commands[] =
     {
         { "test-accept-parameter", accept_test_parameter },
     };
-    request.set_commands(commands);
-    REQUIRE(context->start_read_parameter(std::move(request)));
+    request->set_commands(commands);
+    REQUIRE(context->start_read_parameter(request));
     tib::binding_resolver resolver;
     resolver.add_target(context);
 
@@ -743,7 +899,7 @@ TEST_CASE("Parameter request binding sub-modes")
         REQUIRE(context->fallbacks.size() == 1);
         REQUIRE(!context->fallbacks[0]);
         // The normal host binding is still hidden by the parameter boundary.
-        REQUIRE(resolver.step('!').outcome == tib::dispatch_outcome::self_insert);
+        REQUIRE(resolver.step('!').is_func_name("self-insert"));
     }
 
     SECTION("An exclusive completion mode can prohibit fallthrough")
@@ -811,10 +967,10 @@ TEST_CASE("Numeric argument bindings restore outer registrations")
 
     SECTION("A request hides and restores an existing host mode")
     {
-        tib::parameter_request request;
-        request.bindings = { std::make_shared<tib::key_table>() };
-        REQUIRE(context->start_read_parameter(std::move(request)));
-        REQUIRE(resolver.step('x').outcome == tib::dispatch_outcome::self_insert);
+        auto request = std::make_shared<tib::parameter_request>();
+        request->bindings = make_test_tables({ std::make_shared<tib::key_table>() });
+        REQUIRE(context->start_read_parameter(request));
+        REQUIRE(resolver.step('x').is_func_name("self-insert"));
         context->cancel_read_parameter();
         REQUIRE(host_handle);
         REQUIRE(resolver.step('x').is_func_name("begin-of-line"));
@@ -846,7 +1002,7 @@ static void dispatch_recorded_playback(tib::binding_resolver& resolver)
     REQUIRE(!resolver.pending());
 }
 
-TEST_CASE("Keyboard macro recorder allocation is deferred")
+TEST_CASE("Keyboard macro recorder belongs to the input stream")
 {
     auto context = std::make_shared<tib::editor_context>();
     context->initialize();
@@ -870,7 +1026,7 @@ TEST_CASE("Keyboard macro recorder allocation is deferred")
     REQUIRE(context->get_text() == "abc");
     REQUIRE(!resolver.get_macro_recorder_if_recording());
 
-    // Ending a recording does not request a recorder.
+    // Ending a recording leaves an idle recorder untouched.
     dispatch_recorded_input(resolver, "\030)");
     tib::binding_resolver probe(&resolved);
     REQUIRE(!probe.get_macro_recorder_if_recording());
@@ -1074,7 +1230,7 @@ TEST_CASE("Keyboard macros")
         REQUIRE(recorder->start_kbd_macro(false));
         REQUIRE(resolver.is_keyseq_recognized("abc", 3));
         auto unused = resolver.step('x');
-        REQUIRE(unused.outcome == tib::dispatch_outcome::self_insert);
+        REQUIRE(unused.is_func_name("self-insert"));
         tib::binding_resolver probe(&unused);
         auto probe_recorder = probe.get_macro_recorder();
         REQUIRE(probe_recorder->start_kbd_macro(false));
@@ -1126,7 +1282,7 @@ TEST_CASE("Keyboard macros")
             {
                 active = 1 - active;
                 resolver->clear_targets();
-                resolver->add_target(shared_from_this());
+                resolver->add_target(weak_from_this());
                 resolver->add_target(fields[active]);
                 return 0;
             }
@@ -1320,7 +1476,7 @@ TEST_CASE("Last command exclusion")
             REQUIRE(context.get_last_command_func() == (mask == 7 ? dummy_command : nested_last_command));
 
             // Neither nested nor outer exclusions carry into the next dispatch.
-            REQUIRE(context.dispatch("x", 'x', nullptr, nullptr) == 0);
+            REQUIRE(dispatch_self_insert(context, "x", 'x') == 0);
             REQUIRE(!strcmp(context.get_last_command_name(), "self-insert"));
             REQUIRE(context.get_last_command_func() == tib::self_insert);
         }
@@ -1359,16 +1515,16 @@ TEST_CASE("Last command exclusion")
         REQUIRE(callback.recorded[0] == "dummy-command");
     }
 
-    SECTION("dispatch callbacks can exclude implicit self insert")
+    SECTION("dispatch callbacks can exclude self insert")
     {
         callback.exclude = true;
-        REQUIRE(context.dispatch("x", 'x', nullptr, nullptr) == 0);
+        REQUIRE(dispatch_self_insert(context, "x", 'x') == 0);
         REQUIRE(context.get_text() == "abcx");
         REQUIRE(!strcmp(context.get_last_command_name(), "dummy-command"));
         REQUIRE(context.get_last_command_func() == dummy_command);
         REQUIRE(callback.recorded.empty());
         callback.exclude = false;
-        REQUIRE(context.dispatch("y", 'y', nullptr, nullptr) == 0);
+        REQUIRE(dispatch_self_insert(context, "y", 'y') == 0);
         REQUIRE(context.get_last_command_func() == tib::self_insert);
         REQUIRE(callback.recorded.size() == 1);
     }
@@ -1390,7 +1546,7 @@ TEST_CASE("Last command exclusion")
         REQUIRE(!strcmp(context.get_last_command_name(), "dummy-command"));
         REQUIRE(context.get_last_command_func() == dummy_command);
         REQUIRE(callback.recorded.empty());
-        REQUIRE(context.dispatch("x", 'x', nullptr, nullptr) == 0);
+        REQUIRE(dispatch_self_insert(context, "x", 'x') == 0);
         REQUIRE(context.get_text() == "abcxxx");
         REQUIRE(context.get_last_command_func() == tib::self_insert);
         REQUIRE(!context.has_numeric_argument());
@@ -2128,4 +2284,588 @@ TEST_CASE("Cursor column pinning")
         REQUIRE(dispatch_mouse(context, 65, 'M', 1) == 0);
         REQUIRE(context.get_named_value_int("cursor_column_continuation", -1) == column);
     }
+}
+
+struct contextual_test_state : tib::contextual_mode
+{
+    int32_t value = 0;
+};
+
+// These test commands use host-owned, strongly typed storage.  The mode
+// framework does not select or retain a command's state on its behalf.
+static contextual_test_state* s_increment_state = nullptr;
+static contextual_test_state* s_complete_state = nullptr;
+
+static int32_t contextual_increment(tib::editor_context&, int32_t key, const char*, const tib::resolved_binding*)
+{
+    REQUIRE(s_increment_state != nullptr);
+    s_increment_state->value += key;
+    return 0;
+}
+
+static int32_t contextual_complete_and_forward(tib::editor_context& ctx, int32_t, const char* name, const tib::resolved_binding*)
+{
+    auto* state = s_complete_state;
+    REQUIRE(state != nullptr);
+    const auto handle = state->get_handle();
+    ctx.end_mode(handle, false);
+    REQUIRE(!handle);
+    const auto target = tib::binding_target_func(name);
+    REQUIRE(ctx.dispatch("", 7, &target, nullptr) == 0);
+    state->value = 100;
+    return 0;
+}
+
+template<class T = tib::contextual_mode, class... Args>
+static std::shared_ptr<T> make_contextual_test_mode(Args&&... args)
+{
+    auto table = std::make_shared<tib::key_table>();
+    table->add("x", tib::binding_target_func("test-contextual-command"));
+    auto tables = std::make_shared<tib::key_table_list>();
+    tables->push_back(table);
+    auto mode = std::make_shared<T>(std::forward<Args>(args)...);
+    mode->bindings = tables;
+    mode->policy = tib::binding_policy::exclusive;
+    return mode;
+}
+
+struct observed_mode_state : tib::contextual_mode
+{
+    const char* label = "";
+    std::vector<tib::cstring>* events = nullptr;
+    const std::vector<tib::binding_handle>* detached = nullptr;
+    int calls = 0;
+    bool canceled = false;
+
+    void on_end(tib::editor_context&, bool was_canceled) override
+    {
+        REQUIRE(!get_handle());
+        if (detached)
+            for (const auto& binding : *detached)
+                REQUIRE(!binding);
+        ++calls;
+        canceled = was_canceled;
+        if (events)
+        {
+            tib::cstring event(label);
+            event.append(was_canceled ? "-cancel" : "-complete");
+            events->push_back(std::move(event));
+        }
+    }
+};
+
+TEST_CASE("Contextual command registrations")
+{
+    auto context = std::make_shared<tib::editor_context>();
+    auto other = std::make_shared<tib::editor_context>();
+    context->initialize();
+    other->initialize();
+    tib::editor_context::register_command("test-contextual-command", dummy_command);
+    static const tib::editor_command increment[] = {
+        { "test-contextual-command", contextual_increment },
+    };
+    static const tib::editor_command complete[] = {
+        { "test-contextual-command", contextual_complete_and_forward },
+    };
+    auto outer_state = make_contextual_test_mode<contextual_test_state>();
+    tib::rollback<contextual_test_state*> rb_increment(s_increment_state, outer_state.get());
+    auto outer = outer_state;
+    outer->set_commands(increment);
+    REQUIRE(context->add_mode(outer, "outer"));
+    auto inner_state = make_contextual_test_mode<contextual_test_state>();
+    tib::rollback<contextual_test_state*> rb_complete(s_complete_state, inner_state.get());
+    auto inner = inner_state;
+    inner->set_commands(complete);
+    REQUIRE(context->add_mode(inner, "inner"));
+    REQUIRE(context->find_available_command("TEST-CONTEXTUAL-COMMAND") == contextual_complete_and_forward);
+    REQUIRE(other->find_available_command("test-contextual-command") == dummy_command);
+    REQUIRE(tib::editor_context::lookup_registered_command("test-contextual-command") == dummy_command);
+    const auto binding = tib::binding_target_func("test-contextual-command");
+    REQUIRE(context->dispatch("", 1, &binding, nullptr) == 0);
+    REQUIRE(inner_state->value == 100);
+    REQUIRE(!inner_state->get_handle());
+    REQUIRE(outer_state->value == 7);
+    REQUIRE(outer_state->get_handle());
+    REQUIRE(context->find_available_command("test-contextual-command") == contextual_increment);
+    auto outer_handle = outer_state->get_handle();
+    outer_handle.remove();
+    REQUIRE(context->find_available_command("test-contextual-command") == dummy_command);
+}
+
+TEST_CASE("Scoped mode ending cancels inner modes before ending the named mode")
+{
+    auto context = std::make_shared<tib::editor_context>();
+    context->initialize("original");
+    const auto plain = context->add_bindings(tib::make_default_key_table());
+    std::vector<tib::cstring> events;
+    std::vector<tib::binding_handle> detached;
+    std::shared_ptr<observed_mode_state> states[3];
+    const char* labels[] = { "outer", "middle", "inner" };
+    for (size_t i = 0; i < 3; ++i)
+    {
+        states[i] = make_contextual_test_mode<observed_mode_state>();
+        states[i]->label = labels[i];
+        states[i]->events = &events;
+        states[i]->detached = &detached;
+        auto mode = states[i];
+        REQUIRE(context->add_mode(mode, labels[i]));
+        REQUIRE(states[i]->get_handle());
+    }
+    const auto outer = states[0]->get_handle();
+    const auto middle = states[1]->get_handle();
+    const auto inner = states[2]->get_handle();
+    detached = { outer, middle, inner };
+
+    SECTION("Outer completion cancels unfinished inner scopes")
+    {
+        context->end_mode(outer, false);
+        REQUIRE(events.size() == 3);
+        REQUIRE(events[0] == "inner-cancel");
+        REQUIRE(events[1] == "middle-cancel");
+        REQUIRE(events[2] == "outer-complete");
+    }
+    SECTION("Middle completion preserves the outer scope")
+    {
+        detached = { middle, inner };
+        context->end_mode(middle, false);
+        REQUIRE(outer);
+        REQUIRE(events.size() == 2);
+        REQUIRE(events[0] == "inner-cancel");
+        REQUIRE(events[1] == "middle-complete");
+    }
+    SECTION("Inner completion preserves both outer scopes")
+    {
+        detached = { inner };
+        context->end_mode(inner, false);
+        REQUIRE(outer);
+        REQUIRE(middle);
+        REQUIRE(events.size() == 1);
+        REQUIRE(events[0] == "inner-complete");
+    }
+    SECTION("Binding removal cancels the named scope and its inner scopes")
+    {
+        auto handle = outer;
+        handle.remove();
+        REQUIRE(events.size() == 3);
+        REQUIRE(events[0] == "inner-cancel");
+        REQUIRE(events[1] == "middle-cancel");
+        REQUIRE(events[2] == "outer-cancel");
+    }
+    SECTION("Cancel-inner preserves the named scope")
+    {
+        detached = { middle, inner };
+        context->cancel_inner_modes(outer);
+        REQUIRE(outer);
+        REQUIRE(events.size() == 2);
+        REQUIRE(events[0] == "inner-cancel");
+        REQUIRE(events[1] == "middle-cancel");
+    }
+    SECTION("Cancel-all detaches everything before on_end")
+    {
+        context->cancel_modes();
+        REQUIRE(events.size() == 3);
+    }
+    SECTION("Clearing all bindings detaches contextual registrations as a set")
+    {
+        context->clear_all_bindings();
+        REQUIRE(events.size() == 3);
+        REQUIRE(!plain);
+        for (const auto& state : states)
+            REQUIRE(state->calls == 1);
+        return;
+    }
+    SECTION("Reset preserves ordinary bindings")
+    {
+        context->reset_state();
+        REQUIRE(events.size() == 3);
+    }
+    SECTION("Initialization cancels modes before replacing text")
+    {
+        context->initialize("replacement");
+        REQUIRE(events.size() == 3);
+        REQUIRE(context->get_text() == "replacement");
+    }
+    SECTION("Input completion cancels contextual modes")
+    {
+        context->set_done();
+        REQUIRE(context->is_done());
+        REQUIRE(events.size() == 3);
+    }
+    SECTION("Text transfer cancels contextual modes")
+    {
+        tib::cstring text;
+        context->transfer_text(text);
+        REQUIRE(events.size() == 3);
+        REQUIRE(text == "original");
+    }
+
+    // Finish any scopes intentionally left active by the selected section.
+    detached.clear();
+    context->end_mode(outer, false);
+    context->end_mode(middle, false);
+    context->end_mode(inner, false);
+    for (const auto& state : states)
+    {
+        REQUIRE(!state->get_handle());
+        REQUIRE(state->calls == 1);
+    }
+    REQUIRE(plain);
+    REQUIRE(context->get_bindings().size() == 1);
+}
+
+struct resource_mode_state : tib::contextual_mode
+{
+    resource_mode_state(int& ends, int& destroyed, bool& canceled)
+        : ends(ends), destroyed(destroyed), expected_canceled(canceled) {}
+    ~resource_mode_state() override { ++destroyed; }
+    void on_end(tib::editor_context&, bool canceled) override
+    {
+        REQUIRE(!get_handle());
+        REQUIRE(destroyed == 0);
+        REQUIRE(canceled == expected_canceled);
+        ++ends;
+    }
+    int& ends;
+    int& destroyed;
+    bool& expected_canceled;
+};
+
+static std::weak_ptr<resource_mode_state> s_resource_state;
+
+static int32_t finish_mode_and_use_state(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding*)
+{
+    auto state = s_resource_state.lock();
+    REQUIRE(state != nullptr);
+    std::weak_ptr<resource_mode_state> weak = state;
+    ctx.end_mode(state->get_handle(), false);
+    REQUIRE(!weak.expired());
+    REQUIRE(state->ends == 1);
+    state.reset();
+    REQUIRE(weak.expired()); // Only the command retained the state after ending.
+    return 0;
+}
+
+TEST_CASE("Typed mode state outlives its registration when retained")
+{
+    auto context = std::make_shared<tib::editor_context>();
+    context->initialize();
+    int ends = 0, destroyed = 0;
+    bool canceled = false;
+    auto state = make_contextual_test_mode<resource_mode_state>(ends, destroyed, canceled);
+    std::weak_ptr<resource_mode_state> weak = state;
+    s_resource_state = state;
+    MAKE_CLEANUP([]() { s_resource_state.reset(); });
+    auto mode = state;
+    static const tib::editor_command commands[] = {
+        { "test-contextual-command", finish_mode_and_use_state },
+    };
+    mode->set_commands(commands);
+    REQUIRE(context->add_mode(mode, "resources"));
+    auto handle = state->get_handle();
+    mode.reset();
+    state.reset();
+
+    SECTION("Completion")
+    {
+        context->end_mode(handle, false);
+    }
+    SECTION("Cancellation")
+    {
+        canceled = true;
+        handle.remove();
+    }
+    SECTION("External state ownership survives cancellation")
+    {
+        auto retained = weak.lock();
+        canceled = true;
+        handle.remove();
+        REQUIRE(ends == 1);
+        REQUIRE(destroyed == 0);
+        retained.reset();
+    }
+    SECTION("A running command retains state without retaining the registration")
+    {
+        tib::binding_resolver resolver;
+        resolver.add_target(context);
+        auto resolved = resolver.step('x');
+        REQUIRE(resolved.dispatch());
+    }
+    REQUIRE(ends == 1);
+    REQUIRE(destroyed == 1);
+    REQUIRE(weak.expired());
+    context->end_mode(handle, false);
+    REQUIRE(ends == 1);
+}
+
+TEST_CASE("A mode object has one active registration and can be reused across editors")
+{
+    auto first = std::make_shared<tib::editor_context>();
+    auto second = std::make_shared<tib::editor_context>();
+    auto mode = make_contextual_test_mode<observed_mode_state>();
+    const auto initial = first->add_mode(mode, "first");
+    REQUIRE(initial);
+    REQUIRE(mode->get_handle() == initial);
+    REQUIRE(!first->add_mode(mode, "duplicate"));
+    REQUIRE(!second->add_mode(mode, "other-editor"));
+    REQUIRE(mode->get_handle() == initial);
+    REQUIRE(first->get_bindings().size() == 1);
+    REQUIRE(second->get_bindings().empty());
+    REQUIRE(mode->calls == 0);
+
+    first->end_mode(mode->get_handle(), false);
+    REQUIRE(mode->calls == 1);
+    REQUIRE(!mode->canceled);
+    REQUIRE(!mode->get_handle());
+    const auto next = second->add_mode(mode, "second");
+    REQUIRE(next);
+    REQUIRE(next != initial);
+    first->end_mode(initial, true);
+    REQUIRE(mode->calls == 1);
+    REQUIRE(mode->get_handle() == next);
+    second->end_mode(mode->get_handle(), true);
+    REQUIRE(mode->calls == 2);
+    REQUIRE(mode->canceled);
+    REQUIRE(!mode->get_handle());
+}
+
+TEST_CASE("Contextual mode nesting is limited to ten scopes")
+{
+    auto context = std::make_shared<tib::editor_context>();
+    context->initialize("original");
+    std::vector<tib::binding_handle> handles;
+    for (int i = 0; i < 10; ++i)
+    {
+        handles.push_back(context->add_mode(make_contextual_test_mode(), "scope"));
+        REQUIRE(handles.back());
+    }
+    auto rejected = make_contextual_test_mode<observed_mode_state>();
+    auto mode = rejected;
+    REQUIRE(!context->add_mode(mode, "too-deep"));
+    REQUIRE(rejected->calls == 0);
+    REQUIRE(context->get_bindings().size() == 10);
+    auto request = std::make_shared<counted_parameter_request>();
+    request->initial_text = "parameter";
+    REQUIRE(!context->start_read_parameter(request));
+    REQUIRE(!context->is_read_parameter());
+    REQUIRE(context->get_text() == "original");
+    REQUIRE(request->calls == 0);
+
+    context->cancel_inner_modes(handles.front());
+    REQUIRE(handles.front());
+    for (size_t i = 1; i < handles.size(); ++i)
+        REQUIRE(!handles[i]);
+    REQUIRE(context->get_bindings().size() == 1);
+    for (int i = 1; i < 10; ++i)
+        REQUIRE(context->add_mode(make_contextual_test_mode(), "replacement"));
+    REQUIRE(!context->add_mode(make_contextual_test_mode(), "too-deep"));
+    context->cancel_modes();
+    REQUIRE(context->get_bindings().empty());
+    REQUIRE(rejected->calls == 0);
+}
+
+TEST_CASE("Contextual mode names are optional debug information")
+{
+    auto context = std::make_shared<tib::editor_context>();
+    auto unnamed = make_contextual_test_mode();
+    const auto first = context->add_mode(unnamed, nullptr);
+    REQUIRE(first);
+    auto empty_name = make_contextual_test_mode();
+    const auto second = context->add_mode(empty_name, "");
+    REQUIRE(second);
+    context->cancel_modes();
+    REQUIRE(!first);
+    REQUIRE(!second);
+}
+
+TEST_CASE("Contextual modes require supplied binding tables")
+{
+    auto context = std::make_shared<tib::editor_context>();
+    context->initialize();
+    auto mode = std::make_shared<tib::contextual_mode>();
+    REQUIRE(!context->add_mode(mode, "no-tables"));
+    auto tables = std::make_shared<tib::key_table_list>();
+    mode->bindings = tables;
+    REQUIRE(!context->add_mode(mode, "empty-list"));
+    tables->push_back(nullptr);
+    REQUIRE(!context->add_mode(mode, "null-table"));
+    REQUIRE(context->get_bindings().empty());
+}
+
+TEST_CASE("Parameter reading ends inner captures through the scoped mode lifecycle")
+{
+    struct request_type : tib::parameter_request
+    {
+        tib::binding_handle outside;
+        tib::binding_handle quote;
+        std::shared_ptr<observed_mode_state> capture;
+        bool notified = false;
+        bool expected_canceled = true;
+        void on_end(tib::editor_context& ctx, bool canceled) override
+        {
+            parameter_request::on_end(ctx, canceled);
+            REQUIRE(canceled == expected_canceled);
+            REQUIRE(!ctx.is_read_parameter());
+            REQUIRE(ctx.get_text() == "original");
+            REQUIRE(!quote);
+            REQUIRE(!capture->get_handle());
+            REQUIRE(capture->calls == 1);
+            REQUIRE(capture->canceled);
+            REQUIRE(outside);
+            notified = true;
+        }
+    };
+    auto context = std::make_shared<tib::editor_context>();
+    context->initialize("original");
+    auto request = std::make_shared<request_type>();
+    const auto outside = context->add_mode(make_contextual_test_mode(), "outside");
+    request->outside = outside;
+    auto capture = make_contextual_test_mode<observed_mode_state>();
+    request->capture = capture;
+    request->initial_text = "parameter";
+    REQUIRE(context->start_read_parameter(request));
+    auto request_handle = context->get_bindings().back().handle;
+    request->quote = context->start_quoted_insert();
+    REQUIRE(request->quote);
+    auto mode = capture;
+    REQUIRE(context->add_mode(mode, "capture"));
+    SECTION("Explicit cancellation")
+    {
+        context->cancel_read_parameter();
+    }
+    SECTION("Completion cancels unfinished inner captures")
+    {
+        request->expected_canceled = false;
+        tib::cstring parameter;
+        REQUIRE(context->accept_read_parameter(parameter));
+        REQUIRE(parameter == "parameter");
+    }
+    SECTION("Raw request binding removal also cancels and restores")
+    {
+        request_handle.remove();
+    }
+    REQUIRE(request->notified);
+    REQUIRE(outside);
+    context->end_mode(outside, false);
+}
+
+TEST_CASE("Contextual command availability is independent of binding policy")
+{
+    auto context = std::make_shared<tib::editor_context>();
+    context->initialize();
+    auto table = std::make_shared<tib::key_table>();
+    table->add("y", tib::binding_target_func("test-contextual-command"));
+    const auto plain = context->add_bindings(table, tib::binding_policy::exclusive);
+    static const tib::editor_command commands[] = {
+        { "test-contextual-command", contextual_increment },
+    };
+    auto state = make_contextual_test_mode<contextual_test_state>();
+    tib::rollback<contextual_test_state*> rb_increment(s_increment_state, state.get());
+    auto outer = state;
+    outer->policy = tib::binding_policy::overlay;
+    outer->set_commands(commands);
+    REQUIRE(context->add_mode(outer, "outer"));
+
+    tib::binding_resolver resolver;
+    resolver.add_target(context);
+    auto resolved = resolver.step('y');
+    REQUIRE(resolved.dispatch());
+    REQUIRE(state->value == 'y');
+    auto inner = context->add_mode(make_contextual_test_mode(), "exclusive");
+    resolved = resolver.step('x');
+    REQUIRE(resolved.dispatch());
+    REQUIRE(state->value == 'y' + 'x');
+    REQUIRE(state->get_handle());
+    REQUIRE(inner);
+    context->cancel_modes();
+    REQUIRE(!inner);
+    REQUIRE(!state->get_handle());
+    REQUIRE(plain);
+}
+
+struct overlay_mode_state;
+static overlay_mode_state* s_overlay_state = nullptr;
+
+struct overlay_mode_state : contextual_test_state
+{
+    tib::binding_handle replacement;
+    static int32_t replace_inner(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding*)
+    {
+        auto* state = s_overlay_state;
+        REQUIRE(state != nullptr);
+        ctx.cancel_inner_modes(state->get_handle());
+        state->replacement = ctx.add_mode(make_contextual_test_mode(), "replacement");
+        REQUIRE(state->replacement);
+        ++state->value;
+        return 0;
+    }
+};
+
+TEST_CASE("An outer command reached through an overlay can replace its inner scopes")
+{
+    auto context = std::make_shared<tib::editor_context>();
+    context->initialize();
+    auto state = make_contextual_test_mode<overlay_mode_state>();
+    tib::rollback<overlay_mode_state*> rb_overlay(s_overlay_state, state.get());
+    auto outer = state;
+    static const tib::editor_command commands[] = {
+        { "test-contextual-command", overlay_mode_state::replace_inner },
+    };
+    outer->set_commands(commands);
+    REQUIRE(context->add_mode(outer, "outer"));
+    auto table = std::make_shared<tib::key_table>();
+    table->add("y", tib::binding_target_func("unused"));
+    auto tables = std::make_shared<tib::key_table_list>();
+    tables->push_back(table);
+    auto old_state = make_contextual_test_mode<observed_mode_state>();
+    auto inner = old_state;
+    inner->bindings = tables;
+    inner->policy = tib::binding_policy::overlay;
+    REQUIRE(context->add_mode(inner, "old-inner"));
+
+    tib::binding_resolver resolver;
+    resolver.add_target(context);
+    auto resolved = resolver.step('x');
+    REQUIRE(resolved.dispatch());
+    REQUIRE(old_state->calls == 1);
+    REQUIRE(old_state->canceled);
+    REQUIRE(!old_state->get_handle());
+    REQUIRE(state->get_handle());
+    REQUIRE(state->replacement);
+    REQUIRE(state->value == 1);
+    REQUIRE(context->get_bindings().size() == 2);
+    context->end_mode(state->get_handle(), false);
+    REQUIRE(!state->replacement);
+}
+
+TEST_CASE("Modes use their binding registration identity")
+{
+    auto context = std::make_shared<tib::editor_context>();
+    auto other = std::make_shared<tib::editor_context>();
+    context->initialize();
+    other->initialize();
+    const auto plain = context->add_bindings(tib::make_default_key_table());
+    other->add_bindings(tib::make_default_key_table());
+    auto local_state = make_contextual_test_mode<observed_mode_state>();
+    auto local = local_state;
+    REQUIRE(context->add_mode(local, "local"));
+    auto foreign_state = make_contextual_test_mode<observed_mode_state>();
+    auto foreign = foreign_state;
+    REQUIRE(other->add_mode(foreign, "other"));
+    REQUIRE(local_state->get_handle() == context->get_bindings().back().handle);
+    REQUIRE(local_state->get_handle() != foreign_state->get_handle());
+    context->end_mode(foreign_state->get_handle(), false);
+    context->cancel_inner_modes(foreign_state->get_handle());
+    context->end_mode(plain, false);
+    context->end_mode({}, false);
+    REQUIRE(local_state->get_handle());
+    REQUIRE(foreign_state->get_handle());
+    REQUIRE(local_state->calls == 0);
+    auto foreign_handle = foreign_state->get_handle();
+    foreign_handle.remove();
+    REQUIRE(foreign_state->calls == 1);
+    REQUIRE(local_state->calls == 0);
+    context->end_mode(local_state->get_handle(), false);
+    context->end_mode(local_state->get_handle(), true);
+    REQUIRE(local_state->calls == 1);
+    REQUIRE(plain);
 }

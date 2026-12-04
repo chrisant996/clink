@@ -8,14 +8,18 @@
 #include "tib.h"
 #include "tib_private.h"
 #include "wcwidth.h"
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cwctype>
+#include <iterator>
 #include <assert.h>
 
 namespace tib {
 
 bool g_optimize_self_insert = true;
+
+constexpr size_t c_max_contextual_mode_depth = 10;
 
 constexpr int32_t c_max_numeric_argument = 1000000; // REVIEW: add to editor_quirks?
 
@@ -28,7 +32,7 @@ constexpr uint8_t NUMFLAG_HAS_UNI_DIGITS    = 0x20; // Digits entered since the 
 
 static std::shared_ptr<const key_table> make_digit_argument_key_table(bool leading_minus=false)
 {
-    auto table = std::make_shared<key_table>(false/*can_self_insert*/);
+    auto table = std::make_shared<key_table>();
     char seq[3] = { 0x1b, '0' };
     while (seq[1] <= '9')
     {
@@ -233,24 +237,137 @@ void undo_history::clear() noexcept
     m_current = nullptr;
 }
 
-void parameter_request::set_commands(const editor_command* commands, size_t num)
+void contextual_mode::set_commands(const editor_command* commands, size_t num)
 {
-    this->commands = commands;
-    this->num_commands = num;
+    m_commands = commands;
+    m_num_commands = commands ? num : 0;
 }
 
-editor_command_func_t parameter_request::find_command(const char* name) const
+editor_command_func_t contextual_mode::find_command(const char* name) const
 {
     if (name)
     {
-        size_t n = num_commands;
-        for (const editor_command* c = commands; n--; ++c)
+        size_t n = m_num_commands;
+        for (const editor_command* c = m_commands; n--; ++c)
         {
             if (_stricmp(c->name, name) == 0)
                 return c->func;
         }
     }
     return nullptr;
+}
+
+binding_handle editor_context::add_mode(const std::shared_ptr<contextual_mode>& mode, const char* name) noexcept
+{
+    return add_mode_internal(mode, mode ? mode->bindings : nullptr, name);
+}
+
+binding_handle editor_context::add_mode_internal(const std::shared_ptr<contextual_mode>& mode, const std::shared_ptr<const key_table_list>& tables, const char* name) noexcept
+{
+    assert(!m_ending_modes);
+    if (m_ending_modes)
+        return {};
+
+    if (m_done ||
+        (!mode || mode->m_handle) ||
+        (!tables || tables->empty()) ||
+        m_modes.size() >= c_max_contextual_mode_depth)
+        return {};
+
+    if (std::any_of(tables->begin(), tables->end(),
+                    [](const auto& table) { return !table; }))
+        return {};
+
+#ifdef DEBUG
+    mode->m_debug_name = name;
+#endif
+    mode->m_handle = add_bindings(tables, mode->policy);
+    m_modes.push_back(mode);
+    return mode->m_handle;
+}
+
+void editor_context::end_modes(size_t first, bool canceled) noexcept
+{
+    if (first >= m_modes.size())
+        return;
+
+    // A single synchronous transaction: detach the entire suffix, then call
+    // its states in reverse order.  on_end() cannot mutate contextual scopes.
+    // Raw binding removal during on_end() is diagnosed by on_bindings_removed,
+    // but must still detach the now-unbound scopes if execution continues.
+    // Preserve the outer transaction's guard during that invalid use.
+    rollback<bool> rb_ending(m_ending_modes, true);
+    std::vector<std::shared_ptr<contextual_mode>> ended(
+        std::make_move_iterator(m_modes.begin() + first),
+        std::make_move_iterator(m_modes.end()));
+    m_modes.erase(m_modes.begin() + first, m_modes.end());
+    for (const auto& mode : ended)
+        mode->m_handle.remove();
+    for (size_t i = ended.size(); i-- > 0;)
+        ended[i]->on_end(*this, i ? true : canceled);
+}
+
+void editor_context::end_mode(const binding_handle& handle, bool canceled) noexcept
+{
+    assert(!m_ending_modes);
+    if (m_ending_modes)
+        return;
+
+    for (size_t i = m_modes.size(); i-- > 0;)
+        if (m_modes[i]->m_handle == handle)
+        {
+            end_modes(i, canceled);
+            return;
+        }
+}
+
+void editor_context::cancel_inner_modes(const binding_handle& handle) noexcept
+{
+    assert(!m_ending_modes);
+    if (m_ending_modes)
+        return;
+
+    for (size_t i = m_modes.size(); i-- > 0;)
+        if (m_modes[i]->m_handle == handle)
+        {
+            end_modes(i + 1, true);
+            return;
+        }
+}
+
+void editor_context::cancel_modes() noexcept
+{
+    assert(!m_ending_modes);
+    if (m_ending_modes)
+        return;
+
+    end_modes(0, true);
+}
+
+void editor_context::on_bindings_removed(const binding_handle& handle) noexcept
+{
+    for (size_t i = m_modes.size(); i-- > 0;)
+        if (m_modes[i]->m_handle == handle)
+        {
+            // Removing a live mode's bindings during on_end() is a host bug.
+            // Diagnose it, but still cancel the now-unbound scope if execution
+            // continues.  Returning here would strand an active registration.
+            // Framework removals cannot reach this branch: their registrations
+            // were already detached before any bindings were removed.
+            assert(!m_ending_modes && "contextual bindings removed during on_end");
+
+            // clear_all_bindings() detaches every group before notifying.
+            // Include any outer scopes whose bindings are already gone, so
+            // all affected registrations disappear before the first on_end().
+            for (size_t first = 0; first < i; ++first)
+                if (!m_modes[first]->m_handle)
+                {
+                    i = first;
+                    break;
+                }
+            end_modes(i, true);
+            return;
+        }
 }
 
 editor_context::~editor_context()
@@ -295,8 +412,10 @@ void editor_context::set_history(std::vector<cstring>* history)
 void editor_context::initialize(const char* text, size_t len)
 {
     m_done = false;
-    m_edit->m_overwrite_mode = false;
 
+    // The reset_state call may restore m_edit when canceling a parameter
+    // so it must happen early otherwise adjustments to m_edit members further
+    // below would be discarded.
     reset_state();
 
     if (!text)
@@ -313,14 +432,15 @@ void editor_context::initialize(const char* text, size_t len)
     m_buffer.m_selection.set_caret(0);
     m_buffer.m_selection.set_mark(0);
     m_buffer.m_selection.set_mark_active(false);
-    m_edit->m_auto_deactivate_mark = true;
     m_buffer.m_text.clear();
+
+    m_edit->m_overwrite_mode = false;
+    m_edit->m_auto_deactivate_mark = true;
+
     insert_text(text, len);
     m_buffer.m_selection.clear_dirty();
     m_display.clear_scroll_offsets();
     init_undo();
-
-    m_quoted_insert_count = 0;
 
     assert(!m_buffer.m_selection.is_dirty());
     assert(m_buffer.m_selection.get_caret() == len);
@@ -335,7 +455,7 @@ void editor_context::initialize(const char* text, size_t len)
 
 void editor_context::reset_state() noexcept
 {
-    cancel_read_parameter();
+    cancel_modes();
 
     m_can_drag = false;
     clear_overwrite_input();
@@ -354,7 +474,7 @@ void editor_context::reset_state() noexcept
 
 void editor_context::set_done() noexcept
 {
-    cancel_read_parameter();
+    cancel_modes();
     m_done = true;
 }
 
@@ -1193,6 +1313,7 @@ bool editor_context::universal_argument()
 {
     if (is_read_parameter())
         return false;
+
     const bool uni_mode = !!(m_numflags & NUMFLAG_UNIVERSAL_MODE);
     const bool uni_digits = !!(m_numflags & NUMFLAG_HAS_UNI_DIGITS);
     assert(implies(!uni_mode, !uni_digits));
@@ -1233,10 +1354,10 @@ bool editor_context::universal_argument()
     return true;
 }
 
-bool editor_context::start_read_parameter(parameter_request request)
+bool editor_context::start_read_parameter(const std::shared_ptr<parameter_request>& request)
 {
-    // Ideally this would require at least one non-empty key_table and one
-    // non-empty editor_command.  But that makes unit tests messy, and an
+    // Note:  Ideally this would require at least one non-empty key_table and
+    // one non-empty editor_command.  But that makes unit tests messy, and an
     // author should test their code, so they should realize very quickly
     // when they've forgotten to add key bindings and/or commands to accept
     // the parameter string.
@@ -1245,20 +1366,24 @@ bool editor_context::start_read_parameter(parameter_request request)
     if (m_done)
         return false;
 
-    assert(!m_reading_parameter);
-    if (m_reading_parameter)
+    assert(request);
+    if (!request)
         return false;
+
+    assert(!m_reading_parameter || is_test_harness());
+    if (m_reading_parameter)
+        return false; // REVIEW: Should it cancel the existing read and start a new one?
 
     assert(!m_edit->undo.m_grouping);
     if (m_edit->undo.m_grouping)
         return false;
 
-    request.max_length = min<uint32_t>(request.max_length, int16_max);
-    if (request.initial_text.length() > request.max_length)
+    const auto max_length = min<uint32_t>(request->max_length, int16_max);
+    if (request->initial_text.length() > max_length)
         return false;
 
     auto tables = std::make_shared<key_table_list>();
-    if (!request.no_base_bindings)
+    if (!request->no_base_bindings)
     {
         if (m_parameter_base_bindings)
             tables->push_back(m_parameter_base_bindings);
@@ -1268,23 +1393,25 @@ bool editor_context::start_read_parameter(parameter_request request)
             tables->push_back(s_parameter_base_bindings);
         }
     }
-    const auto& bindings = request.bindings;
-    tables->insert(tables->end(), bindings.begin(), bindings.end());
+    if (request->bindings)
+        tables->insert(tables->end(), request->bindings->begin(), request->bindings->end());
 
-    m_reading_parameter = std::make_unique<reading_parameter>();
-    m_reading_parameter->request = std::move(request);
-    m_reading_parameter->bindings = add_bindings(std::move(tables), binding_policy::exclusive);
-    m_reading_parameter->orig_buffer = std::move(m_buffer);
-    m_reading_parameter->orig_editing_state = std::move(m_edit);
-    m_reading_parameter->had_argument = has_numeric_argument();
-    m_reading_parameter->orig_argument = get_numeric_argument();
+    if (!add_mode_internal(request, tables, "read-parameter"))
+        return false;
 
-    m_buffer.m_text = m_reading_parameter->request.initial_text.c_str();
+    request->max_length = max_length;
+    request->m_orig_buffer = std::move(m_buffer);
+    request->m_orig_editing_state = std::move(m_edit);
+    request->m_had_argument = has_numeric_argument();
+    request->m_orig_argument = get_numeric_argument();
+    m_reading_parameter = request;
+
+    m_buffer.m_text = request->initial_text.c_str();
     m_buffer.m_selection.set_caret(0);
-    inc_change_counter(); // Implicit side effect: resets mouse input states.
+    inc_change_counter();
 
     m_edit = std::make_unique<editing_state>();
-    m_display.override_input_presentation(m_reading_parameter->request.prompt.c_str());
+    m_display.override_input_presentation(request->prompt.c_str());
 
     clear_numeric_argument();
     set_overwrite_mode(get_overwrite_mode());
@@ -1296,6 +1423,7 @@ bool editor_context::start_read_parameter(parameter_request request)
 
 bool editor_context::accept_read_parameter(cstring& parameter)
 {
+    assert(m_reading_parameter || is_test_harness());
     if (!m_reading_parameter)
     {
         parameter.clear();
@@ -1303,32 +1431,43 @@ bool editor_context::accept_read_parameter(cstring& parameter)
     }
 
     parameter = std::move(m_buffer.m_text);
-    end_read_parameter(false/*canceled*/);
+    end_mode(m_reading_parameter->get_handle(), false);
     return true;
 }
 
 void editor_context::cancel_read_parameter()
 {
-    end_read_parameter(true/*canceled*/);
-}
-
-void editor_context::end_read_parameter(bool canceled)
-{
+    assert(m_reading_parameter || is_test_harness());
     if (!m_reading_parameter)
         return;
 
+    end_mode(m_reading_parameter->get_handle(), true);
+}
+
+void parameter_request::on_end(editor_context& ctx, bool)
+{
+    ctx.end_read_parameter();
+}
+
+void editor_context::end_read_parameter()
+{
+    assert(m_reading_parameter || is_test_harness());
+    if (!m_reading_parameter)
+        return;
+
+    // Mark the request inactive before restoring argument bindings.
+    // Keep its saved editing state alive locally through restoration.
     auto r = std::move(m_reading_parameter);
-    r->bindings.remove();
 
-    m_buffer.m_selection = std::move(r->orig_buffer.m_selection);
-    m_buffer.m_text = std::move(r->orig_buffer.m_text);
-    inc_change_counter(); // Implicit side effect: resets mouse input states.
+    m_buffer.m_selection = std::move(r->m_orig_buffer.m_selection);
+    m_buffer.m_text = std::move(r->m_orig_buffer.m_text);
+    inc_change_counter();
 
-    m_edit = std::move(r->orig_editing_state);
+    m_edit = std::move(r->m_orig_editing_state);
     m_display.override_input_presentation(nullptr);
 
-    if (r->had_argument)
-        set_numeric_argument(r->orig_argument);
+    if (r->m_had_argument)
+        set_numeric_argument(r->m_orig_argument);
     else
         clear_numeric_argument();
     set_overwrite_mode(get_overwrite_mode());
@@ -1336,9 +1475,6 @@ void editor_context::end_read_parameter(bool canceled)
 
     apply_argument_bindings();
     force_redisplay();
-
-    if (r->request.on_end)
-        r->request.on_end(canceled);
 }
 
 bool editor_context::scroll_horizontally(int32_t columns, int32_t cursor_column, bool exclude_auto_scroll)
@@ -1630,7 +1766,7 @@ bool editor_context::elide_selected_text()
 
 uint32_t editor_context::get_input_max_length() const noexcept
 {
-    return m_reading_parameter ? m_reading_parameter->request.max_length : m_max_length;
+    return m_reading_parameter ? m_reading_parameter->max_length : m_max_length;
 }
 
 void editor_context::init_undo()
@@ -1793,7 +1929,7 @@ bool editor_context::redo()
 
 void editor_context::transfer_text(cstring& out)
 {
-    cancel_read_parameter();
+    cancel_modes();
     out = std::move(m_buffer.m_text);
     initialize();
 }
@@ -1822,7 +1958,6 @@ resolved_binding editor_context::lookup_keyseq(const char* keyseq, size_t len)
         {
         case dispatch_outcome::more:
             break;
-        case dispatch_outcome::self_insert:
         case dispatch_outcome::match:
             // A shadow fallback or retry may have consumed only part of the
             // input.  A lookup must match the entire requested sequence.
@@ -1869,15 +2004,8 @@ int32_t editor_context::dispatch(const cstring& sequence, int32_t key, const bin
     if (!m_dispatching)
         clear_error_messages();
 
-    const bool saved_exclusion = m_exclude_from_last_command;
-    cleanup cleanup([this, saved_exclusion]()
-    {
-        m_exclude_from_last_command = saved_exclusion;
-        --m_dispatching;
-    });
-
-    ++m_dispatching;
-    m_exclude_from_last_command = false;
+    rollback<int32_t> rb_dispatching(m_dispatching, m_dispatching + 1);
+    rollback<bool> rb_exclusion(m_exclude_from_last_command, false);
 
     set_auto_clear_numeric_argument();
     clear_error_messages();
@@ -1899,8 +2027,6 @@ int32_t editor_context::dispatch(const cstring& sequence, int32_t key, const bin
                 if (func)
                 {
                     ret = func(*this, key, name, resolved);
-                    if (ret == c_dispatch_request_quoted_insert)
-                        m_quoted_insert_count = get_numeric_argument();
                     prefix_meta_dispatched = (func == prefix_meta);
                     if (!m_exclude_from_last_command)
                         set_last_command(name, func);
@@ -1913,31 +2039,6 @@ int32_t editor_context::dispatch(const cstring& sequence, int32_t key, const bin
             }
             break;
 
-        case binding_type::quoted_insert:
-            {
-                ret = 0;
-                assert(!m_exclude_from_last_command);
-                set_last_command("quoted-insert", quoted_insert);
-                const char c = binding->get_char();
-                int32_t repeat = m_quoted_insert_count;
-                if (repeat < 0)
-                {
-                    repeat = 1;
-                    if (++m_quoted_insert_count < 0)
-                        ret = c_dispatch_request_quoted_insert;
-                }
-                if (!ret)
-                    m_quoted_insert_count = 0;
-                if (repeat > 0 && c)
-                {
-                    begin_undo_group();
-                    while (repeat-- > 0)
-                        insert_char(c, get_overwrite_mode());
-                    end_undo_group();
-                }
-            }
-            break;
-
         default:
             assert("unexpected binding_type" == false);
             break;
@@ -1945,21 +2046,7 @@ int32_t editor_context::dispatch(const cstring& sequence, int32_t key, const bin
     }
     else
     {
-        if (is_self_insertable(key))
-        {
-            const char* name = "self-insert";
-            if (!m_callbacks || !m_callbacks->on_dispatch(*this, name))
-            {
-                editor_command_func_t func = self_insert;
-                ret = func(*this, key, name, resolved);
-                if (!m_exclude_from_last_command)
-                    set_last_command(name, func);
-            }
-        }
-        else
-        {
-            ding();
-        }
+        ding();
     }
 
     if (prefix_meta_dispatched)

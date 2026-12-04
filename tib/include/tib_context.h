@@ -30,6 +30,36 @@ struct editor_command
     editor_command_func_t func;
 };
 
+// One object represents one contextual operation.  It may have at most one
+// active registration, and can be registered again after ending.  Command
+// tables and their name strings are borrowed and must remain valid while
+// registered; static const tables normally suffice.
+struct contextual_mode : no_copy
+{
+    virtual             ~contextual_mode() = default;
+    // Called after this scope and its inner scopes are detached, innermost
+    // first.  Starting, ending, or cancelling modes is disallowed here.
+    virtual void        on_end(editor_context& ctx, bool canceled) {}
+
+    void                set_commands(const editor_command* commands, size_t num);
+    template<size_t I> void set_commands(const editor_command (&commands)[I]) { set_commands(commands, I); }
+    editor_command_func_t find_command(const char* name) const;
+
+    const binding_handle& get_handle() const noexcept { return m_handle; }
+
+    std::shared_ptr<const key_table_list> bindings;
+    binding_policy      policy = binding_policy::overlay;
+
+private:
+    friend class editor_context;
+    binding_handle      m_handle;
+    const editor_command* m_commands = nullptr;
+    size_t              m_num_commands = 0;
+#ifdef DEBUG
+    cstring             m_debug_name;
+#endif
+};
+
 textpos_t pos_mover(const char* s, const size_t _len, textpos_t& pos, const bool forward, const uint8_t word);
 
 struct editor_callbacks;
@@ -106,29 +136,27 @@ struct editing_state
     std::map<cstring, named_value, cstring_less> m_named_values;
 };
 
-struct parameter_request
+// A parameter read is a contextual mode with private saved editing state.
+// Subclasses call parameter_request::on_end() before their own end work so
+// that the original editor state is restored first.
+struct parameter_request : contextual_mode
 {
+                        parameter_request() { policy = binding_policy::exclusive; }
+    void                on_end(editor_context& ctx, bool canceled) override;
+
     text_and_width      prompt;
     cstring             initial_text;
     uint32_t            max_length = int16_max;
-    // Additional tables, in priority order; later tables override earlier
-    // ones and the base parameter request table.  At least one non-null table
-    // is required.
+    // Inherited bindings are additional tables; the selected base table is
+    // prepended for each read without modifying the supplied list.
     bool                no_base_bindings = false;
-    std::vector<std::shared_ptr<key_table>> bindings;
-    // Additional commands, invokable only while the parameter_request is
-    // active (note that the commands are invokable from any key tables for as
-    // long as the parameter_request is active.  At least one command is
-    // required (otherwise how could a parameter be accepted?).
-    void                set_commands(const editor_command* commands, size_t num);
-    template<size_t I> void set_commands(const editor_command (&commands)[I]) { set_commands(commands, I); }
-    editor_command_func_t find_command(const char* name) const;
-    // Optional; called once after the original editor state is restored.
-    std::function<void(bool canceled)> on_end;
 
 private:
-    const editor_command* commands = nullptr;
-    size_t              num_commands = 0;
+    friend class editor_context;
+    input_buffer        m_orig_buffer;
+    std::unique_ptr<editing_state> m_orig_editing_state;
+    bool                m_had_argument = false;
+    int32_t             m_orig_argument = 1;
 };
 
 class editor_context
@@ -292,9 +320,22 @@ public:
     bool                numeric_digit(int32_t key);
     bool                universal_argument();
 
+    // Each registration enters an inner scope, with at most 10 active scopes.
+    // Binding tables are required.  Name is optional and only used in DEBUG.
+    binding_handle      add_mode(const std::shared_ptr<contextual_mode>& mode, const char* name) noexcept;
+    // Inner scopes are cancelled first.  canceled=false completes the named
+    // scope; removing its binding handle cancels it and all its inner scopes.
+    void                end_mode(const binding_handle& handle, bool canceled) noexcept;
+    void                cancel_inner_modes(const binding_handle& handle) noexcept;
+    void                cancel_modes() noexcept;
+
+    // Register exclusive %b input, returning a handle for inspection/removal.
+    // A second start while quoted input is pending is rejected.
+    binding_handle      start_quoted_insert();
+
     // Read parameter string.
     void                set_read_parameter_base_bindings(std::shared_ptr<const key_table> table) { m_parameter_base_bindings = std::move(table); }
-    bool                start_read_parameter(parameter_request request);
+    bool                start_read_parameter(const std::shared_ptr<parameter_request>& request);
     bool                is_read_parameter() const noexcept { return !!m_reading_parameter; }
     bool                accept_read_parameter(cstring& parameter);
     void                cancel_read_parameter();
@@ -330,7 +371,7 @@ public:
 
     // Look up a key sequence or named command.  This checks whether the
     // keyseq or name would be resolvable and dispatchable by this
-    // editor_context, but without taking into account quoted insert.
+    // editor_context using its current active binding tables.
     resolved_binding    lookup_keyseq(const char* keyseq, size_t len=c_auto_length);
     resolved_binding    lookup_command(const char* name);
 
@@ -348,9 +389,15 @@ public:
     static void         register_command(const char* name, editor_command_func_t func);
     static const std::map<const char*, editor_command_func_t, stricmp_less>& get_registered_commands();
     static editor_command_func_t lookup_registered_command(const char* name); // Global commands only.
-    editor_command_func_t find_available_command(const char* name) const; // Includes contextual commands (m_reading_parameter).
+    editor_command_func_t find_available_command(const char* name) const; // Newest contextual registrations first, then globals.
 
 private:
+    friend struct parameter_request;
+    binding_handle      add_mode_internal(const std::shared_ptr<contextual_mode>& mode, const std::shared_ptr<const key_table_list>& tables, const char* name) noexcept;
+    void                end_modes(size_t first, bool canceled) noexcept;
+    void                on_bindings_removed(const binding_handle& handle) noexcept override;
+    static int32_t      quoted_insert_byte_command(editor_context& ctx, int32_t key, const char* name, const resolved_binding* resolved) noexcept;
+
     uint32_t            get_input_max_length() const noexcept;
     void                init_undo();
     void                clear_undo_internal();
@@ -360,7 +407,7 @@ private:
     void                clear_overwrite_input();
     void                apply_message_text();
     void                apply_argument_bindings();
-    void                end_read_parameter(bool canceled);
+    void                end_read_parameter();
 
 private:
     // Configuration.
@@ -391,20 +438,17 @@ private:
     uint8_t             m_numflags = 0;
     int8_t              m_sign_numeric_argument = 0;
     int32_t             m_numeric_argument = 0;
-    int32_t             m_quoted_insert_count = 0;
     binding_handle      m_argument_bindings;
 
+    // Quoted insert.
+    binding_handle      m_quoted_insert_mode;
+
     // Read parameter string.
-    struct reading_parameter
-    {
-        parameter_request   request;
-        binding_handle      bindings;
-        input_buffer        orig_buffer;
-        std::unique_ptr<editing_state> orig_editing_state;
-        bool                had_argument = false;
-        int32_t             orig_argument = 1;
-    };
-    std::unique_ptr<reading_parameter> m_reading_parameter;
+    std::shared_ptr<parameter_request> m_reading_parameter;
+
+    // Contextual modes.
+    std::vector<std::shared_ptr<contextual_mode>> m_modes;
+    bool                m_ending_modes = false; // Only guards the ending transaction; no deferred work.
 
     // Display.
     display_manager     m_display;

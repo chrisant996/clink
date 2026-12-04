@@ -28,7 +28,7 @@ TEST_CASE("Binding lookup by key sequence")
 {
     auto context = std::make_shared<lookup_context>();
     context->initialize("original");
-    auto table = std::make_shared<tib::key_table>(false);
+    auto table = std::make_shared<tib::key_table>();
     REQUIRE(table->add("\007", tib::binding_target_func("abort")));
     REQUIRE(table->add("\030a", tib::binding_target_func("forward-char")));
     REQUIRE(table->add("a", tib::binding_target_func("begin-of-line")));
@@ -75,11 +75,11 @@ TEST_CASE("Binding lookup by key sequence")
     REQUIRE(!resolved.dispatch());
     REQUIRE(!tib::term_has_macro_input());
 
-    table->set_can_self_insert(true);
+    table->add("%s", tib::binding_target_func("self-insert"), true);
     resolved = context->lookup_keyseq("z");
-    REQUIRE(resolved.outcome == tib::dispatch_outcome::self_insert);
+    REQUIRE(resolved.is_func_name("self-insert"));
     REQUIRE(!resolved.dispatch());
-    REQUIRE(context->lookup_keyseq("\xce\xbb").outcome == tib::dispatch_outcome::self_insert);
+    REQUIRE(context->lookup_keyseq("\xce\xbb").is_func_name("self-insert"));
     REQUIRE(context->get_text() == "original");
     REQUIRE(context->dispatches == 0);
     REQUIRE(context->fallbacks == 0);
@@ -89,13 +89,13 @@ TEST_CASE("Binding lookup by command")
 {
     auto context = std::make_shared<lookup_context>();
     context->initialize("original");
-    auto base = std::make_shared<tib::key_table>(false);
+    auto base = std::make_shared<tib::key_table>();
     REQUIRE(base->add("\007", tib::binding_target_func("abort")));
     REQUIRE(base->add("\030a", tib::binding_target_func("abort")));
     auto tables = std::make_shared<tib::key_table_list>();
     tables->push_back(base);
     context->add_bindings(tables);
-    auto top = std::make_shared<tib::key_table>(false);
+    auto top = std::make_shared<tib::key_table>();
 
     SECTION("names are case insensitive and do not require registry lookup")
     {
@@ -114,7 +114,7 @@ TEST_CASE("Binding lookup by command")
         REQUIRE(top->add("z", tib::binding_target_func("ABORT")));
         tables->push_back(top);
         REQUIRE(context->lookup_command("abort").sequence == "z");
-        auto mode = std::make_shared<tib::key_table>(false);
+        auto mode = std::make_shared<tib::key_table>();
         REQUIRE(mode->add("y", tib::binding_target_func("abort")));
         auto handle = context->add_bindings(mode);
         REQUIRE(context->lookup_command("abort").sequence == "y");
@@ -211,11 +211,11 @@ TEST_CASE("Binding lookup by command")
 static_assert(!std::is_copy_constructible<tib::binding_resolver>::value, "Resolver cloning must be explicit");
 static_assert(!std::is_copy_assignable<tib::binding_resolver>::value, "Resolver cloning must be explicit");
 
-TEST_CASE("Binding lookup uses normal input state during quoted insert")
+TEST_CASE("Binding lookup sees the active quoted insert table")
 {
     auto context = std::make_shared<lookup_context>();
     context->initialize("original");
-    auto table = std::make_shared<tib::key_table>(false);
+    auto table = std::make_shared<tib::key_table>();
     REQUIRE(table->add("\026", tib::binding_target_func("quoted-insert")));
     REQUIRE(table->add("\007", tib::binding_target_func("abort")));
     context->add_bindings(table);
@@ -223,22 +223,23 @@ TEST_CASE("Binding lookup uses normal input state during quoted insert")
     resolver.add_target(context);
     auto quote = resolver.step('\026');
     REQUIRE(quote.dispatch());
-    REQUIRE(resolver.quoted_insert_pending());
+    const auto pending = context->get_bindings().back().handle;
+    REQUIRE(pending);
 
     auto by_sequence = context->lookup_keyseq("\007");
-    REQUIRE(by_sequence.is_func_name("abort"));
+    REQUIRE(by_sequence.is_func_name("quoted-insert-byte"));
     REQUIRE(!by_sequence.dispatch());
     auto by_command = context->lookup_command("abort");
-    REQUIRE(by_command.sequence == "\007");
+    REQUIRE(by_command.outcome == tib::dispatch_outcome::miss);
     REQUIRE(!by_command.dispatch());
-    REQUIRE(resolver.quoted_insert_pending());
+    REQUIRE(pending);
     REQUIRE(context->get_text() == "original");
     REQUIRE(context->dispatches == 1);
 
     auto real = resolver.step('\007');
-    REQUIRE(real.outcome == tib::dispatch_outcome::quoted_insert);
+    REQUIRE(real.is_func_name("quoted-insert-byte"));
     REQUIRE(real.dispatch());
-    REQUIRE(!resolver.quoted_insert_pending());
+    REQUIRE(!pending);
     REQUIRE(context->get_text() == "original\007");
 }
 
@@ -246,7 +247,7 @@ TEST_CASE("Expired resolver results do not dispatch")
 {
     auto context = std::make_shared<lookup_context>();
     context->initialize("original");
-    auto table = std::make_shared<tib::key_table>(false);
+    auto table = std::make_shared<tib::key_table>();
     REQUIRE(table->add("x", tib::binding_target_func("begin-of-line")));
     REQUIRE(table->add("xy", tib::binding_target_func("end-of-line")));
     REQUIRE(table->add("m", tib::binding_target_macro("text")));
