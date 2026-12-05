@@ -28,7 +28,7 @@ static binding_match match_self_insert_codepoint(const char* input, size_t input
     const uint8_t lead = uint8_t(input[0]);
     if (lead >= ' ' && lead < 0x80)
         length = 1;
-    else if (lead == 0xc0 || (lead >= 0xc2 && lead <= 0xdf))
+    else if (lead >= 0xc2 && lead <= 0xdf)
         length = 2;
     else if (lead >= 0xe0 && lead <= 0xef)
         length = 3;
@@ -43,8 +43,7 @@ static binding_match match_self_insert_codepoint(const char* input, size_t input
         if ((c & 0xc0) != 0x80)
             return binding_match::none;
         if (i == 1 &&
-            ((lead == 0xc0 && c != 0x80) ||
-             (lead == 0xe0 && c < 0xa0) ||
+            ((lead == 0xe0 && c < 0xa0) ||
              (lead == 0xed && c >= 0xa0) ||
              (lead == 0xf0 && c < 0x90) ||
              (lead == 0xf4 && c >= 0x90)))

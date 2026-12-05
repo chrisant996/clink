@@ -136,9 +136,10 @@ TEST_CASE("Invalid UTF8")
         check_utf8(four_byte_high,
             { { 0xfffd, 1 }, { 0xfffd, 2 }, { 0xfffd, 3 }, { 0xfffd, 4 }, { 'a', 5 } });
 
-        // This project intentionally accepts the modified UTF-8 encoding of NUL.
+        // The modified UTF-8 encoding of NUL is invalid like any other
+        // overlong encoding; str_iter only returns 0 at the end of input.
         const char modified_nul[] = { char(0xc0), char(0x80), 'a', '\0' };
-        check_utf8(modified_nul, { { 0, 2 }, { 'a', 3 } });
+        check_utf8(modified_nul, { { 0xfffd, 1 }, { 0xfffd, 2 }, { 'a', 3 } });
     }
 
     SECTION("Surrogate code points")

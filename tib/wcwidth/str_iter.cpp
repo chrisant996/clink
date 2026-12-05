@@ -24,7 +24,8 @@ char32_t str_iter_impl<char>::next()
     //  - A 4-byte sequence that decodes to a value greater than U+10FFFF
     //    (0xF4 followed by 0x90 or greater).
     //
-    // HOWEVER, overlong 0xC0 0x80 should be allowed for U+0000.
+    // Since 0 means end of input, U+0000 cannot be decoded; NUL is the end of
+    // input, and the overlong encoding 0xC0 0x80 is invalid like any other.
 
     uint32_t ax = 0;
     uint8_t expected = 0;
@@ -58,9 +59,9 @@ invalid_preceding_data:
                 return c;
             }
         }
-        else if (c >= 0xF5 || c == 0xC1)
+        else if (c >= 0xF5 || c == 0xC0 || c == 0xC1)
         {
-            // Bytes that never appear in UTF-8: 0xC1, 0xF5..0xFF.
+            // Bytes that never appear in UTF-8: 0xC0, 0xC1, 0xF5..0xFF.
             if (!(length == expected))
                 goto invalid_preceding_data;
 invalid_current_data:
@@ -134,13 +135,6 @@ invalid_current_data:
                 case 4:
                     // 0xF0 followed by less than 0x90.
                     if (c < 0x90 && length == 1)
-                        goto invalid_preceding_data;
-                    break;
-                case 2:
-                    // 0xC0 followed by 0x80 is an overlong encoding for U+0000,
-                    // which is accepted so that U+0000 can be encoded without
-                    // using any NUL bytes.  But no other use of 0xC0 is allowed.
-                    if (length == 1 && c != 0x80)
                         goto invalid_preceding_data;
                     break;
                 }

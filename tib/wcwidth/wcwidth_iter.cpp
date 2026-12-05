@@ -71,6 +71,10 @@ char32_t wcwidth_iter::next()
 
     if (!c)
     {
+        // A 0 from str_iter must mean end of input.  If str_iter consumed
+        // bytes and returned 0, then more() and next() disagree, and callers
+        // looping on more() never terminate.
+        assert(!more());
         m_chr_wcwidth = 0;
         return c;
     }

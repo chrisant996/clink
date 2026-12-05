@@ -264,12 +264,17 @@ bool cstring_t<T>::append_char(char c, size_t n)
 template<class T>
 bool cstring_t<T>::append_utf32(int32_t c, size_t n)
 {
-    if (c < 0 || !n)
+    if (c <= 0 || !n)
         return false;
 
     char utf8[4];
     size_t length;
-    if (c <= 0x7ff)
+    if (c <= 0x7f)
+    {
+        utf8[0] = char(c);
+        length = 1;
+    }
+    else if (c <= 0x7ff)
     {
         utf8[0] = char(0xc0 | (c >> 6));
         utf8[1] = char(0x80 | (c & 0x3f));
