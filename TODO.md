@@ -6,7 +6,7 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 
 - `Alt-X` is allowing quoted-insert, but it shouldn't.
 - Signed/unsigned 32/64-bit length widening in `clink_wcwidth` when calling `wcwidth_iter` ctor; and broader general risk.
-- Why does Claude Code encounter errors when running the tests?  Something about its environment exposes a hidden dependency in the tests.
+- Claude Code said clink-select-complete "refuses to active" in the test harness.  Why not?  Can that be enabled, to allow writing unit tests?
 
 ## TIB
 
