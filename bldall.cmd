@@ -8,8 +8,8 @@ set LINE=(0
 set ASC=(B
 set BOLD=[1m
 set UNDER=[4m
-set NEG=[7m%ASC%
-set POS=[27m%LINE%
+set NEG=[7m
+set POS=[27m
 set CYAN=[36m
 set NORM=%ASC%[0m
 
@@ -42,19 +42,21 @@ set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Curr
 if exist %__MSBUILD% goto gotmsbuild
 set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
 if exist %__MSBUILD% goto gotmsbuild
-set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\2019\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-if exist %__MSBUILD% goto gotmsbuild
 set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2019\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
 if exist %__MSBUILD% goto gotmsbuild
 set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2017\Enterprise\MSBuild\15.0\Bin\MSBuild.exe"
 if exist %__MSBUILD% goto gotmsbuild
-set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\18\BuildTools\MSBuild\18.0\Bin\MSBuild.exe"
+set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\18\BuildTools\MSBuild\18.0\Bin\MSBuild.exe"
 if exist %__MSBUILD% goto gotmsbuild
-set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2022\BuildTools\MSBuild\17.0\Bin\MSBuild.exe"
+set __MSBUILD="%ProgramFiles%\Microsoft Visual Studio\2022\BuildTools\MSBuild\17.0\Bin\MSBuild.exe"
 if exist %__MSBUILD% goto gotmsbuild
 set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2019\BuildTools\MSBuild\15.0\Bin\MSBuild.exe"
 if exist %__MSBUILD% goto gotmsbuild
 set __MSBUILD="%ProgramFiles(x86)%\MSBuild\Current\Bin\MSBuild.exe"
+if exist %__MSBUILD% goto gotmsbuild
+set __MSBUILD="%ProgramFiles%\MSBuild\18.0\Bin\MSBuild.exe"
+if exist %__MSBUILD% goto gotmsbuild
+set __MSBUILD="%ProgramFiles%\MSBuild\17.0\Bin\MSBuild.exe"
 if exist %__MSBUILD% goto gotmsbuild
 set __MSBUILD="%ProgramFiles(x86)%\MSBuild\15.0\Bin\MSBuild.exe"
 if exist %__MSBUILD% goto gotmsbuild
@@ -66,39 +68,33 @@ set __MSBUILD=
 
 rem -- Try to find solution file.
 
-if exist *.sln (
-	for %%a in (*.sln) do (
-		set __SLN="%%a"
-		goto :gotsln
-	)
-) else if exist .build\vs2026\*.sln (
-	for %%a in (.build\vs2026\*.sln) do (
-		set __SLN="%%a"
-		set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-		goto :gotsln
-	)
-) else if exist .build\vs2022\*.sln (
-	for %%a in (.build\vs2022\*.sln) do (
-		set __SLN="%%a"
-		set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-		goto :gotsln
-	)
-) else if exist .build\vs2019\*.sln (
-	for %%a in (.build\vs2019\*.sln) do (
-		set __SLN="%%a"
-		set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2019\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-		goto :gotsln
-	)
-) else if exist .build\vs2017\*.sln (
-	for %%a in (.build\vs2017\*.sln) do (
-		set __SLN="%%a"
-		set __MSBUILD="%ProgramFiles(x86)%\Microsoft Visual Studio\2017\Enterprise\MSBuild\15.0\Bin\MSBuild.exe"
-		goto :gotsln
-	)
-)
+call :findstarsln_worker *.slnx "%__MSBUILD%"
+if not "%__SLN%" == "" goto :nextarg
+call :findstarsln_worker *.sln "%__MSBUILD%"
+if not "%__SLN%" == "" goto :nextarg
+call :findstarsln_worker .build\vs2026\*.slnx "%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+if not "%__SLN%" == "" goto :nextarg
+call :findstarsln_worker .build\vs2026\*.sln "%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+if not "%__SLN%" == "" goto :nextarg
+call :findstarsln_worker .build\vs2022\*.sln "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+if not "%__SLN%" == "" goto :nextarg
+call :findstarsln_worker .build\vs2019\*.sln "%ProgramFiles(x86)%\Microsoft Visual Studio\2019\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
+if not "%__SLN%" == "" goto :nextarg
+call :findstarsln_worker .build\vs2017\*.sln "%ProgramFiles(x86)%\Microsoft Visual Studio\2017\Enterprise\MSBuild\15.0\Bin\MSBuild.exe"
+if not "%__SLN%" == "" goto :nextarg
 
 :gotsln
 goto :doarg
+
+:findstarsln_worker
+if exist %~1 (
+	for %%a in (%~1) do (
+		set __SLN="%%a"
+		set __MSBUILD="%~2"
+		goto :eof
+	)
+)
+goto :eof
 
 rem -- Get next arg.
 
@@ -159,6 +155,7 @@ if "%__X86%" == "" ( if "%__AMD64%" == "" (set __X86=1&set __AMD64=1) )
 if "%__DEBUG%" == "" ( if "%__RELEASE%" == "" ( if "%__FINAL%" == "" (set __DEBUG=1) ) )
 
 if x%__SLN% == x echo error: Unable to find .sln file.&goto :eof
+if x%__MSBUILD% == x echo error: Unable to find MSBuild.&goto :eof
 if not exist %__MSBUILD% echo error: Unable to find MSBuild.&goto :eof
 
 set __SLNNAME=%__SLN%
