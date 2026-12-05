@@ -353,8 +353,45 @@ static bool move_selection_higher(int32& index, int32& major, int32& minor, cons
 
 
 //------------------------------------------------------------------------------
-selectcomplete_impl::selectcomplete_impl()
+selectcomplete_mode::selectcomplete_mode(selectcomplete_impl* owner)
+: m_owner(owner)
 {
+    policy = tib::binding_policy::fallback;
+}
+
+//------------------------------------------------------------------------------
+void selectcomplete_mode::on_fallback(tib::editor_context& ctx)
+{
+    // The key sequence being dispatched is from a different key table, so
+    // cancel the select-complete mode, but allow reactivating it.
+    if (m_owner && m_owner->is_active())
+        m_owner->cancel(true/*can_reactivate*/);
+    else
+        contextual_mode::on_fallback(ctx);
+}
+
+//------------------------------------------------------------------------------
+void selectcomplete_mode::on_end(tib::editor_context& ctx, bool canceled)
+{
+    if (m_owner)
+        m_owner->on_mode_end();
+}
+
+
+
+//------------------------------------------------------------------------------
+selectcomplete_impl::selectcomplete_impl()
+: m_mode(std::make_shared<selectcomplete_mode>(this))
+{
+}
+
+//------------------------------------------------------------------------------
+selectcomplete_impl::~selectcomplete_impl()
+{
+    // The editor context may outlive this; end the mode without calling back.
+    m_mode->detach();
+    auto handle = m_mode->get_handle();
+    handle.remove();
 }
 
 //------------------------------------------------------------------------------
@@ -482,8 +519,20 @@ cant_activate:
     g_display_manager_no_comment_row = true;
 
     // Activate key bindings.
-    if (!m_bindings)
-        m_bindings = g_tib->add_bindings(make_key_table(), tib::binding_policy::fallback);
+    if (!m_mode->get_handle())
+    {
+        auto tables = std::make_shared<tib::key_table_list>();
+        tables->push_back(make_key_table());
+        m_mode->bindings = std::move(tables);
+        if (!g_tib->add_mode(m_mode, "select-complete"))
+        {
+            // Too many nested modes, or the editor is done.
+            g_display_manager_no_comment_row = false;
+            m_expanded = false;
+            goto cant_activate;
+        }
+    }
+    m_can_reactivate = false;
     m_was_backspace = false;
 
     // Insert first match.
@@ -1122,12 +1171,28 @@ void selectcomplete_impl::cancel(bool can_reactivate)
 {
     assert(is_active());
 
+    // Ending the mode calls on_mode_end(), which does the cleanup.
+    m_can_reactivate = can_reactivate;
+    g_tib->end_mode(m_mode->get_handle(), true);
+    assert(!m_mode->get_handle());
+}
+
+//------------------------------------------------------------------------------
+void selectcomplete_impl::on_mode_end()
+{
+    const bool can_reactivate = m_can_reactivate;
+    m_can_reactivate = false;
+
+    if (!m_buffer)
+    {
+        g_display_manager_no_comment_row = false;
+        return;
+    }
+
     // Leave m_point and m_len alone so that activate() can reactivate if
     // necessary.
 
     m_buffer->set_need_draw();
-
-    m_bindings.remove();
 
     if (!can_reactivate)
         override_last_command(nullptr, nullptr, true/*force_when_null*/);
@@ -2217,7 +2282,7 @@ void selectcomplete_impl::reset_top()
 //------------------------------------------------------------------------------
 bool selectcomplete_impl::is_active() const
 {
-    return m_bindings && m_buffer && m_terminal && m_anchor >= 0 && m_point >= m_anchor;
+    return m_mode->get_handle() && m_buffer && m_terminal && m_anchor >= 0 && m_point >= m_anchor;
 }
 
 //------------------------------------------------------------------------------
@@ -2257,21 +2322,6 @@ bool selectcomplete_impl::accepts_mouse_input(mouse_input_type type) const
     }
 }
 
-//------------------------------------------------------------------------------
-void selectcomplete_impl::on_binding_fallback(const tib::binding_handle& handle_crossed)
-{
-    if (handle_crossed != m_bindings)
-        return;
-
-    assert(is_active());
-    if (!is_active())
-        return;
-
-    // The key sequence being dispatched is from a different key table, so
-    // cancel the select-complete mode.
-    cancel(true/*can_reactivate*/);
-}
-
 
 
 //------------------------------------------------------------------------------
@@ -2290,15 +2340,6 @@ bool get_select_complete_range(uint32& offset, uint32& len)
         return false;
 
     return s_selectcomplete->get_select_range(offset, len);
-}
-
-//------------------------------------------------------------------------------
-void on_select_complete_fallback(const tib::binding_handle& handle_crossed)
-{
-    if (!s_selectcomplete)
-        return;
-
-    s_selectcomplete->on_binding_fallback(handle_crossed);
 }
 
 //------------------------------------------------------------------------------

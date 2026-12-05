@@ -2210,7 +2210,7 @@ void initialise_readline(bool no_user)
     {
         // Wait until after registering the editor commands, so it doesn't
         // trigger auto-registering tib's list of commands.
-        g_tib = std::make_shared<clink_tib>();
+        g_tib = std::make_shared<tib::input_box>();
     }
     if (!initialized)
     {

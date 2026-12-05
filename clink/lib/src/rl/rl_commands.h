@@ -116,7 +116,6 @@ int32_t noninc_forward_search_again(tib::editor_context& ctx, int32_t key, const
 bool    is_inc_search_history_active();
 void    end_inc_search_history(bool cancel=false);
 bool    do_inc_search_self_insert(tib::editor_context& ctx, const char* text, size_t len);
-void    on_inc_search_fallback(const tib::binding_handle& handle);
 int32_t reverse_search_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
 int32_t forward_search_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
 // Contextual commands.

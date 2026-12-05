@@ -32,7 +32,7 @@ extern int rl_reset_line_state(void);
 
 //------------------------------------------------------------------------------
 extern editor_module::result* g_result;
-std::shared_ptr<clink_tib> g_tib;
+std::shared_ptr<tib::input_box> g_tib;
 str_moveable g_prompt_prefix;
 str_moveable g_prompt;
 str_moveable g_rprompt;
@@ -378,21 +378,6 @@ void rl_sync_with_clink::verify()
     assert(rl_complete_line_buffer == g_tib->get_text().c_str());
     assert(rl_complete_end == g_tib->get_text().length());
     assert(rl_complete_point == g_tib->get_caret());
-}
-
-
-
-//------------------------------------------------------------------------------
-void clink_tib::on_binding_fallback(const tib::binding_handle& handle_crossed) noexcept
-{
-// TODO-TIB: looks like there may not be a need for on_binding_fallback on
-// the editor_context, and instead maybe it can be on the contextual_mode
-// subclass.
-    on_select_complete_fallback(handle_crossed);
-    on_inc_search_fallback(handle_crossed);
-
-    // editor_context owns the numeric-argument fallback boundary.
-    base::on_binding_fallback(handle_crossed);
 }
 
 

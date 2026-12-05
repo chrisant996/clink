@@ -30,15 +30,7 @@ struct rl_sync_with_clink
 };
 
 //------------------------------------------------------------------------------
-class clink_tib : public tib::input_box
-{
-    typedef tib::input_box base;
-public:
-    void                on_binding_fallback(const tib::binding_handle& handle_crossed) noexcept override;
-};
-
-//------------------------------------------------------------------------------
-extern std::shared_ptr<clink_tib> g_tib;
+extern std::shared_ptr<tib::input_box> g_tib;
 extern str_moveable g_prompt_prefix;
 extern str_moveable g_prompt;
 extern str_moveable g_rprompt;

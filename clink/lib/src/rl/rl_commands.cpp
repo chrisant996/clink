@@ -1769,9 +1769,13 @@ int32_t noninc_forward_search_again(tib::editor_context& ctx, int32_t key, const
 
 
 //------------------------------------------------------------------------------
-struct inc_search_state
+struct inc_search_state : tib::contextual_mode
 {
-    tib::binding_handle bindings;
+                        inc_search_state() { policy = tib::binding_policy::fallback; }
+    // Input that falls through the search bindings accepts the search.
+    void                on_fallback(tib::editor_context& ctx) override { ctx.end_mode(get_handle(), false); }
+    void                on_end(tib::editor_context& ctx, bool canceled) override;
+
     tib::cstring        original_text;
     tib::cstring        needle;
     tib::textpos_t      original_caret = 0;
@@ -1780,8 +1784,11 @@ struct inc_search_state
     int32               direction = -1;
     bool                failed = false;
     bool                suggestions_paused = false;
+    // Only an explicit cancel restores the original input; other endings
+    // (including cascading cancellation by an outer scope) accept it.
+    bool                restore = false;
 };
-static std::unique_ptr<inc_search_state> s_inc_search_state;
+static std::shared_ptr<inc_search_state> s_inc_search_state;
 static tib::cstring s_last_inc_search_needle;
 
 //------------------------------------------------------------------------------
@@ -1815,38 +1822,55 @@ static void set_inc_search_message(tib::editor_context& ctx)
 }
 
 //------------------------------------------------------------------------------
-void end_inc_search_history(bool cancel)
+void inc_search_state::on_end(tib::editor_context& ctx, bool)
 {
-    if (!s_inc_search_state)
-        return;
+    if (s_inc_search_state.get() == this)
+        s_inc_search_state.reset();
 
-    auto search = std::move(s_inc_search_state);
-    const auto target = search->bindings.get_target();
-    search->bindings.remove();
-    pause_suggestions(search->suggestions_paused);
-    if (!target)
-        return;
+    pause_suggestions(suggestions_paused);
 
-    auto& ctx = *static_cast<tib::editor_context*>(target.get());
-    if (cancel)
+    if (restore)
     {
         ctx.remove_text(0, -1);
-        ctx.insert_text(search->original_text.c_str(), search->original_text.length());
-        ctx.set_caret(search->original_caret);
-        ctx.set_mark(search->original_mark);
+        ctx.insert_text(original_text.c_str(), original_text.length());
+        ctx.set_caret(original_caret);
+        ctx.set_mark(original_mark);
         auto* list = history_list::get();
-        list->set_index(search->original_index);
-        if (search->original_index == list->length())
+        list->set_index(original_index);
+        if (original_index == list->length())
             list->clear_saved_entry();
     }
     else
     {
         dbg_ignore_scope(snapshot, "s_last_inc_search_needle");
-        s_last_inc_search_needle = search->needle;
+        s_last_inc_search_needle = needle;
     }
 
     ctx.set_mark_active(false);
     ctx.set_message_text(nullptr, 0);
+}
+
+//------------------------------------------------------------------------------
+void end_inc_search_history(bool cancel)
+{
+    const auto search = s_inc_search_state;
+    if (!search)
+        return;
+
+    search->restore = cancel;
+    const auto handle = search->get_handle();
+    if (const auto target = handle.get_target())
+    {
+        static_cast<tib::editor_context*>(target.get())->end_mode(handle, cancel);
+        assert(!s_inc_search_state);
+    }
+    else
+    {
+        // Not registered (should not happen, since unregistering ends the
+        // mode), so there is no editor context to restore.
+        s_inc_search_state.reset();
+        pause_suggestions(search->suggestions_paused);
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -1865,7 +1889,7 @@ static void update_inc_search(tib::editor_context& ctx, bool next=false)
 //------------------------------------------------------------------------------
 bool is_inc_search_history_active()
 {
-    return s_inc_search_state && s_inc_search_state->bindings;
+    return s_inc_search_state && s_inc_search_state->get_handle();
 }
 
 //------------------------------------------------------------------------------
@@ -1877,13 +1901,6 @@ bool do_inc_search_self_insert(tib::editor_context& ctx, const char* text, size_
     s_inc_search_state->needle.append(text, len);
     update_inc_search(ctx);
     return true;
-}
-
-//------------------------------------------------------------------------------
-void on_inc_search_fallback(const tib::binding_handle& handle)
-{
-    if (s_inc_search_state && handle == s_inc_search_state->bindings)
-        end_inc_search_history();
 }
 
 //------------------------------------------------------------------------------
@@ -2165,15 +2182,23 @@ static int32_t do_inc_search_history(tib::editor_context& ctx, int32 direction) 
     if (history_prev_use_curr)
         list->reset_cursor();
 
-    s_inc_search_state = std::make_unique<inc_search_state>();
-    auto& search = *s_inc_search_state;
-    search.original_text = ctx.get_text();
-    search.original_caret = ctx.get_caret();
-    search.original_mark = ctx.get_mark();
-    search.original_index = list->get_index();
-    search.direction = direction < 0 ? -1 : 1;
-    search.suggestions_paused = pause_suggestions(true);
-    search.bindings = ctx.add_bindings(std::move(bindings), tib::binding_policy::fallback);
+    auto tables = std::make_shared<tib::key_table_list>();
+    tables->push_back(std::move(bindings));
+    auto search = std::make_shared<inc_search_state>();
+    search->bindings = std::move(tables);
+    search->original_text = ctx.get_text();
+    search->original_caret = ctx.get_caret();
+    search->original_mark = ctx.get_mark();
+    search->original_index = list->get_index();
+    search->direction = direction < 0 ? -1 : 1;
+    if (!ctx.add_mode(search, "inc-search"))
+    {
+        tib::ding();
+        return 0;
+    }
+
+    search->suggestions_paused = pause_suggestions(true);
+    s_inc_search_state = std::move(search);
     list->init_search("", ctx.get_caret(), history_search_mode::incremental);
 
     set_inc_search_message(ctx);

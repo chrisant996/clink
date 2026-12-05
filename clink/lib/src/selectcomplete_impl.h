@@ -14,21 +14,38 @@
 #include <terminal/terminal.h>
 
 class printer;
+class selectcomplete_impl;
 enum class mouse_input_type : uint8;
+
+//------------------------------------------------------------------------------
+// The contextual mode that owns select-complete's key bindings.
+class selectcomplete_mode
+    : public tib::contextual_mode
+{
+public:
+                    selectcomplete_mode(selectcomplete_impl* owner);
+    void            on_fallback(tib::editor_context& ctx) override;
+    void            on_end(tib::editor_context& ctx, bool canceled) override;
+    void            detach() { m_owner = nullptr; }
+private:
+    selectcomplete_impl* m_owner;
+};
 
 //------------------------------------------------------------------------------
 class selectcomplete_impl
     : public editor_module
 {
+    friend class selectcomplete_mode;
+
 public:
                     selectcomplete_impl();
+                    ~selectcomplete_impl();
 
     bool            activate(editor_module::result& result, bool reactivate);
     bool            is_active() const;
     bool            get_select_range(uint32& offset, uint32& len) const;
     void            append_to_needle(const char* keyseq, size_t len);
     bool            accepts_mouse_input(mouse_input_type type) const;
-    void            on_binding_fallback(const tib::binding_handle& handle_crossed);
 
     // Command functions.
     static int32_t  cmd_self_insert(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
@@ -67,6 +84,7 @@ private:
     void            on_input(const input& input);
     static int32_t  handle_command(uint8 id, const tib::resolved_binding* resolved) noexcept;
     void            cancel(bool can_reactivate=false);
+    void            on_mode_end();
     void            init_matches();
     void            update_matches();
     void            update_len(uint32 needle_len);
@@ -88,7 +106,8 @@ private:
     match_adapter   m_matches;
     matches_impl    m_data;
     tib_terminal_bridge* m_terminal;
-    tib::binding_handle m_bindings;
+    const std::shared_ptr<selectcomplete_mode> m_mode;
+    bool            m_can_reactivate = false; // Transient state for cancel and on_mode_end.
     int32           m_delimiter = 0;
     int32           m_lcd = 0;
     int32           m_match_longest = 0;
@@ -150,5 +169,4 @@ private:
 
 //------------------------------------------------------------------------------
 bool get_select_complete_range(uint32& offset, uint32& len);
-void on_select_complete_fallback(const tib::binding_handle& handle_crossed);
 bool is_select_complete_active();
