@@ -50,11 +50,26 @@ TEST_CASE("String iterator (str_iter)")
 
     SECTION("Partial UTF-8")
     {
+        // A truncated sequence must yield U+FFFD and be consumed; returning 0
+        // after consuming bytes makes wcwidth_iter stop advancing while
+        // more() still reports more input.
         str_iter iter("\xc2\x9b\xe0\xa0");
         REQUIRE(iter.next() == 0x9b);
+        REQUIRE(iter.next() == 0xfffd);
+        REQUIRE(!iter.more());
         REQUIRE(iter.next() == 0);
 
         new (&iter) str_iter("\xc2\x9b", 1);
+        REQUIRE(iter.next() == 0xfffd);
+        REQUIRE(iter.next() == 0);
+
+        // A lone continuation byte, and a lead byte followed by a
+        // non-continuation byte.
+        new (&iter) str_iter("\x80" "a" "\xf0" "b");
+        REQUIRE(iter.next() == 0xfffd);
+        REQUIRE(iter.next() == 'a');
+        REQUIRE(iter.next() == 0xfffd);
+        REQUIRE(iter.next() == 'b');
         REQUIRE(iter.next() == 0);
     }
 }
