@@ -73,6 +73,7 @@ echo.
 echo Test options:
 echo   -d        Load Lua debugger.
 echo   -k        Capture allocation stacks (only in debug version).
+echo   -o        Use stdout for native assertions instead of GUI.
 echo   -t        Show execution time.
 echo   --list    List tests.
 echo.
