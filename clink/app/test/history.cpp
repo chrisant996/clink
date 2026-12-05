@@ -1229,6 +1229,19 @@ TEST_CASE("history list incremental search")
         REQUIRE(g_tib->get_mark() == 4);
     }
 
+    SECTION("Unicode typing updates the search needle")
+    {
+        REQUIRE(list->add_history("caf\xc3\xa9" " extra"));
+        list->reset_cursor();
+        tester.feed_input(CTRL_R "caf\xc3\xa9");
+        REQUIRE(g_tib->get_text() == "caf\xc3\xa9" " extra");
+        REQUIRE(g_tib->get_caret() == 0);
+        REQUIRE(g_tib->get_mark() == 5);
+        REQUIRE(g_tib->lookup_keyseq("\xc3\xa9").is_func_name("isearch-self-insert"));
+        tester.feed_input("\x07");
+        REQUIRE(g_tib->get_text().empty());
+    }
+
     SECTION("Quoted Unicode is collected before searching")
     {
         REQUIRE(list->add_history("caf\xc3\xa9"));

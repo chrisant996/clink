@@ -59,7 +59,7 @@ public:
     const char*     get_face_hyperlink(char face);
 
     bool            next_line(str_base& out);
-    bool            quoted_insert_pending() const;
+    bool            is_quoted_insert_pending() const;
     bool            pending_input() const;
     void            accept_line();
 

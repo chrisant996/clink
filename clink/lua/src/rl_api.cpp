@@ -403,14 +403,7 @@ static int32 get_rl_binding(lua_State* state)
         free(keyseq);
     }
 
-    if (resolved.outcome == tib::dispatch_outcome::self_insert)
-    {
-        lua_pushliteral(state, "self-insert");
-ret_func:
-        lua_pushliteral(state, "function");
-        return 2;
-    }
-    else if (resolved.more())
+    if (resolved.more())
     {
         lua_pushnil(state);
         lua_pushliteral(state, "keymap");
@@ -431,7 +424,9 @@ ret_func:
         else if (type == tib::binding_type::func)
         {
             lua_pushstring(state, target.get_text());
-            goto ret_func;
+ret_func:
+            lua_pushliteral(state, "function");
+            return 2;
         }
         else if (type == tib::binding_type::macro)
         {

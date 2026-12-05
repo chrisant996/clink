@@ -11,6 +11,7 @@
 #include "history_list.h"
 #include "rl_integration.h"
 #include "rl/rl_module.h"
+#include "rl/rl_commands.h"
 
 #include <core/settings.h>
 #include <terminal/terminal.h>
@@ -21,6 +22,7 @@ extern "C" {
 // #include <readline/history.h>
 }
 
+//------------------------------------------------------------------------------
 class read_start_module : public editor_module
 {
 public:
@@ -60,6 +62,7 @@ private:
     bool m_activated = false;
 };
 
+//------------------------------------------------------------------------------
 TEST_CASE("read number")
 {
     line_editor_tester tester;
@@ -100,6 +103,7 @@ TEST_CASE("read number")
     REQUIRE(value.number == 7);
 }
 
+//------------------------------------------------------------------------------
 TEST_CASE("read codepoint")
 {
     line_editor_tester tester;
@@ -170,6 +174,7 @@ TEST_CASE("read codepoint")
     }
 }
 
+//------------------------------------------------------------------------------
 TEST_CASE("read codepoint controls")
 {
     line_editor_tester tester;
@@ -250,6 +255,7 @@ TEST_CASE("read codepoint controls")
     }
 }
 
+//------------------------------------------------------------------------------
 TEST_CASE("win copy up to char")
 {
     setting* popup_color = settings::find("color.popup");
@@ -290,6 +296,7 @@ TEST_CASE("win copy up to char")
     REQUIRE(g_tib->get_text() == "ab\xc3\xa9QZ");
 }
 
+//------------------------------------------------------------------------------
 TEST_CASE("win copy up to char with suggestion list")
 {
     setting* popup_color = settings::find("color.popup");
@@ -330,6 +337,7 @@ TEST_CASE("win copy up to char with suggestion list")
     REQUIRE(g_tib->get_text() == "ab\xc3\xa9Z");
 }
 
+//------------------------------------------------------------------------------
 TEST_CASE("win delete up to char")
 {
     setting* popup_color = settings::find("color.popup");
@@ -367,6 +375,7 @@ TEST_CASE("win delete up to char")
     REQUIRE(g_tib->get_text() == "abQcd");
 }
 
+//------------------------------------------------------------------------------
 TEST_CASE("win copy history number")
 {
     setting* autosuggest = settings::find("autosuggest.enable");
@@ -424,6 +433,7 @@ TEST_CASE("win copy history number")
     REQUIRE(g_tib->get_text() == "history 12");
 }
 
+//------------------------------------------------------------------------------
 TEST_CASE("Escape cancels numeric argument through tib bindings")
 {
     line_editor_tester tester;
@@ -482,6 +492,7 @@ TEST_CASE("Escape cancels numeric argument through tib bindings")
     }
 }
 
+//------------------------------------------------------------------------------
 TEST_CASE("character search")
 {
     line_editor_tester tester;
@@ -542,4 +553,154 @@ TEST_CASE("character search")
     REQUIRE(!is_char_reader_active());
     REQUIRE(g_tib->get_caret() == 4);
     REQUIRE(g_tib->get_text() == text);
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("quoted insert through tib modes")
+{
+    line_editor_tester tester;
+    REQUIRE(tester.get_editor()->update());
+    const char* esc = get_bindable_esc();
+    REQUIRE(esc != nullptr);
+
+    SECTION("Control input is literal and preserves the public last command")
+    {
+        tester.feed_input("\x11\x01");
+        REQUIRE(g_tib->get_text() == "\x01");
+        REQUIRE(!g_tib->is_quoted_insert_pending());
+        REQUIRE(strcmp(g_tib->get_last_command_name(), "quoted-insert") == 0);
+        REQUIRE(g_tib->get_last_command_func() == tib::quoted_insert);
+    }
+
+    SECTION("The quoted-insert key quotes itself")
+    {
+        tester.feed_input("\x11\x11");
+        REQUIRE(g_tib->get_text() == "\x11");
+        REQUIRE(!g_tib->is_quoted_insert_pending());
+    }
+
+    SECTION("A quoted NUL consumes the quote without inserting text")
+    {
+        tester.feed_input("\x11");
+        REQUIRE(g_tib->is_quoted_insert_pending());
+        g_terminal->dispatch(0);
+        REQUIRE(g_tib->get_text().empty());
+        REQUIRE(!g_tib->is_quoted_insert_pending());
+        tester.feed_input("x");
+        REQUIRE(g_tib->get_text() == "x");
+    }
+
+    SECTION("Positive arguments repeat the quoted byte")
+    {
+        tester.feed_input("\x1b" "3\x11");
+        REQUIRE(g_tib->is_quoted_insert_pending());
+        REQUIRE(g_tib->get_numeric_argument() == 3);
+        tester.feed_input("x");
+        REQUIRE(g_tib->get_text() == "xxx");
+        REQUIRE(!g_tib->is_quoted_insert_pending());
+        REQUIRE(!g_tib->has_numeric_argument());
+    }
+
+    SECTION("Negative arguments quote successive bytes")
+    {
+        tester.feed_input("\x1b" "-2\x11" "a");
+        REQUIRE(g_tib->get_text() == "a");
+        REQUIRE(g_tib->is_quoted_insert_pending());
+        tester.feed_input("\x01");
+        REQUIRE(g_tib->get_text() == "a\x01");
+        REQUIRE(!g_tib->is_quoted_insert_pending());
+        REQUIRE(!g_tib->has_numeric_argument());
+    }
+
+    SECTION("Physical Escape is literal even with a numeric argument")
+    {
+        tester.feed_input("\x1b" "2\x11");
+        str<> translated;
+        REQUIRE(rl_module::get()->translate(esc, int32(strlen(esc)), translated));
+        REQUIRE(translated.equals("\x1b"));
+        REQUIRE(g_tib->get_numeric_argument() == 2);
+        tester.feed_input(translated.c_str());
+        REQUIRE(g_tib->get_text() == "\x1b\x1b");
+        REQUIRE(!g_tib->is_quoted_insert_pending());
+    }
+
+    SECTION("Physical Escape is literal inside a parameter request")
+    {
+        tester.feed_input("draft\x1b" "xabc\x11");
+        REQUIRE(g_tib->is_read_parameter());
+        str<> translated;
+        REQUIRE(rl_module::get()->translate(esc, int32(strlen(esc)), translated));
+        REQUIRE(translated.equals("\x1b"));
+        tester.feed_input(translated.c_str());
+        REQUIRE(g_tib->is_read_parameter());
+        REQUIRE(g_tib->get_text() == "abc\x1b");
+        g_tib->cancel_read_parameter();
+        REQUIRE(g_tib->get_text() == "draft");
+    }
+
+    SECTION("Finishing a parameter request cancels its inner quote")
+    {
+        tester.feed_input("draft\x1b" "xabc\x11");
+        REQUIRE(g_tib->is_quoted_insert_pending());
+        tib::cstring parameter;
+        REQUIRE(g_tib->accept_read_parameter(parameter));
+        REQUIRE(parameter == "abc");
+        REQUIRE(!g_tib->is_quoted_insert_pending());
+        REQUIRE(!is_reading_named_command());
+        tester.feed_input("x");
+        REQUIRE(g_tib->get_text() == "draftx");
+    }
+
+    SECTION("Reset cancels a pending quote")
+    {
+        tester.feed_input("\x11");
+        REQUIRE(g_tib->is_quoted_insert_pending());
+        g_tib->initialize("reset");
+        REQUIRE(!g_tib->is_quoted_insert_pending());
+        tester.feed_input("\x01" "x");
+        REQUIRE(g_tib->get_text() == "xreset");
+    }
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("UTF8 self insert through tib bindings")
+{
+    line_editor_tester tester;
+    REQUIRE(tester.get_editor()->update());
+    tester.feed_input("\x1b" "2\xc3\xa9");
+    REQUIRE(g_tib->get_text() == "\xc3\xa9\xc3\xa9");
+    REQUIRE(!g_tib->is_quoted_insert_pending());
+    REQUIRE(!g_tib->has_numeric_argument());
+    REQUIRE(strcmp(g_tib->get_last_command_name(), "self-insert") == 0);
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("what-is recognizes input pattern bindings")
+{
+    line_editor_tester tester;
+    REQUIRE(tester.get_editor()->update());
+    tester.capture_command_output();
+    const char* input = "\x1b?x";
+    const char* expected = "key inserts itself";
+
+    SECTION("ASCII") {}
+    SECTION("UTF8") { input = "\x1b?\xc3\xa9"; }
+    SECTION("unbound escape sequence")
+    {
+        input = "\x1b?\x1b[99~";
+        expected = "key is not bound";
+    }
+    SECTION("literal binding takes precedence")
+    {
+        MAKE_CLEANUP([]() { clink_bind("x", nullptr, emacs_table); });
+        clink_bind("x", "beginning-of-line", emacs_table);
+        tester.feed_input(input);
+        REQUIRE(strstr(tester.get_command_output(), "beginning-of-line") != nullptr);
+        REQUIRE(strstr(tester.get_command_output(), "key inserts itself") == nullptr);
+        return;
+    }
+
+    tester.feed_input(input);
+    REQUIRE(strstr(tester.get_command_output(), expected) != nullptr);
+    REQUIRE(g_tib->get_text().empty());
 }

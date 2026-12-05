@@ -306,9 +306,6 @@ nope:
         return false;
     }
 
-    if (quoted_insert_pending())
-        return true;
-
     // The F2, F4, and F9 console compatibility implementations can accept
     // input, but extended keys are meaningless so don't accept them.  Allow
     // printable textual input, control characters, and ESC.
@@ -334,11 +331,6 @@ nope:
     }
 #endif
 
-    // The intent here is to accept all UTF8 input (not sure why readline
-    // reports them as not bound, but this seems good enough for now).
-    if (len > 1 && seq[0] >= ' ' && terminal_in::is_input_byte(uint8(seq[0])))
-        return true;
-
     // NOTE:  Checking tib's keymap is incorrect when a special bind group
     // is active that should block on_input from reaching readline.  The way
     // that blocking is achieved is by adding a "" catchall binding that
@@ -352,12 +344,7 @@ nope:
 
 bool tib_terminal_bridge::pending_input() const
 {
-    return m_resolver.pending() || quoted_insert_pending();
-}
-
-bool tib_terminal_bridge::quoted_insert_pending() const
-{
-    return m_resolver.quoted_insert_pending();
+    return m_resolver.pending();
 }
 
 bool tib_terminal_bridge::is_recording_kbd_macro() const
@@ -378,7 +365,7 @@ bool tib_terminal_bridge::dispatch_timeout()
     if (g_debug_log_input_pipeline)
         LOG("INPUT bridge.timeout outcome=%d len=%zu ambiguous=%d", int32(resolved.outcome), resolved.sequence.length(), m_ambiguous);
 
-    return resolved.dispatch();
+    return !resolved.more() && resolved.dispatch();
 }
 
 void tib_terminal_bridge::dispatch(uint8 key)
@@ -398,7 +385,8 @@ void tib_terminal_bridge::dispatch(uint8 key)
             int32(resolved.outcome), bytes.c_str(), resolved.sequence.length(), m_resolver.pending(), m_ambiguous);
     }
 
-    resolved.dispatch();
+    if (!resolved.more())
+        resolved.dispatch();
 }
 
 void tib_terminal_bridge::reset_dispatch()

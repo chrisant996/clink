@@ -1846,10 +1846,11 @@ static void init_emacs_standard_binds(bool force=false)
     };
 
     if (!s_emacs_standard_bindings)
-        s_emacs_standard_bindings = std::make_shared<tib::key_table>(true/*can_self_insert*/);
+        s_emacs_standard_bindings = std::make_shared<tib::key_table>();
     else
         s_emacs_standard_bindings->clear();
 
+    s_emacs_standard_bindings->add("%s", tib::binding_target_func("self-insert"), true);
     clink_bind_list(emacs_standard_binds, emacs_table);
 }
 
@@ -1878,7 +1879,8 @@ static std::shared_ptr<tib::key_table> get_read_parameter_base_binds()
         {}
     };
 
-    s_read_parameter_base_bindings = std::make_shared<tib::key_table>(true/*can_self_insert*/);
+    s_read_parameter_base_bindings = std::make_shared<tib::key_table>();
+    s_read_parameter_base_bindings->add("%s", tib::binding_target_func("self-insert"), true);
     clink_bind_list(read_parameter_base_binds, s_read_parameter_base_bindings, true/*defer_star*/);
 
     const char* bindableEsc = get_bindable_esc();
@@ -2644,23 +2646,12 @@ bool rl_module::translate(const char* seq, int32 len, str_base& out)
                 return true;
         }
     }
-    else if (g_tib->is_read_parameter())
-    {
-        if (strcmp(seq, bindableEsc) == 0)
-        {
-            // Incremental and non-incremental search modes have hard-coded
-            // handlers that abort on Ctrl+G, so redirect ESC to Ctrl+G.
-            char tmp[2] = { ABORT_CHAR };
-            out = tmp;
-            return true;
-        }
-    }
 #ifdef TIB_TODO
     else if (RL_ISSTATE(RL_SIMPLE_INPUT_STATES) ||
              rl_is_insert_next_callback_pending() ||
              is_char_reader_active())
 #else
-    else if (quoted_insert_pending())
+    else if (is_quoted_insert_pending())
 #endif
     {
         if (len == int32(strlen(bindableEsc)) &&
@@ -3378,14 +3369,15 @@ void rl_module::on_signal(int32)
 }
 
 //------------------------------------------------------------------------------
-bool rl_module::quoted_insert_pending() const
+bool rl_module::is_quoted_insert_pending() const
 {
-    return m_terminal->quoted_insert_pending();
+    return g_tib->is_quoted_insert_pending();
 }
 
+//------------------------------------------------------------------------------
 bool rl_module::pending_input() const
 {
-    return m_terminal->pending_input();
+    return m_terminal->pending_input() || is_quoted_insert_pending();
 }
 
 //------------------------------------------------------------------------------

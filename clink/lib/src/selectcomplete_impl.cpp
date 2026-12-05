@@ -161,6 +161,14 @@ int32_t selectcomplete_impl::handle_command(uint8 id, const tib::resolved_bindin
 }
 
 //------------------------------------------------------------------------------
+int32_t selectcomplete_impl::cmd_self_insert(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    if (s_selectcomplete && resolved)
+        s_selectcomplete->append_to_needle(resolved->sequence.c_str(), resolved->sequence.length());
+    else
+        tib::ding();
+    return 0;
+}
 int32_t selectcomplete_impl::cmd_next(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
     return handle_command(bind_id_selectcomplete_next, resolved);
@@ -249,7 +257,8 @@ int32_t selectcomplete_impl::cmd_escape(tib::editor_context& ctx, int32_t key, c
 //------------------------------------------------------------------------------
 static std::shared_ptr<tib::key_table> make_key_table()
 {
-    std::shared_ptr<tib::key_table> t = std::make_shared<tib::key_table>(true);
+    auto t = std::make_shared<tib::key_table>();
+    t->add("%s", tib::binding_target_func("select-complete-self-insert"), true);
 
     const char* esc = get_bindable_esc();
 
@@ -2281,16 +2290,6 @@ bool get_select_complete_range(uint32& offset, uint32& len)
         return false;
 
     return s_selectcomplete->get_select_range(offset, len);
-}
-
-//------------------------------------------------------------------------------
-bool do_select_complete_self_insert(const char* keyseq, size_t len)
-{
-    if (!s_selectcomplete)
-        return false;
-
-    s_selectcomplete->append_to_needle(keyseq, len);
-    return true;
 }
 
 //------------------------------------------------------------------------------

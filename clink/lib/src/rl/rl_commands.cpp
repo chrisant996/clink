@@ -1617,11 +1617,13 @@ static int32_t do_noninc_search_history(tib::editor_context& ctx, bool reverse) 
     bindings->add("\r", accept);
     bindings->add("\n", accept);
 
-    tib::parameter_request request;
-    request.prompt.set(":", 1);
-    request.bindings.push_back(std::move(bindings));
-    request.set_commands(c_commands);
-    if (!ctx.start_read_parameter(std::move(request)))
+    auto tables = std::make_shared<tib::key_table_list>();
+    tables->push_back(std::move(bindings));
+    auto request = std::make_shared<tib::parameter_request>();
+    request->prompt.set(":", 1);
+    request->bindings = std::move(tables);
+    request->set_commands(c_commands);
+    if (!ctx.start_read_parameter(request))
         tib::ding();
     return 0;
 }
@@ -2024,7 +2026,7 @@ int32_t isearch_yank_line(tib::editor_context& ctx, int32_t, const char*, const 
 }
 
 //------------------------------------------------------------------------------
-int32_t isearch_insert(tib::editor_context& ctx, int32_t key, const char*, const tib::resolved_binding* resolved) noexcept
+int32_t isearch_self_insert(tib::editor_context& ctx, int32_t key, const char*, const tib::resolved_binding* resolved) noexcept
 {
     const char c = char(key);
     const char* keyseq = resolved ? resolved->sequence.c_str() : &c;
@@ -2071,7 +2073,7 @@ static constexpr inc_search_binding c_inc_search_bindings[] =
     { "unix-word-rubout",       "isearch-yank-word",             "\x17" },
     { "yank",                   "isearch-yank-line",             "\x19" },
     { "quoted-insert",          "isearch-quoted-insert",         "\x16" },
-    { "self-insert",            "isearch-insert",                nullptr },
+    { "self-insert",            "isearch-self-insert",                nullptr },
 };
 
 //------------------------------------------------------------------------------
@@ -2086,7 +2088,8 @@ static const inc_search_binding* find_inc_search_binding(const tib::binding_targ
 //------------------------------------------------------------------------------
 static std::shared_ptr<tib::key_table> make_inc_search_key_table(tib::editor_context& ctx)
 {
-    auto table = std::make_shared<tib::key_table>(true);
+    auto table = std::make_shared<tib::key_table>();
+    table->add("%s", tib::binding_target_func("isearch-self-insert"), true);
 
     // Add the isearch terminators.  Physical Escape has its own sequence in
     // Clink.  Keep raw ESC available as the prefix of normal terminal keys so
@@ -3319,18 +3322,27 @@ int32_t execute_named_command(tib::editor_context& ctx, int32_t key, const char*
     bindings->add("\r", tib::binding_target_func("execute-named-command-accept"));
     bindings->add(" ", tib::binding_target_func("readstr-complete"));
 
-    tib::parameter_request request;
-    request.prompt.set("!", 1);
-    request.bindings.push_back(std::move(bindings));
-    request.set_commands(c_commands);
-    request.on_end = [](bool)
+    struct named_command_request : tib::parameter_request
     {
-        // TODO-TIB: upon cancel, ideally this could restore the original last
-        // command from before the execute-named-command was invoked.
-        s_reading_named_command = false;
-        reset_generate_matches();
+        typedef tib::parameter_request base;
+        void on_end(tib::editor_context& ctx, bool canceled) override
+        {
+            base::on_end(ctx, canceled);
+            // TODO-TIB: upon cancel, ideally this could restore the original last
+            // command from before the execute-named-command was invoked.
+            s_reading_named_command = false;
+            reset_generate_matches();
+        }
     };
-    if (ctx.start_read_parameter(std::move(request)))
+
+    auto tables = std::make_shared<tib::key_table_list>();
+    tables->push_back(std::move(bindings));
+    auto request = std::make_shared<named_command_request>();
+    request->prompt.set("!", 1);
+    request->bindings = std::move(tables);
+    request->set_commands(c_commands);
+
+    if (ctx.start_read_parameter(request))
     {
         s_reading_named_command = true;
         reset_generate_matches();

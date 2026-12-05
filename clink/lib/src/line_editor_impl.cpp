@@ -999,7 +999,7 @@ bool line_editor_impl::update_input()
     // `quoted-insert` should always behave as though the key resolved a
     // binding, to ensure that tib gets to handle the key (even Esc).
     if (!m_bind_resolver.step(key) &&
-        !m_module.quoted_insert_pending()
+        !m_module.is_quoted_insert_pending()
 #ifdef TIB_TODO
         && !rl_vi_insert_mode_esc_special_case(key)
 #endif
@@ -1723,7 +1723,7 @@ void line_editor_impl::update_internal(bool force)
         // when the key sequence is finished.  For example, in a key sequence
         // like "\e[27;5;32~" (Ctrl-Space) this is called 10 times, and the
         // first 9 are redundant since the line can't have changed yet.
-        if (m_terminal->pending_input())
+        if (m_module.pending_input())
             return;     // The terminal is reading a multikey sequence.
         if (!m_bind_resolver.is_done())
             return;     // m_bind_resolver is reading a multikey sequence.

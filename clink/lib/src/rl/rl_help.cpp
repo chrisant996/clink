@@ -436,10 +436,11 @@ static const func_desc c_func_descriptions[] =
     { "isearch-cancel", isearch_cancel, keycat_isearch },
     { "isearch-yank-word", isearch_yank_word, keycat_isearch },
     { "isearch-yank-line", isearch_yank_line, keycat_isearch },
-    { "isearch-insert", isearch_insert, keycat_isearch },
+    { "isearch-self-insert", isearch_self_insert, keycat_isearch },
     { "isearch-quoted-insert", isearch_quoted_insert, keycat_isearch },
 
     // clink-select-complete commands.
+    { "select-complete-self-insert", selectcomplete_impl::cmd_self_insert, keycat_selectcomplete },
     { "select-complete-next", selectcomplete_impl::cmd_next, keycat_selectcomplete },
     { "select-complete-prev", selectcomplete_impl::cmd_prev, keycat_selectcomplete },
     { "select-complete-up", selectcomplete_impl::cmd_up, keycat_selectcomplete },
@@ -1895,15 +1896,15 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
         case tib::dispatch_outcome::more:
             done = false;
             break;
-        case tib::dispatch_outcome::self_insert:
-            // A later byte can stop matching an escape sequence and resolve
-            // as self-insert.  Keep reading the rest of that unbound sequence.
-            self_insert = (keyseq.length() == 1);
-            if (!self_insert)
-                unbound_sequence = true;
-            break;
         case tib::dispatch_outcome::match:
-            if (resolved.binding_target)
+            if (resolved.is_input_unit() && resolved.is_func_name("self-insert"))
+            {
+                // A retry can discard an unbound prefix before matching text.
+                self_insert = (keyseq.length() == resolved.sequence.length());
+                if (!self_insert)
+                    unbound_sequence = true;
+            }
+            else if (resolved.binding_target)
             {
                 prefix = (keyseq.length() > resolved.sequence.length());
                 target = resolved.binding_target;

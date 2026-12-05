@@ -34,7 +34,6 @@ class clink_tib : public tib::input_box
 {
     typedef tib::input_box base;
 public:
-    int32_t             dispatch(const tib::cstring& sequence, int32_t key, const tib::binding_target* binding, const tib::resolved_binding* resolved) noexcept override;
     void                on_binding_fallback(const tib::binding_handle& handle_crossed) noexcept override;
 };
 

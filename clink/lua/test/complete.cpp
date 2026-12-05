@@ -228,3 +228,29 @@ TEST_CASE("Named command completion preserves the prompt")
     REQUIRE(strchr(out.output.c_str(), '!') == nullptr);
     REQUIRE(strcmp(g_tib->get_text().c_str(), "x") == 0);
 }
+
+//------------------------------------------------------------------------------
+TEST_CASE("Lua binding lookup uses input patterns")
+{
+    lua_state lua;
+    test_host host(lua);
+    line_editor::desc desc(&host);
+    line_editor_tester tester(desc, "&|", nullptr);
+    REQUIRE(tester.get_editor()->update());
+
+    REQUIRE_LUA_DO_STRING(lua, R"(
+        local b, t = rl.getbinding('x')
+        assert(b == 'self-insert' and t == 'function')
+        b, t = rl.getbinding(string.char(0xc3, 0xa9))
+        assert(b == 'self-insert' and t == 'function')
+    )");
+
+    MAKE_CLEANUP([]() { clink_bind("x", nullptr, emacs_table); });
+    clink_bind("x", "beginning-of-line", emacs_table);
+    REQUIRE_LUA_DO_STRING(lua, R"(
+        local b, t = rl.getbinding('x')
+        assert(b == 'beginning-of-line' and t == 'function')
+    )");
+    tester.feed_input("abx!");
+    REQUIRE(g_tib->get_text() == "!ab");
+}

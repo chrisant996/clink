@@ -31,6 +31,7 @@ public:
     void            on_binding_fallback(const tib::binding_handle& handle_crossed);
 
     // Command functions.
+    static int32_t  cmd_self_insert(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
     static int32_t  cmd_next(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
     static int32_t  cmd_prev(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
     static int32_t  cmd_up(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
@@ -149,6 +150,5 @@ private:
 
 //------------------------------------------------------------------------------
 bool get_select_complete_range(uint32& offset, uint32& len);
-bool do_select_complete_self_insert(const char* keyseq, size_t len);
 void on_select_complete_fallback(const tib::binding_handle& handle_crossed);
 bool is_select_complete_active();

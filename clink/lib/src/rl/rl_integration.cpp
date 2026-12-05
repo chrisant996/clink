@@ -383,30 +383,11 @@ void rl_sync_with_clink::verify()
 
 
 //------------------------------------------------------------------------------
-int32_t clink_tib::dispatch(const tib::cstring& sequence, int32_t key, const tib::binding_target* binding, const tib::resolved_binding* resolved) noexcept
-{
-    if ((!binding || !*binding) && tib::is_self_insertable(key))
-    {
-// PERF: may be worth having a global flag that's kept in sync with which
-// special input mode(s) are active.
-        if (is_select_complete_active())
-        {
-            if (do_select_complete_self_insert(sequence.c_str(), sequence.length()))
-                return 0;
-        }
-        else if (is_inc_search_history_active())
-        {
-            if (do_inc_search_self_insert(*this, sequence.c_str(), sequence.length()))
-                return 0;
-        }
-    }
-
-    return base::dispatch(sequence, key, binding, resolved);
-}
-
-//------------------------------------------------------------------------------
 void clink_tib::on_binding_fallback(const tib::binding_handle& handle_crossed) noexcept
 {
+// TODO-TIB: looks like there may not be a need for on_binding_fallback on
+// the editor_context, and instead maybe it can be on the contextual_mode
+// subclass.
     on_select_complete_fallback(handle_crossed);
     on_inc_search_fallback(handle_crossed);
 
