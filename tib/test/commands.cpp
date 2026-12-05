@@ -2392,6 +2392,115 @@ TEST_CASE("Contextual command registrations")
     REQUIRE(context->find_available_command("test-contextual-command") == dummy_command);
 }
 
+struct fallback_mode_state : observed_mode_state
+{
+    int fallbacks = 0;
+    bool use_default = true;
+    bool complete = false;
+
+    void on_fallback(tib::editor_context& ctx) override
+    {
+        REQUIRE(get_handle());
+        ++fallbacks;
+        if (use_default)
+            observed_mode_state::on_fallback(ctx);
+        else if (complete)
+            ctx.end_mode(get_handle(), false);
+    }
+};
+
+struct fallback_callbacks : tib::editor_callbacks
+{
+    void do_display(tib::editor_context&) override {}
+    void on_binding_fallback(tib::editor_context&, const tib::binding_handle& handle_crossed) override
+    {
+        fallbacks.push_back(handle_crossed);
+    }
+
+    std::vector<tib::binding_handle> fallbacks;
+};
+
+TEST_CASE("Contextual mode fallback")
+{
+    auto context = std::make_shared<tib::editor_context>();
+    context->initialize();
+    fallback_callbacks callbacks;
+    context->set_callbacks(&callbacks);
+    tib::editor_context::register_command("test-contextual-command", dummy_command);
+    context->add_bindings(tib::make_default_key_table(true));
+
+    auto mode = make_contextual_test_mode<fallback_mode_state>();
+    mode->policy = tib::binding_policy::fallback;
+
+    tib::binding_resolver resolver;
+    resolver.add_target(context);
+
+    SECTION("A bound key does not cross the mode")
+    {
+        REQUIRE(context->add_mode(mode, "fallback"));
+        auto resolved = resolver.step('x');
+        REQUIRE(resolved.is_func_name("test-contextual-command"));
+        REQUIRE(resolved.dispatch());
+        REQUIRE(mode->fallbacks == 0);
+        REQUIRE(mode->get_handle());
+    }
+
+    SECTION("The default cancels the mode")
+    {
+        REQUIRE(context->add_mode(mode, "fallback"));
+        auto resolved = resolver.step('a');
+        REQUIRE(resolved.is_func_name("self-insert"));
+        REQUIRE(resolved.dispatch());
+        REQUIRE(mode->fallbacks == 1);
+        REQUIRE(mode->calls == 1);
+        REQUIRE(mode->canceled);
+        REQUIRE(!mode->get_handle());
+        REQUIRE(context->get_text() == "a");
+        REQUIRE(callbacks.fallbacks.empty());
+    }
+
+    SECTION("An override can complete the mode")
+    {
+        mode->use_default = false;
+        mode->complete = true;
+        REQUIRE(context->add_mode(mode, "fallback"));
+        auto resolved = resolver.step('a');
+        REQUIRE(resolved.dispatch());
+        REQUIRE(mode->fallbacks == 1);
+        REQUIRE(mode->calls == 1);
+        REQUIRE(!mode->canceled);
+        REQUIRE(!mode->get_handle());
+    }
+
+    SECTION("An override can keep the mode active")
+    {
+        mode->use_default = false;
+        REQUIRE(context->add_mode(mode, "fallback"));
+        auto resolved = resolver.step('a');
+        REQUIRE(resolved.dispatch());
+        REQUIRE(mode->fallbacks == 1);
+        REQUIRE(mode->calls == 0);
+        REQUIRE(mode->get_handle());
+        resolved = resolver.step('b');
+        REQUIRE(resolved.dispatch());
+        REQUIRE(mode->fallbacks == 2);
+        REQUIRE(context->get_text() == "ab");
+    }
+
+    SECTION("Bindings without a mode still reach the callbacks")
+    {
+        auto table = std::make_shared<tib::key_table>();
+        table->add("x", tib::binding_target_func("test-contextual-command"));
+        const auto raw = context->add_bindings(table, tib::binding_policy::fallback);
+        auto resolved = resolver.step('a');
+        REQUIRE(resolved.dispatch());
+        REQUIRE(callbacks.fallbacks.size() == 1);
+        REQUIRE(callbacks.fallbacks[0] == raw);
+    }
+
+    context->set_callbacks(nullptr);
+}
+
 TEST_CASE("Scoped mode ending cancels inner modes before ending the named mode")
 {
     auto context = std::make_shared<tib::editor_context>();

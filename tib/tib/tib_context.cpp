@@ -274,6 +274,11 @@ static uint32_t count_typed_units(const char* s, size_t len)
     return units;
 }
 
+void contextual_mode::on_fallback(editor_context& ctx)
+{
+    ctx.end_mode(m_handle, true);
+}
+
 void contextual_mode::set_commands(const editor_command* commands, size_t num)
 {
     m_commands = commands;
@@ -2214,9 +2219,20 @@ void editor_context::on_binding_fallback(const binding_handle& handle_crossed) n
         else
             display();
     }
-    else if (m_callbacks)
+    else
     {
-        m_callbacks->on_binding_fallback(*this, handle_crossed);
+        // A contextual mode owns its fallback boundary.  Hold a reference,
+        // since the mode may end itself.
+        for (size_t i = m_modes.size(); i-- > 0;)
+            if (m_modes[i]->m_handle == handle_crossed)
+            {
+                const auto mode = m_modes[i];
+                mode->on_fallback(*this);
+                return;
+            }
+
+        if (m_callbacks)
+            m_callbacks->on_binding_fallback(*this, handle_crossed);
     }
 }
 

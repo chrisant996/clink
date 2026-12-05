@@ -40,6 +40,12 @@ struct contextual_mode : no_copy
     // Called after this scope and its inner scopes are detached, innermost
     // first.  Starting, ending, or cancelling modes is disallowed here.
     virtual void        on_end(editor_context& ctx, bool canceled) {}
+    // Called at dispatch when resolution falls through this scope's bindings
+    // (only possible with binding_policy::fallback).  The default cancels
+    // this scope and its inner scopes; overrides may end it differently, or
+    // not at all.  Bindings registered without a mode are reported instead
+    // through editor_callbacks::on_binding_fallback.
+    virtual void        on_fallback(editor_context& ctx);
 
     void                set_commands(const editor_command* commands, size_t num);
     template<size_t I> void set_commands(const editor_command (&commands)[I]) { set_commands(commands, I); }
