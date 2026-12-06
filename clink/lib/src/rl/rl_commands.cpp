@@ -3336,6 +3336,13 @@ static int32_t execute_named_command_accept(tib::editor_context& ctx, int32_t ke
 }
 
 //------------------------------------------------------------------------------
+static int32_t execute_named_command_ding(tib::editor_context& ctx, int32_t key, const char*, const tib::resolved_binding*) noexcept
+{
+    tib::ding();
+    return 0;
+}
+
+//------------------------------------------------------------------------------
 int32_t execute_named_command(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
     static const tib::editor_command c_commands[] =
@@ -3343,6 +3350,9 @@ int32_t execute_named_command(tib::editor_context& ctx, int32_t key, const char*
         { "readstr-complete", readstr_complete },
         { "readstr-ding-cancel", readstr_ding_cancel },
         { "execute-named-command-accept", execute_named_command_accept },
+        // Disallow quoted-insert, otherwise it can be used to insert a space,
+        // which breaks completion.
+        { "quoted-insert", execute_named_command_ding },
     };
 
     ctx.exclude_from_last_command();

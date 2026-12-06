@@ -626,7 +626,7 @@ TEST_CASE("quoted insert through tib modes")
 
     SECTION("Physical Escape is literal inside a parameter request")
     {
-        tester.feed_input("draft\x1b" "xabc\x11");
+        tester.feed_input("draft\x1b" "pabc\x11");
         REQUIRE(g_tib->is_read_parameter());
         str<> translated;
         REQUIRE(rl_module::get()->translate(esc, int32(strlen(esc)), translated));
@@ -640,15 +640,27 @@ TEST_CASE("quoted insert through tib modes")
 
     SECTION("Finishing a parameter request cancels its inner quote")
     {
-        tester.feed_input("draft\x1b" "xabc\x11");
+        tester.feed_input("draft\x1b" "pabc\x11");
         REQUIRE(g_tib->is_quoted_insert_pending());
         tib::cstring parameter;
         REQUIRE(g_tib->accept_read_parameter(parameter));
         REQUIRE(parameter == "abc");
         REQUIRE(!g_tib->is_quoted_insert_pending());
-        REQUIRE(!is_reading_named_command());
         tester.feed_input("x");
         REQUIRE(g_tib->get_text() == "draftx");
+    }
+
+    SECTION("execute-named-command does not allow quoted-insert")
+    {
+        tester.feed_input("draft\x1b" "xabc\x11");
+        REQUIRE(is_reading_named_command());
+        REQUIRE(!g_tib->is_quoted_insert_pending());
+        tester.feed_input("\x16");
+        REQUIRE(!g_tib->is_quoted_insert_pending());
+        REQUIRE(g_tib->get_text() == "abc");
+        g_tib->cancel_read_parameter();
+        REQUIRE(!is_reading_named_command());
+        REQUIRE(g_tib->get_text() == "draft");
     }
 
     SECTION("Reset cancels a pending quote")
