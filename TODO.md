@@ -5,7 +5,6 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 # IMPROVEMENTS
 
 ### Next
-- `add-history` and `remove-history` commands.
 - Convert suggestionlist_impl to use a binding overlay table.
 - Convert pager_impl to use a binding overlay table.
 - Convert textlist_impl to use a binding overlay table.
@@ -20,17 +19,18 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 ## TIB
 
 - [ ] History commands.
-  - [ ] History itself is easy; the undo stack saving/restoring is the unclear part.
+  - [x] History itself is relatively easy.
+  - [ ] Undo stack saving/restoring is the unclear part.
   - [x] And the non-incremental mode needs an alternative input line.
-- [ ] Suggestion list full functionality.
-  - [ ] Suggestions can trigger the `assert(false)` inside `command_line_states::get_linestate`, and I think it's because the suggestion text isn't appended as early as when using Readline, and the borrowed pointer goes stale early.
+- [x] Suggestion list full functionality.
+  - [x] Suggestions can trigger the `assert(false)` inside `command_line_states::get_linestate`, and I think it's because the suggestion text isn't appended as early as when using Readline, and the borrowed pointer goes stale early.
 - [x] Allow binding contextual commands.
   - [x] `select-complete-*` commands in a `clink-select-complete` keymap;
   - [x] `suggestion-list-*` commands in a `clink-suggestion-list` keymap;
 - [x] Non-incremental search commands.
 - [x] Execute named command.
-- [ ] Miscellaneous commands.
-- [ ] Internal states, for specialized behaviors that used to rely on RL_STATE flags.
+- [x] Miscellaneous commands.
+- [x] Internal states, for specialized behaviors that used to rely on RL_STATE flags.
 - [ ] Some Readline termcap strings need native replacement:
   - [ ] _rl_term_mm, _rl_term_mo, _rl_enable_meta_key(), _rl_disable_meta_key()
   - [ ] _rl_term_vs, _rl_term_ve, _rl_set_cursor()
