@@ -15,8 +15,7 @@ void    reset_command_states();
 int32   read_key_direct(bool wait);
 
 //------------------------------------------------------------------------------
-int32   host_add_history(int32, const char* line, const char** out_timestamp=nullptr);
-int32   host_remove_history(int32 rl_history_index, const char* line);
+bool    do_remove_history(int32 history_index);
 
 //------------------------------------------------------------------------------
 int32_t show_rl_help(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
@@ -98,6 +97,8 @@ int32_t clink_popup_history(tib::editor_context& ctx, int32_t key, const char* n
 //------------------------------------------------------------------------------
 void    restore_saved_history(tib::editor_context& ctx);
 int32_t operate_and_get_next(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+int32_t add_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+int32_t remove_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
 int32_t beginning_of_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
 int32_t end_of_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
 int32_t fetch_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;

@@ -361,39 +361,25 @@ extern "C" void rl_complete_replace_text(const char *text, int start, int end)
 
 
 //------------------------------------------------------------------------------
-int32 host_add_history(int32, const char* line, const char** out_timestamp)
+static bool do_add_history(const char* line, bool apply_dupe_mode)
 {
     // NOTE:  This intentionally does not send the "onhistory" Lua event.
     // Since this command explicitly manipulates the history it's reasonable
     // for it to override scripts.
 
-    time_t timestamp;
     history_database* h = history_database::get();
-    if (!h || !h->add(line, &timestamp))
-    {
-        if (out_timestamp)
-            *out_timestamp = nullptr;
-        return false;
-    }
-
-    if (out_timestamp)
-    {
-        static char s_timestamp_buffer[32];
-        sprintf_s(s_timestamp_buffer, "%u", uint32(timestamp));
-        *out_timestamp = s_timestamp_buffer;
-    }
-    return true;
+    return h && h->add(line, apply_dupe_mode);
 }
 
 //------------------------------------------------------------------------------
-int32 host_remove_history(int32 rl_history_index, const char* line)
+bool do_remove_history(int32 history_index)
 {
     history_database* h = history_database::get();
-    if (!h || !h->remove(rl_history_index, line))
+    if (!h || !h->remove(history_index))
         return false;
 
     extern bool remove_suggestion_list_history_index(int32 rl_history_index);
-    remove_suggestion_list_history_index(rl_history_index);
+    remove_suggestion_list_history_index(history_index);
     return true;
 }
 
@@ -1419,29 +1405,25 @@ ding:
 
 
 //------------------------------------------------------------------------------
-static int32_t do_navigate_history(tib::editor_context& ctx, int32_t count) noexcept
+static int32_t navigate_history_internal(tib::editor_context& ctx, int32_t count) noexcept
 {
     if (!count)
         return 0;
 
     assert(!ctx.is_read_parameter());
     if (ctx.is_read_parameter())
-    {
-ding:
-        tib::ding();
-        return 0;
-    }
+        return -1;
 
     history_list* list = history_list::get();
     if (list->length() <= 0)
-        goto ding;
+        return -1;
 
     const int32 old_index = list->get_index();
     const bool use_current = count < 0 && history_prev_use_curr;
     const auto requested = old_index + count + (use_current ? 1 : 0);
     const auto new_index = int32(max(0, min(list->length(), requested)));
     if (new_index == old_index && !use_current)
-        goto ding;
+        return -1;
 
     // Capture a non-end cursor position, matching history-preserve-point.
     if (_rl_history_saved_point == -1 && ctx.get_caret() != ctx.get_length())
@@ -1467,26 +1449,34 @@ ding:
 }
 
 //------------------------------------------------------------------------------
+static int32_t do_navigate_history(tib::editor_context& ctx, int32_t count) noexcept
+{
+    const int32_t ret = navigate_history_internal(ctx, count);
+    if (ret < 0)
+    {
+        tib::ding();
+        return 0;
+    }
+    return ret;
+}
+
+//------------------------------------------------------------------------------
 static history_searcher s_history_searcher;
 
 //------------------------------------------------------------------------------
-static bool do_search_history(tib::editor_context& ctx, int32_t count, history_search_mode mode, const tib::cstring* search_string=nullptr, bool next=false) noexcept
+static int32_t search_history_internal(tib::editor_context& ctx, int32_t count, history_search_mode mode, const tib::cstring* search_string=nullptr, bool next=false) noexcept
 {
     if (!count)
-        return false;
+        return 0;
 
     assert(!ctx.is_read_parameter());
     if (ctx.is_read_parameter())
-    {
-ding:
-        tib::ding();
-        return false;
-    }
+        return -1;
 
     const bool incremental = (mode == history_search_mode::incremental);
     history_list* list = history_list::get();
     if (list->length() <= 0 && !incremental)
-        goto ding;
+        return -1;
 
     const auto last_func = ctx.get_last_command_func();
     switch (mode)
@@ -1515,9 +1505,10 @@ ding:
     if (!incremental && !searcher.has_search_string())
     {
         if (mode == history_search_mode::noninc)
-            goto ding;
+            return -1;
         const auto old_index = list->get_index();
-        do_navigate_history(ctx, count);
+        if (navigate_history_internal(ctx, count) < 0)
+            return -1;
         return list->get_index() != old_index;
     }
 
@@ -1536,7 +1527,7 @@ ding:
     {
         const auto found = searcher.search(*list, old_index, direction, new_caret, new_mark, next);
         if (found < 0)
-            return false;
+            return 0;
 
         new_index = found;
         ctx.set_mark_active(!!_rl_enable_active_region && new_caret != new_mark);
@@ -1559,7 +1550,7 @@ ding:
         }
 
         if (old_index == new_index)
-            goto ding;
+            return -1;
     }
 
     replace_from_history(new_index);
@@ -1580,7 +1571,19 @@ ding:
         std::swap(new_caret, mark);
     ctx.set_caret(new_caret);
     ctx.set_mark(mark);
-    return true;
+    return 1;
+}
+
+//------------------------------------------------------------------------------
+static bool do_search_history(tib::editor_context& ctx, int32_t count, history_search_mode mode, const tib::cstring* search_string=nullptr, bool next=false) noexcept
+{
+    const int32_t ret = search_history_internal(ctx, count, mode, search_string, next);
+    if (ret < 0)
+    {
+        tib::ding();
+        return false;
+    }
+    return ret > 0;
 }
 
 //------------------------------------------------------------------------------
@@ -1665,6 +1668,101 @@ int32_t operate_and_get_next(tib::editor_context& ctx, int32_t key, const char* 
     s_saved_history = ctx.has_numeric_argument() ? ctx.get_numeric_argument() : index + int32(history_base) + 1;
     suppress_sticky_search_position();
     return clink_accept_line(ctx, key, name, resolved);
+}
+
+//------------------------------------------------------------------------------
+// Replaces the input line with an empty line at the end of history, discarding
+// the saved entry (as Readline did, rather than restoring it).
+static void replace_with_empty_end_of_history()
+{
+    history_list* list = history_list::get();
+    list->clear_saved_entry();
+    list->save_entry("");
+    replace_from_history(list->length());
+}
+
+//------------------------------------------------------------------------------
+int32_t add_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    if (!ctx.get_length() || history_prev_use_curr)
+    {
+ding:
+        tib::ding();
+        return 0;
+    }
+
+    if (!do_add_history(ctx.get_text().c_str(), false/*apply_dupe_mode*/))
+        goto ding;
+
+    replace_with_empty_end_of_history();
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+int32_t remove_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    // Keep the previous command as the last command, so that history search
+    // commands can continue their current search.
+    ctx.exclude_from_last_command();
+
+    history_list* list = history_list::get();
+    int32 index = get_suggestion_list_selected_history_index();
+    const bool from_suggestion = (index >= 0);
+    if (!from_suggestion)
+        index = list->get_index();
+
+    // TODO: Readline also refused when the line was modified but its text
+    // still matched the history entry; that needs undo stacks in the history
+    // list.
+    const hist_entry* entry = list->get_entry(index);
+    if (history_prev_use_curr || !entry || strcmp(ctx.get_text().c_str(), entry->m_line.get()) != 0)
+    {
+ding:
+        tib::ding();
+        return 0;
+    }
+
+    // Removing the entry from the host also removes it from the history list
+    // and from the suggestion list (which applies its next selection to the
+    // input line).
+    if (from_suggestion)
+    {
+        if (!do_remove_history(index))
+            goto ding;
+        return 0;
+    }
+
+    str_moveable saved_line;
+    const hist_entry* saved = list->get_saved_entry();
+    const bool had_saved = !!saved;
+    if (saved)
+        saved_line = saved->m_line.get();
+
+    // Move to the next entry along the current history route, while the entry
+    // to be removed is still in the history list.  Removing the entry adjusts
+    // the history list's cursor so it stays on the entry moved to.
+    const auto last_func = ctx.get_last_command_func();
+    const auto move = [&ctx, last_func](int32_t count) {
+        if (last_func == history_search_backward || last_func == history_search_forward)
+            return search_history_internal(ctx, count, history_search_mode::anchored);
+        if (last_func == history_substr_search_backward || last_func == history_substr_search_forward)
+            return search_history_internal(ctx, count, history_search_mode::substring);
+        return navigate_history_internal(ctx, count);
+    };
+    if (move(-1) < 0 && move(1) < 0)
+        replace_with_empty_end_of_history();
+
+    if (!do_remove_history(index))
+    {
+        // Restore the entry and the saved entry.
+        replace_from_history(index);
+        list->clear_saved_entry();
+        if (had_saved)
+            list->save_entry(saved_line.c_str());
+        goto ding;
+    }
+
+    return 0;
 }
 
 //------------------------------------------------------------------------------
@@ -3411,7 +3509,7 @@ int32_t edit_and_execute_command(tib::editor_context& ctx, int32_t key, const ch
     else
     {
         line.concat(g_rl_buffer->get_buffer(), g_rl_buffer->get_length());
-        if (!host_add_history(0, line.c_str()))
+        if (!do_add_history(line.c_str(), true/*apply_dupe_mode*/))
         {
             tib::ding();
             return 0;

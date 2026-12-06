@@ -119,10 +119,10 @@ public:
     void                        load_history_list(bool can_clean=true);
     void                        clear();
     bool                        compact(bool force=false, bool uniq=false, int32 limit=-1);
-    bool                        add(const char* line, time_t* out_timestamp=nullptr);
+    bool                        add(const char* line, bool apply_dupe_mode=true);
     int32                       remove(const char* line);
     bool                        remove(line_id id) { return remove_internal(id, true); }
-    bool                        remove(int32 rl_history_index, const char* line);
+    bool                        remove(int32 history_index);
     line_id                     find(const char* line) const;
     template <int32 S> iter     read_lines(char (&buffer)[S]);
     iter                        read_lines(char* buffer, uint32 buffer_size);
@@ -139,6 +139,7 @@ private:
     bool                        is_valid() const;
     void                        get_file_path(str_base& out, bool session) const;
     void                        load_internal();
+    bool                        compact_internal(bool force, bool uniq, int32 limit);
     void                        reap();
     template <typename T> void  for_each_bank(T&& callback);
     template <typename T> void  for_each_bank(T&& callback) const;
@@ -146,6 +147,7 @@ private:
     bank_t                      get_active_bank() const;
     bank_handles                get_bank(uint32 index) const;
     bool                        remove_internal(line_id id, bool guard_ctag);
+    bool                        remove_loaded_line(line_id id);
     void                        make_open_error(str_base* error_message, bank_t bank) const;
     void*                       m_alive_file = nullptr;
     str_moveable                m_path;
@@ -161,6 +163,7 @@ private:
     size_t                      m_min_compact_threshold = 200;
 
     bool                        m_use_master_bank = false;
+    bool                        m_loaded = false;
     bool                        m_diagnostic = false;
 };
 

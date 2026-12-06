@@ -63,8 +63,6 @@ extern int errno;
 /* The number of slots to increase the_history by. */
 #define DEFAULT_HISTORY_GROW_SIZE 50
 
-static char *hist_inittime (void);
-
 /* **************************************************************** */
 /*								    */
 /*			History Functions			    */
@@ -211,77 +209,6 @@ alloc_history_entry (char *string, char *ts)
   temp->timestamp = ts;
 
   return temp;
-}
-
-static char *
-hist_inittime (void)
-{
-/* begin_clink_change */
-#if 0
-/* end_clink_change */
-  time_t t;
-  char ts[64], *ret;
-
-  t = getnow ();
-#if defined (HAVE_VSNPRINTF)		/* assume snprintf if vsnprintf exists */
-  snprintf (ts, sizeof (ts) - 1, "X%lu", (unsigned long) t);
-#else
-  sprintf (ts, "X%lu", (unsigned long) t);
-#endif
-  ret = savestring (ts);
-  ret[0] = history_comment_char;
-
-  return ret;
-/* begin_clink_change */
-#else
-  return 0;
-#endif
-/* end_clink_change */
-}
-
-/* Place STRING at the end of the history list.  The data field
-   is  set to NULL. */
-void
-add_history (const char *string)
-{
-  HIST_ENTRY *temp;
-  int new_length;
-
-  if (history_size == 0)
-    {
-      history_size = DEFAULT_HISTORY_INITIAL_SIZE;
-      the_history = (HIST_ENTRY **)xmalloc (history_size * sizeof (HIST_ENTRY *));
-      new_length = 1;
-    }
-  else
-    {
-      if (history_length == (history_size - 1))
-	{
-	  history_size += DEFAULT_HISTORY_GROW_SIZE;
-	  the_history = (HIST_ENTRY **)
-	    xrealloc (the_history, history_size * sizeof (HIST_ENTRY *));
-	}
-      new_length = history_length + 1;
-    }
-
-  temp = alloc_history_entry ((char *)string, hist_inittime ());
-
-  the_history[new_length] = (HIST_ENTRY *)NULL;
-  the_history[new_length - 1] = temp;
-  history_length = new_length;
-}
-
-/* Change the time stamp of the most recent history entry to STRING. */
-void
-add_history_time (const char *string)
-{
-  HIST_ENTRY *hs;
-
-  if (string == 0 || history_length < 1)
-    return;
-  hs = the_history[history_length - 1];
-  FREE (hs->timestamp);
-  hs->timestamp = savestring (string);
 }
 
 /* Free HIST and return the data so the calling application can free it
@@ -437,42 +364,6 @@ _hs_search_history_data (histdata_t *needle)
   return -1;
 }
   
-/* Remove history element WHICH from the history.  The removed
-   element is returned to you so you can free the line, data,
-   and containing structure. */
-HIST_ENTRY *
-remove_history (int which)
-{
-  HIST_ENTRY *return_value;
-#if 1
-  int nentries;
-  HIST_ENTRY **start, **end;
-#else
-  int i;
-#endif
-
-  if (which < 0 || which >= history_length || history_length ==  0 || the_history == 0)
-    return ((HIST_ENTRY *)NULL);
-
-  return_value = the_history[which];
-
-#if 1
-  /* Copy the rest of the entries, moving down one slot.  Copy includes
-     trailing NULL.  */
-  nentries = history_length - which;
-  start = the_history + which;
-  end = start + 1;
-  memmove (start, end, nentries * sizeof (HIST_ENTRY *));
-#else
-  for (i = which; i < history_length; i++)
-    the_history[i] = the_history[i + 1];
-#endif
-
-  history_length--;
-
-  return (return_value);
-}
-
 HIST_ENTRY **
 remove_history_range (int first, int last)
 {

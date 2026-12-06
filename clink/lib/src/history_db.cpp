@@ -1489,9 +1489,12 @@ void history_db::load_internal()
             const char* line = out.get_pointer();
             int32 buffer_offset = int32(line - buffer.data());
             buffer.data()[buffer_offset + out.length()] = '\0';
-            list->add_history(line, time.c_str());
 
             num_lines++;
+
+            // The index map must stay parallel with the history list.
+            if (!list->add_history(line, time.c_str()))
+                continue;
 
             id.bank_index = bank_index;
             m_index_map.push_back(id.outer);
@@ -1512,6 +1515,8 @@ void history_db::load_internal()
         return true;
     });
 
+    m_loaded = true;
+
     DIAG("... total lines active %zu\n", m_index_map.size());
 }
 
@@ -1530,10 +1535,7 @@ void history_db::load_history_list(bool can_clean)
     // The `clink history` command needs to be able to avoid cleaning the master
     // history file.
     if (can_clean && m_use_master_bank)
-    {
-        if (compact())
-            load_internal();
-    }
+        compact();
 
     list->reset_cursor();
 }
@@ -1560,13 +1562,27 @@ void history_db::clear()
         return true;
     });
 
+    clear_history();
     m_index_map.clear();
     m_master_len = 0;
     m_master_deleted_count = 0;
 }
 
 //------------------------------------------------------------------------------
-bool history_db::compact(bool force, bool uniq, int32 _limit)
+bool history_db::compact(bool force, bool uniq, int32 limit)
+{
+    if (!compact_internal(force, uniq, limit))
+        return false;
+
+    // Rewriting the master bank changes its line ids, so reload the history
+    // list and the index map if they were loaded.
+    if (m_loaded)
+        load_internal();
+    return true;
+}
+
+//------------------------------------------------------------------------------
+bool history_db::compact_internal(bool force, bool uniq, int32 _limit)
 {
     if (!is_valid())
         return false;
@@ -1747,43 +1763,66 @@ bool history_db::compact(bool force, bool uniq, int32 _limit)
 }
 
 //------------------------------------------------------------------------------
-bool history_db::add(const char* line, time_t* out_timestamp)
+bool history_db::add(const char* line, bool apply_dupe_mode)
 {
     // Ignore empty and/or whitespace prefixed lines?
     if (!line[0] || (g_ignore_space.get() && (line[0] == ' ' || line[0] == '\t')))
         return false;
 
     // Handle duplicates.
-    switch (g_dupe_mode.get())
+    if (apply_dupe_mode)
     {
-    case 1:
-        // 'ignore'
-        if (line_id find_result = find(line))
-            return true;
-        break;
+        switch (g_dupe_mode.get())
+        {
+        case 1:
+            // 'ignore'
+            if (line_id find_result = find(line))
+                return true;
+            break;
 
-    case 2:
-        // 'erase_prev'
-        remove(line);
-        break;
+        case 2:
+            // 'erase_prev'
+            remove(line);
+            break;
+        }
     }
 
     // Add the line.
-    write_lock lock(get_bank(get_active_bank()));
+    const bank_t bank = get_active_bank();
+    write_lock lock(get_bank(bank));
     if (!lock)
         return false;
 
+    str<32> timestamp;
     if (g_history_timestamp.get() > 0)
     {
-        str<32> timestamp;
         const time_t now = time(0);
-        if (out_timestamp)
-            *out_timestamp = now;
-        timestamp.format("|\ttime=%u", now);
-        lock.add(timestamp.c_str());
+        str<32> timestamp_line;
+        timestamp_line.format("|\ttime=%u", now);
+        lock.add(timestamp_line.c_str());
+        timestamp.format("%u", uint32(now));
     }
 
-    lock.add(line);
+    line_id_impl id = lock.add(line);
+    if (!id)
+        return false;
+    id.bank_index = bank;
+
+    // Append the line to the history list, but only if the index map is
+    // parallel with the history list and stays parallel with it.  Master bank
+    // entries must precede session bank entries.  Appending to a bank's file
+    // always increases the offset, so the bank's section of the index map
+    // stays sorted.
+    history_list* list = history_list::get();
+    if (list &&
+        size_t(list->length()) == m_index_map.size() &&
+        (bank != bank_master || m_master_len == m_index_map.size()) &&
+        list->add_history(line, timestamp.c_str()))
+    {
+        m_index_map.push_back(id.outer);
+        if (bank == bank_master)
+            m_master_len = m_index_map.size();
+    }
     return true;
 }
 
@@ -1791,13 +1830,19 @@ bool history_db::add(const char* line, time_t* out_timestamp)
 int32 history_db::remove(const char* line)
 {
     int32 count = 0;
-    for_each_bank([line, &count] (uint32 index, write_lock& lock)
+    for_each_bank([this, line, &count] (uint32 index, write_lock& lock)
     {
         lock.find(line, [&] (line_id_impl id) {
             // The line id was retrieved inside this lock scope, so it's still
             // valid; no need to guard the ctag.
-            lock.remove(id);
-            count++;
+            id.bank_index = index;
+            if (lock.remove(id))
+            {
+                // Lines added since the history was loaded aren't in the
+                // index map, so it's ok if the line isn't found.
+                remove_loaded_line(id.outer);
+                count++;
+            }
             return true;
         });
 
@@ -1844,28 +1889,47 @@ bool history_db::remove_internal(line_id id, bool guard_ctag)
     if (!lock.remove(id_impl))
         return false;
 
+    if (!remove_loaded_line(id))
+        assert(m_index_map.empty()); // Index map is empty when using `clink history delete`.
+
+    return true;
+}
+
+//------------------------------------------------------------------------------
+// Removes the line from the index map and the corresponding entry from the
+// history list.  Returns false if the line isn't in the index map.
+bool history_db::remove_loaded_line(line_id id)
+{
+    line_id_impl id_impl;
+    id_impl.outer = id;
+
+    std::vector<line_id>::iterator first;
+    std::vector<line_id>::iterator last;
     if (id_impl.bank_index == bank_master)
     {
-        auto last = m_index_map.begin() + m_master_len;
-        auto nth = std::lower_bound(m_index_map.begin(), last, id);
-        if (nth != last && id == *nth)
-        {
-            m_index_map.erase(nth);
-            --m_master_len;
-            ++m_master_deleted_count;
-        }
-        else
-            assert(m_index_map.empty()); // Index map is empty when using `clink history delete`.
+        first = m_index_map.begin();
+        last = m_index_map.begin() + m_master_len;
     }
     else
     {
-        auto first = m_index_map.begin() + m_master_len;
-        auto nth = std::lower_bound(first, m_index_map.end(), id);
-        if (nth != m_index_map.end() && id == *nth)
-            m_index_map.erase(nth);
-        else
-            assert(m_index_map.empty()); // Index map is empty when using `clink history delete`.
+        first = m_index_map.begin() + m_master_len;
+        last = m_index_map.end();
     }
+
+    auto nth = std::lower_bound(first, last, id);
+    if (nth == last || id != *nth)
+        return false;
+
+    const int32 index = int32(nth - m_index_map.begin());
+    m_index_map.erase(nth);
+    if (id_impl.bank_index == bank_master)
+    {
+        --m_master_len;
+        ++m_master_deleted_count;
+    }
+
+    if (history_list* list = history_list::get())
+        list->remove_history(index);
 
     return true;
 }
@@ -1902,18 +1966,21 @@ void history_db::make_open_error(str_base* error_message, bank_t bank) const
 }
 
 //------------------------------------------------------------------------------
-bool history_db::remove(int32 rl_history_index, const char* /*line*/)
+bool history_db::remove(int32 history_index)
 {
-    if (rl_history_index < 0)
+    if (history_index < 0)
         return false;
 
-    if (size_t(rl_history_index) >= m_index_map.size())
+    if (size_t(history_index) >= m_index_map.size())
     {
-        // It may be an in-memory-only entry, so allow Readline to remove it.
-        return true;
+        // It may be an in-memory-only entry in the history list.  Entries
+        // past the end of the index map don't correspond to any index map
+        // entries, so removing one keeps the rest parallel.
+        history_list* list = history_list::get();
+        return list && list->remove_history(history_index);
     }
 
-    return remove(m_index_map[rl_history_index]);
+    return remove(m_index_map[history_index]);
 }
 
 //------------------------------------------------------------------------------

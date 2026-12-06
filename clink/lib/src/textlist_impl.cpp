@@ -968,12 +968,13 @@ find:
             const int32 external_index = m_infos ? m_infos[original_index].index : original_index;
             if (m_history_mode)
             {
+                // Remove the corresponding history entry.
+                if (!do_remove_history(external_index))
+                {
+                    tib::ding();
+                    break;
+                }
                 m_reset_history_index = true;
-                // Remove the corresponding persisted history entry.
-                host_remove_history(external_index, nullptr);
-                // Remove the corresponding entry from Readline's copy of history.
-                history_list* histlist = history_list::get();
-                histlist->remove_history(external_index);
             }
             else if (m_mode == textlist_mode::directories)
             {

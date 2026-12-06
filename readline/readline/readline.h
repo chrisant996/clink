@@ -142,10 +142,6 @@ extern int rl_char_search (int, int);
 extern int rl_backward_char_search (int, int);
 
 /* Bindable commands for readline's interface to the command history. */
-/* begin_clink_change */
-extern int rl_add_history (int, int);
-extern int rl_remove_history (int, int);
-/* end_clink_change */
 #if defined(HISTORY_TODO) || defined(BUILD_READLINE)
 extern int rl_beginning_of_history (int, int);
 extern int rl_end_of_history (int, int);
@@ -614,10 +610,6 @@ extern rl_can_concat_undo_hook_func_t *rl_can_concat_undo_hook;
 /* end_clink_change */
 
 /* begin_clink_change */
-/* Called when rl_add_history adds a history line. */
-extern rl_add_history_hook_func_t *rl_add_history_hook;
-/* Called when rl_remove_history removes a history line. */
-extern rl_remove_history_hook_func_t *rl_remove_history_hook;
 /* Called when the line buffer is replaced from history. */
 extern rl_voidfunc_t *rl_on_replace_from_history_hook;
 

@@ -1605,6 +1605,13 @@ TEST_CASE("history limit")
         REQUIRE(history.get_master_length() == 3);
         REQUIRE(history.get_master_deleted_count() == 2);
 
+        // Pruning without compacting keeps the history list in sync.
+        history_list* list = history_list::get();
+        REQUIRE(list->length() == 3);
+        REQUIRE(strcmp(list->get_line(0), history_lines[3-1]) == 0);
+        REQUIRE(strcmp(list->get_line(1), history_lines[4-1]) == 0);
+        REQUIRE(strcmp(list->get_line(2), history_lines[5-1]) == 0);
+
         size_t line_bytes = (strlen(history_lines[1-1]) + 1 +
                              strlen(history_lines[2-1]) + 1 +
                              strlen(history_lines[3-1]) + 1 +
@@ -1640,6 +1647,13 @@ TEST_CASE("history limit")
         REQUIRE(history.get_master_length() == 3);
         REQUIRE(history.get_master_deleted_count() == 0);
         REQUIRE(strcmp(ctag.get(), history.get_master_tag()) != 0);
+
+        // Compacting reloads the history list.
+        history_list* list = history_list::get();
+        REQUIRE(list->length() == 3);
+        REQUIRE(strcmp(list->get_line(0), history_lines[3-1]) == 0);
+        REQUIRE(strcmp(list->get_line(1), history_lines[4-1]) == 0);
+        REQUIRE(strcmp(list->get_line(2), history_lines[5-1]) == 0);
 
         size_t line_bytes = (strlen(history_lines[3-1]) + 1 +
                              strlen(history_lines[4-1]) + 1 +
@@ -1934,4 +1948,284 @@ TEST_CASE("history removals ctag")
             fclose(file);
         }
     }
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("add-history and remove-history")
+{
+    const char* empty_fs[] = { nullptr };
+    fs_fixture fs(empty_fs);
+    static const char* env_desc[] = { "=clink.id", "493", nullptr };
+    env_fixture env(env_desc);
+    app_context::desc context_desc;
+    context_desc.inherit_id = true;
+    str_base(context_desc.state_dir).copy(fs.get_root());
+    app_context context(context_desc);
+
+    settings::find("history.dupe_mode")->set("add");
+    settings::find("history.time_stamp")->set("off");
+    MAKE_CLEANUP([]() { settings::find("history.dupe_mode")->set("add"); });
+
+    static const char* history_lines[] = {
+        "alpha one",
+        "beta",
+        "alpha two",
+        "gamma",
+        "alpha three",
+    };
+
+    // The commands use history_database::get(), so this can't use
+    // test_history_db.
+    history_database history(get_history_path(), app_context::get()->get_id(), true/*use_master_bank*/);
+    history.initialise();
+    for (const char* line : history_lines)
+        history.add(line);
+    history.load_history_list();
+    MAKE_CLEANUP([]() { clear_history(); });
+
+    line_editor_tester tester;
+    REQUIRE(tester.get_editor()->update());
+    auto* list = history_list::get();
+    REQUIRE(list->length() == 5);
+
+    const auto count_line = [list](const char* line) {
+        int32 count = 0;
+        for (int32 i = 0; i < list->length(); ++i)
+            if (strcmp(list->get_line(i), line) == 0)
+                ++count;
+        return count;
+    };
+    const auto has_line = [&count_line](const char* line) {
+        return count_line(line) > 0;
+    };
+
+#define ALT_CTRL_D ESC "\x04"
+#define ALT_CTRL_K ESC "\x0b"
+#define PGUP ESC "[5~"
+
+    SECTION("Default bindings")
+    {
+        REQUIRE(g_tib->lookup_keyseq(tib::live_bindings, ALT_CTRL_K).is_func_name("add-history"));
+        REQUIRE(g_tib->lookup_keyseq(tib::live_bindings, ALT_CTRL_D).is_func_name("remove-history"));
+    }
+
+    SECTION("add-history appends and clears the line")
+    {
+        tester.feed_input("delta" ALT_CTRL_K);
+        REQUIRE(g_tib->get_text().empty());
+        REQUIRE(list->length() == 6);
+        REQUIRE(strcmp(list->get_line(5), "delta") == 0);
+        REQUIRE(list->get_index() == list->length());
+        REQUIRE(!list->get_saved_entry());
+        const char* timestamp = list->get_entry(5)->m_timestamp.get();
+        REQUIRE((!timestamp || !*timestamp));
+
+        tester.feed_input(CTRL_P);
+        REQUIRE(g_tib->get_text() == "delta");
+
+        history.load_history_list(false/*can_clean*/);
+        REQUIRE(list->length() == 6);
+        REQUIRE(strcmp(list->get_line(5), "delta") == 0);
+    }
+
+    SECTION("add-history from a recalled entry discards the saved line")
+    {
+        tester.feed_input("draft" CTRL_P CTRL_P " edited" ALT_CTRL_K);
+        REQUIRE(g_tib->get_text().empty());
+        REQUIRE(list->length() == 6);
+        REQUIRE(strcmp(list->get_line(5), "gamma edited") == 0);
+        REQUIRE(list->get_index() == list->length());
+        REQUIRE(!list->get_saved_entry());
+    }
+
+    SECTION("add-history on an empty line does nothing")
+    {
+        tester.feed_input(ALT_CTRL_K);
+        REQUIRE(list->length() == 5);
+    }
+
+    SECTION("remove-history after previous-history")
+    {
+        tester.feed_input(CTRL_P CTRL_P);
+        REQUIRE(g_tib->get_text() == "gamma");
+        tester.feed_input(ALT_CTRL_D);
+        REQUIRE(list->length() == 4);
+        REQUIRE(!has_line("gamma"));
+        REQUIRE(g_tib->get_text() == "alpha two");
+        REQUIRE(list->get_index() == 2);
+
+        history.load_history_list(false/*can_clean*/);
+        REQUIRE(list->length() == 4);
+        REQUIRE(!has_line("gamma"));
+    }
+
+    SECTION("remove-history at the oldest entry moves to the next entry")
+    {
+        tester.feed_input(CTRL_P CTRL_P CTRL_P CTRL_P CTRL_P);
+        REQUIRE(g_tib->get_text() == "alpha one");
+        tester.feed_input(ALT_CTRL_D);
+        REQUIRE(list->length() == 4);
+        REQUIRE(g_tib->get_text() == "beta");
+        REQUIRE(list->get_index() == 0);
+    }
+
+    SECTION("remove-history continues an anchored search")
+    {
+        tester.feed_input("alpha" PGUP);
+        REQUIRE(g_tib->get_text() == "alpha three");
+        tester.feed_input(ALT_CTRL_D);
+        REQUIRE(list->length() == 4);
+        REQUIRE(g_tib->get_text() == "alpha two");
+        REQUIRE(list->get_index() == 2);
+        REQUIRE(strcmp(g_tib->get_last_command_name(), "history-search-backward") == 0);
+
+        // The search continues with the same search string.
+        tester.feed_input(PGUP);
+        REQUIRE(g_tib->get_text() == "alpha one");
+        REQUIRE(list->get_index() == 0);
+    }
+
+    SECTION("remove-history with no other search matches clears the line")
+    {
+        tester.feed_input("gam" PGUP);
+        REQUIRE(g_tib->get_text() == "gamma");
+        tester.feed_input(ALT_CTRL_D);
+        REQUIRE(list->length() == 4);
+        REQUIRE(!has_line("gamma"));
+        REQUIRE(g_tib->get_text().empty());
+        REQUIRE(list->get_index() == list->length());
+        REQUIRE(!list->get_saved_entry());
+    }
+
+    SECTION("remove-history refuses an edited line")
+    {
+        tester.feed_input(CTRL_P "x" ALT_CTRL_D);
+        REQUIRE(list->length() == 5);
+        REQUIRE(g_tib->get_text() == "alpha threex");
+    }
+
+    SECTION("remove-history on the new line does nothing")
+    {
+        tester.feed_input("draft" ALT_CTRL_D);
+        REQUIRE(list->length() == 5);
+        REQUIRE(g_tib->get_text() == "draft");
+    }
+
+    SECTION("remove-history removes an entry added by add-history")
+    {
+        tester.feed_input("delta" ALT_CTRL_K CTRL_P);
+        REQUIRE(g_tib->get_text() == "delta");
+        tester.feed_input(ALT_CTRL_D);
+        REQUIRE(list->length() == 5);
+        REQUIRE(!has_line("delta"));
+        REQUIRE(g_tib->get_text() == "alpha three");
+
+        history.load_history_list(false/*can_clean*/);
+        REQUIRE(!has_line("delta"));
+    }
+
+    SECTION("add-history adds duplicates regardless of dupe_mode")
+    {
+        const char* mode = "ignore";
+        SECTION("ignore") {}
+        SECTION("erase_prev") { mode = "erase_prev"; }
+        settings::find("history.dupe_mode")->set(mode);
+
+        tester.feed_input("beta" ALT_CTRL_K);
+        REQUIRE(list->length() == 6);
+        REQUIRE(count_line("beta") == 2);
+
+        history.load_history_list(false/*can_clean*/);
+        REQUIRE(list->length() == 6);
+        REQUIRE(count_line("beta") == 2);
+    }
+
+    SECTION("remove-history removes only the added duplicate")
+    {
+        tester.feed_input("beta" ALT_CTRL_K CTRL_P ALT_CTRL_D);
+        REQUIRE(list->length() == 5);
+        REQUIRE(count_line("beta") == 1);
+        REQUIRE(strcmp(list->get_line(1), "beta") == 0);
+
+        history.load_history_list(false/*can_clean*/);
+        REQUIRE(list->length() == 5);
+        REQUIRE(count_line("beta") == 1);
+        REQUIRE(strcmp(list->get_line(1), "beta") == 0);
+    }
+
+    SECTION("Index map stays parallel across several added lines")
+    {
+        tester.feed_input("delta" ALT_CTRL_K "epsilon" ALT_CTRL_K "zeta" ALT_CTRL_K);
+        REQUIRE(list->length() == 8);
+        tester.feed_input(CTRL_P CTRL_P);
+        REQUIRE(g_tib->get_text() == "epsilon");
+        tester.feed_input(ALT_CTRL_D);
+        REQUIRE(list->length() == 7);
+
+        history.load_history_list(false/*can_clean*/);
+        REQUIRE(list->length() == 7);
+        REQUIRE(!has_line("epsilon"));
+        REQUIRE(has_line("delta"));
+        REQUIRE(has_line("zeta"));
+    }
+
+    SECTION("erase_prev keeps the history list in sync")
+    {
+        settings::find("history.dupe_mode")->set("erase_prev");
+        REQUIRE(history.add("beta"));
+        REQUIRE(list->length() == 5);
+        REQUIRE(count_line("beta") == 1);
+        REQUIRE(strcmp(list->get_line(4), "beta") == 0);
+
+        // Removing by index removes the corresponding line.
+        REQUIRE(strcmp(list->get_line(2), "gamma") == 0);
+        REQUIRE(history.remove(int32(2)));
+        REQUIRE(list->length() == 4);
+        REQUIRE(!has_line("gamma"));
+
+        history.load_history_list(false/*can_clean*/);
+        REQUIRE(list->length() == 4);
+        REQUIRE(!has_line("gamma"));
+        REQUIRE(strcmp(list->get_line(3), "beta") == 0);
+    }
+
+    SECTION("remove by index refuses an index past the end")
+    {
+        REQUIRE(!history.remove(int32(5)));
+        REQUIRE(list->length() == 5);
+    }
+
+    SECTION("remove by index removes an in-memory-only entry")
+    {
+        REQUIRE(list->add_history("memory only"));
+        REQUIRE(list->length() == 6);
+        REQUIRE(history.remove(int32(5)));
+        REQUIRE(list->length() == 5);
+        REQUIRE(!has_line("memory only"));
+
+        // The index map is still parallel with the history list.
+        REQUIRE(history.remove(int32(3)));
+        REQUIRE(!has_line("gamma"));
+        history.load_history_list(false/*can_clean*/);
+        REQUIRE(list->length() == 4);
+        REQUIRE(!has_line("gamma"));
+    }
+
+    SECTION("clear empties the history list")
+    {
+        history.clear();
+        REQUIRE(list->length() == 0);
+
+        REQUIRE(history.add("delta"));
+        REQUIRE(list->length() == 1);
+        REQUIRE(history.remove(int32(0)));
+        REQUIRE(list->length() == 0);
+
+        history.load_history_list(false/*can_clean*/);
+        REQUIRE(list->length() == 0);
+    }
+
+#undef ALT_CTRL_D
+#undef ALT_CTRL_K
+#undef PGUP
 }

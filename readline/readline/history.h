@@ -80,18 +80,6 @@ extern void history_set_history_state (HISTORY_STATE *);
 
 /* Manage the history list. */
 
-/* Place STRING at the end of the history list.
-   The associated data field (if any) is set to NULL. */
-extern void add_history (const char *);
-
-/* Change the timestamp associated with the most recent history entry to
-   STRING. */
-extern void add_history_time (const char *);
-
-/* Remove an entry from the history list.  WHICH is the magic number that
-   tells us which element to delete.  The elements are numbered from 0. */
-extern HIST_ENTRY *remove_history (int);
-
 /* Remove a set of entries from the history list: FIRST to LAST, inclusive */
 extern HIST_ENTRY **remove_history_range (int, int);
 

@@ -56,7 +56,6 @@ static const FUNMAP default_funmap[] = {
   { "abort", rl_abort },
   { "accept-line", rl_newline },
 /* begin_clink_change */
-  { "add-history", rl_add_history },
 /* end_clink_change */
 #if defined(HISTORY_TODO) || defined(VI_TODO)
   { "arrow-key-prefix", rl_arrow_keys },
@@ -142,7 +141,6 @@ static const FUNMAP default_funmap[] = {
   { "re-read-init-file", rl_re_read_init_file },
   { "redraw-current-line", rl_refresh_line},
 /* begin_clink_change */
-  { "remove-history", rl_remove_history },
 /* end_clink_change */
   { "reverse-search-history", rl_reverse_search_history },
   { "revert-line", rl_revert_line },

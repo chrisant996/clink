@@ -331,9 +331,9 @@ static const func_desc c_func_descriptions[] =
 
     // Clink commands names.
 
-    // { "add-history", rl_add_history, keycat_history, "Add the current line to the history without executing it, and clear the input line" },
+    { "add-history", add_history, keycat_history, "Add the current line to the history without executing it, and clear the input line" },
     { "old-menu-complete-backward", backward_old_menu_complete, keycat_completion, "Like 'old-menu-complete' but in reverse" },
-    // { "remove-history", rl_remove_history, keycat_history, "While searching history, removes the current line from the history" },
+    { "remove-history", remove_history, keycat_history, "While searching history, removes the current line from the history" },
     { "clink-accept-suggested-line", clink_accept_suggested_line, keycat_misc, "If there is a suggestion, insert the suggested line and accept the input line" },
     { "clink-backward-bigword", tib::backward_bigword, keycat_cursor, "Move back to the start of the current or previous space delimited word" },
     { "clink-cancel-suggestion-list", clink_cancel_suggestion_list, keycat_misc, "Turn off suggestion list mode" },

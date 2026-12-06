@@ -444,9 +444,7 @@ extern int _rl_nsearch_callback (_rl_search_cxt *);
 extern int _rl_nsearch_cleanup (_rl_search_cxt *, int);
 extern int _rl_nsearch_sigcleanup (_rl_search_cxt *, int);
 /* begin_clink_change */
-extern void adjust_history_search_pos (int);
 extern int rl_get_history_search_pos (void);
-extern int rl_get_history_search_flags (void);
 /* end_clink_change */
 
 extern void _rl_free_saved_search_line (void);
@@ -630,9 +628,6 @@ extern Keymap _rl_keymap;
 extern FILE *_rl_in_stream;
 extern FILE *_rl_out_stream;
 extern int _rl_last_command_was_kill;
-/* begin_clink_change */
-extern rl_command_func_t *rl_remove_history_last_func;
-/* end_clink_change */
 extern int _rl_eof_char;
 extern procenv_t _rl_top_level;
 extern _rl_keyseq_cxt *_rl_kscxt;

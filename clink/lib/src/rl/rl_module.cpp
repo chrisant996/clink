@@ -1921,8 +1921,6 @@ static void init_readline_hooks()
     rl_can_concat_undo_hook = can_concat_undo_hook;
 
     // History hooks.
-    rl_add_history_hook = host_add_history;
-    rl_remove_history_hook = host_remove_history;
     rl_on_replace_from_history_hook = suppress_suggestions;
 
     // Match completion.
