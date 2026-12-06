@@ -4,10 +4,18 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 
 # IMPROVEMENTS
 
-- `Alt-X` is allowing quoted-insert, but it shouldn't.
+### Next
+- `add-history` and `remove-history` commands.
+- Convert suggestionlist_impl to use a binding overlay table.
+- Convert pager_impl to use a binding overlay table.
+- Convert textlist_impl to use a binding overlay table.
+- Convert rl_module to use a binding overlay table.
+- Convert tests to use binding overlay tables instead of `bind_input`.
+
+### Soon
+- Undo stacks in history list.
 - Signed/unsigned 32/64-bit length widening in `clink_wcwidth` when calling `wcwidth_iter` ctor; and broader general risk.
 - Claude Code said clink-select-complete "refuses to active" in the test harness.  Why not?  Can that be enabled, to allow writing unit tests?
-- Finish updating the history expansion integration so the unit test passes, so that AI doesn't keep getting excited about it and wasting time and tokens.
 
 ## TIB
 
