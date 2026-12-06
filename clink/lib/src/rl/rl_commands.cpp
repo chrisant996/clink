@@ -1649,7 +1649,7 @@ void restore_saved_history(tib::editor_context& ctx)
         return;
 
     history_list* list = history_list::get();
-    const auto index = max(0, min(list->length(), s_saved_history - int32(history_base)));
+    const auto index = max(0, min(list->length(), s_saved_history - list->get_base()));
     s_saved_history = -1;
 
     // Start from the new input line, rather than the previously accepted entry.
@@ -1661,11 +1661,12 @@ void restore_saved_history(tib::editor_context& ctx)
 //------------------------------------------------------------------------------
 int32_t operate_and_get_next(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
+    history_list* list = history_list::get();
     int32 index = get_suggestion_list_selected_history_index();
     if (index < 0)
-        index = history_list::get()->get_index();
+        index = list->get_index();
 
-    s_saved_history = ctx.has_numeric_argument() ? ctx.get_numeric_argument() : index + int32(history_base) + 1;
+    s_saved_history = ctx.has_numeric_argument() ? ctx.get_numeric_argument() : index + list->get_base() + 1;
     suppress_sticky_search_position();
     return clink_accept_line(ctx, key, name, resolved);
 }

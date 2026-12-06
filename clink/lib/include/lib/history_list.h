@@ -8,8 +8,8 @@
 #include <core/str_iter.h>
 #include <core/singleton.h>
 
+#include <deque>
 #include <memory>
-#include <vector>
 
 class history_list_transaction;
 
@@ -23,25 +23,32 @@ struct hist_entry
 };
 
 //------------------------------------------------------------------------------
-typedef std::vector<std::unique_ptr<hist_entry>> history_entries;
-constexpr uint32 history_base = 1;
+typedef std::deque<std::unique_ptr<hist_entry>> history_entries;
 
 enum class history_search_mode { anchored, substring, noninc, incremental };
 
 //------------------------------------------------------------------------------
 class history_list : public singleton<history_list>
 {
-    const int32 c_max_capacity = 999999;
-
 public:
+    static constexpr int32      c_max_capacity = 999999;
+
                                 history_list() = default;
                                 ~history_list() = default;
 
-    // List management.
+    // List management.  When the list is at capacity, adding an entry drops
+    // the oldest entries to make room; out_dropped receives the number of
+    // entries dropped.  Lowering the capacity takes effect at the next add.
     void                        clear();
-    bool                        add_history(const char* line, const char* timestamp=nullptr);
+    bool                        add_history(const char* line, const char* timestamp=nullptr, int32* out_dropped=nullptr);
     bool                        remove_history(int32 index);
     history_list_transaction    start_transaction();    // A minor optimization.
+    int32                       get_capacity() const { return m_capacity; }
+    void                        set_capacity(int32 capacity);
+
+    // The logical number of the first entry.  It increases as old entries are
+    // dropped, and resets when the list is cleared.
+    int32                       get_base() const { return 1 + m_dropped; }
 
     // Cursoring.
     void                        reset_cursor();
@@ -74,6 +81,8 @@ private:
 
     int32                       m_index = 0;
     history_entries             m_entries;
+    int32                       m_capacity = c_max_capacity;
+    int32                       m_dropped = 0;
     uint32                      m_list_generation = 0;
     uint32                      m_search_generation = 0;
 
@@ -131,6 +140,7 @@ private:
 //------------------------------------------------------------------------------
 void clear_history();
 void replace_from_history(int32 history_index);
+extern "C" int get_history_base();
 extern "C" int get_history_length();
 extern "C" int get_history_offset();
 extern "C" void set_history_offset(int32 history_index);

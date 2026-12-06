@@ -28,6 +28,7 @@ void history_list::clear()
 {
     m_index = 0;
     m_entries.clear();
+    m_dropped = 0;
     clear_saved_entry();
     m_list_generation = next_generation();
     m_search_generation = m_list_generation;
@@ -44,10 +45,21 @@ uint32 history_list::next_generation()
 }
 
 //------------------------------------------------------------------------------
-bool history_list::add_history(const char* line, const char* timestamp)
+bool history_list::add_history(const char* line, const char* timestamp, int32* out_dropped)
 {
-    if (length() >= c_max_capacity)
-        return false;
+    // Drop oldest entries to make room.  The cursor stays on the same entry,
+    // unless that entry is dropped.
+    int32 dropped = 0;
+    while (length() >= m_capacity)
+    {
+        m_entries.pop_front();
+        if (m_index)
+            --m_index;
+        ++dropped;
+    }
+    m_dropped += dropped;
+    if (out_dropped)
+        *out_dropped = dropped;
 
     std::unique_ptr<hist_entry> e = std::make_unique<hist_entry>();
     e->m_line = line;
@@ -72,6 +84,12 @@ bool history_list::remove_history(int32 index)
     if (!m_in_transaction)
         m_list_generation = next_generation();
     return true;
+}
+
+//------------------------------------------------------------------------------
+void history_list::set_capacity(int32 capacity)
+{
+    m_capacity = max(1, min(c_max_capacity, capacity));
 }
 
 //------------------------------------------------------------------------------
@@ -376,6 +394,13 @@ void replace_from_history(int32 history_index)
 }
 
 //------------------------------------------------------------------------------
+extern "C" int get_history_base()
+{
+    history_list* list = history_list::get();
+    return list ? list->get_base() : 1;
+}
+
+//------------------------------------------------------------------------------
 extern "C" int get_history_length()
 {
     history_list* list = history_list::get();
@@ -401,8 +426,10 @@ extern "C" void set_history_offset(int32 history_index)
 extern "C" const char* get_history_line(int32 history_index)
 {
     history_list* list = history_list::get();
-    history_index -= history_base;
-    return list ? list->get_line(history_index) : 0;
+    if (!list)
+        return 0;
+    history_index -= list->get_base();
+    return list->get_line(history_index);
 }
 
 //------------------------------------------------------------------------------

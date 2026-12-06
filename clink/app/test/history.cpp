@@ -81,6 +81,11 @@ struct test_history_db
         return (uint32)m_master_deleted_count;
     }
 
+    uint32 get_master_dropped_count() const
+    {
+        return (uint32)m_master_dropped_count;
+    }
+
     const char* get_master_tag() const
     {
         return m_master_ctag.get();
@@ -1678,6 +1683,285 @@ TEST_CASE("history limit")
                                  strlen(history_lines[2-1]) + 1);
             REQUIRE(os::get_file_size(master_path) == line_bytes + history.get_master_tag_size());
         }
+    }
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("history list capacity")
+{
+    history_list* list = history_list::get();
+    if (!list)
+        list = new history_list();
+    list->clear();
+    MAKE_CLEANUP([list]() {
+        list->clear();
+        list->set_capacity(history_list::c_max_capacity);
+    });
+
+    SECTION("Capacity is clamped")
+    {
+        list->set_capacity(0);
+        REQUIRE(list->get_capacity() == 1);
+        list->set_capacity(history_list::c_max_capacity + 1);
+        REQUIRE(list->get_capacity() == history_list::c_max_capacity);
+    }
+
+    SECTION("Adding at capacity drops the oldest entry")
+    {
+        list->set_capacity(3);
+        int32 dropped = -1;
+        REQUIRE(list->add_history("a", nullptr, &dropped));
+        REQUIRE(dropped == 0);
+        REQUIRE(list->add_history("b"));
+        REQUIRE(list->add_history("c"));
+        REQUIRE(list->get_base() == 1);
+
+        REQUIRE(list->set_index(2));
+        REQUIRE(list->add_history("d", nullptr, &dropped));
+        REQUIRE(dropped == 1);
+        REQUIRE(list->length() == 3);
+        REQUIRE(strcmp(list->get_line(0), "b") == 0);
+        REQUIRE(strcmp(list->get_line(2), "d") == 0);
+        REQUIRE(list->get_base() == 2);
+        REQUIRE(list->get_index() == 1); // Still on "c".
+
+        list->clear();
+        REQUIRE(list->get_base() == 1);
+    }
+
+    SECTION("Lowering the capacity takes effect at the next add")
+    {
+        for (const char* line : { "a", "b", "c", "d", "e" })
+            REQUIRE(list->add_history(line));
+        list->set_capacity(2);
+        REQUIRE(list->length() == 5);
+
+        int32 dropped = -1;
+        REQUIRE(list->add_history("f", nullptr, &dropped));
+        REQUIRE(dropped == 4);
+        REQUIRE(list->length() == 2);
+        REQUIRE(strcmp(list->get_line(0), "e") == 0);
+        REQUIRE(strcmp(list->get_line(1), "f") == 0);
+        REQUIRE(list->get_base() == 5);
+    }
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("history db capacity")
+{
+    const char* master_path = "clink_history";
+
+    const char* empty_fs[] = { nullptr };
+    fs_fixture fs(empty_fs);
+    static const char* env_desc[] = { "=clink.id", "493", nullptr };
+    env_fixture env(env_desc);
+    app_context::desc context_desc;
+    context_desc.inherit_id = true;
+    str_base(context_desc.state_dir).copy(fs.get_root());
+    app_context context(context_desc);
+
+    settings::find("history.dupe_mode")->set("add");
+    settings::find("history.time_stamp")->set("off");
+
+    history_list* list = history_list::get();
+    if (!list)
+        list = new history_list();
+    MAKE_CLEANUP([list]() { list->set_capacity(history_list::c_max_capacity); });
+
+    static const char* history_lines[] = {
+        "cmd1", "cmd2", "cmd3", "cmd4", "cmd5", "cmd6",
+    };
+
+    SECTION("Loading keeps the newest lines")
+    {
+        settings::find("history.shared")->set("true");
+        settings::find("history.max_lines")->set("0");
+
+        test_history_db history;
+        for (const char* line : history_lines)
+            REQUIRE(history.add(line));
+        list->set_capacity(3);
+        history.load_history_list();
+
+        REQUIRE(list->length() == 3);
+        REQUIRE(strcmp(list->get_line(0), "cmd4") == 0);
+        REQUIRE(strcmp(list->get_line(2), "cmd6") == 0);
+        REQUIRE(list->get_base() == 4);
+        REQUIRE(history.get_master_length() == 3);
+        REQUIRE(history.get_master_dropped_count() == 3);
+
+        // History expansion numbers lines the same as the history file.
+        str<> out;
+        REQUIRE(history.expand("!5", out) == history_db::expand_ok);
+        REQUIRE(out.equals("cmd5"));
+        REQUIRE(history.expand("!2", out) == history_db::expand_error);
+
+        // The index map stays parallel with the history list.
+        REQUIRE(history.remove(int32(1)));
+        REQUIRE(list->length() == 2);
+        history.load_history_list();
+        REQUIRE(list->length() == 3);
+        REQUIRE(strcmp(list->get_line(0), "cmd3") == 0);
+        REQUIRE(strcmp(list->get_line(1), "cmd4") == 0);
+        REQUIRE(strcmp(list->get_line(2), "cmd6") == 0);
+
+        SECTION("Adding at capacity drops the oldest line")
+        {
+            REQUIRE(history.add("cmd7"));
+            REQUIRE(list->length() == 3);
+            REQUIRE(strcmp(list->get_line(0), "cmd4") == 0);
+            REQUIRE(strcmp(list->get_line(2), "cmd7") == 0);
+            REQUIRE(list->get_base() == 4);
+            REQUIRE(history.get_master_length() == 3);
+            REQUIRE(history.get_master_dropped_count() == 3);
+
+            REQUIRE(history.remove(int32(0)));
+            history.load_history_list();
+            REQUIRE(list->length() == 3);
+            REQUIRE(strcmp(list->get_line(0), "cmd3") == 0);
+            REQUIRE(strcmp(list->get_line(1), "cmd6") == 0);
+            REQUIRE(strcmp(list->get_line(2), "cmd7") == 0);
+        }
+    }
+
+    SECTION("Dropped lines over the limit trigger compacting")
+    {
+        settings::find("history.shared")->set("true");
+        settings::find("history.max_lines")->set("2");
+
+        test_history_db history;
+        history.set_min_compact_threshold(2);
+        for (const char* line : history_lines)
+            REQUIRE(history.add(line));
+        list->set_capacity(3);
+        history.load_history_list();
+
+        // 3 dropped plus 1 pruned exceeds the threshold, so the master bank
+        // was rewritten with only the newest 2 lines.
+        REQUIRE(list->length() == 2);
+        REQUIRE(strcmp(list->get_line(0), "cmd5") == 0);
+        REQUIRE(strcmp(list->get_line(1), "cmd6") == 0);
+        REQUIRE(list->get_base() == 1);
+        REQUIRE(history.get_master_length() == 2);
+        REQUIRE(history.get_master_deleted_count() == 0);
+        REQUIRE(history.get_master_dropped_count() == 0);
+        REQUIRE(os::get_file_size(master_path) == 5 + 5 + history.get_master_tag_size());
+    }
+
+    SECTION("Dropped lines under the threshold don't trigger compacting")
+    {
+        settings::find("history.shared")->set("true");
+        settings::find("history.max_lines")->set("2");
+
+        test_history_db history;
+        history.set_min_compact_threshold(10);
+        for (const char* line : history_lines)
+            REQUIRE(history.add(line));
+        list->set_capacity(3);
+        history.load_history_list();
+
+        REQUIRE(list->length() == 2);
+        REQUIRE(strcmp(list->get_line(0), "cmd5") == 0);
+        REQUIRE(strcmp(list->get_line(1), "cmd6") == 0);
+        REQUIRE(list->get_base() == 4);
+        REQUIRE(history.get_master_length() == 2);
+        REQUIRE(history.get_master_deleted_count() == 1);
+        REQUIRE(history.get_master_dropped_count() == 3);
+        REQUIRE(os::get_file_size(master_path) == 6 * 5 + history.get_master_tag_size());
+    }
+
+    SECTION("Session lines dropping master lines within the limit don't compact")
+    {
+        settings::find("history.shared")->set("false");
+        settings::find("history.max_lines")->set("10");
+
+        {
+            test_history_db history;
+            for (int32 i = 0; i < 3; ++i)
+                REQUIRE(history.add(history_lines[i]));
+        }
+
+        test_history_db history;
+        history.set_min_compact_threshold(1);
+        concurrency_tag ctag;
+        ctag.set(history.get_master_tag());
+        for (int32 i = 3; i < 5; ++i)
+            REQUIRE(history.add(history_lines[i]));
+        list->set_capacity(3);
+        history.load_history_list();
+
+        REQUIRE(list->length() == 3);
+        REQUIRE(strcmp(list->get_line(0), "cmd3") == 0);
+        REQUIRE(strcmp(list->get_line(1), "cmd4") == 0);
+        REQUIRE(strcmp(list->get_line(2), "cmd5") == 0);
+        REQUIRE(list->get_base() == 3);
+        REQUIRE(history.get_master_length() == 1);
+        REQUIRE(history.get_master_dropped_count() == 2);
+        REQUIRE(strcmp(ctag.get(), history.get_master_tag()) == 0);
+
+        // The index map stays parallel across the bank boundary.
+        REQUIRE(history.remove(int32(1)));
+        history.load_history_list();
+        REQUIRE(list->length() == 3);
+        REQUIRE(strcmp(list->get_line(0), "cmd2") == 0);
+        REQUIRE(strcmp(list->get_line(1), "cmd3") == 0);
+        REQUIRE(strcmp(list->get_line(2), "cmd5") == 0);
+    }
+
+    SECTION("Session lines can drop all master lines without pruning")
+    {
+        settings::find("history.shared")->set("false");
+        settings::find("history.max_lines")->set("0");
+
+        str<> line;
+        {
+            test_history_db history;
+            for (int32 i = 1; i <= 5; ++i)
+            {
+                line.format("master%d", i);
+                REQUIRE(history.add(line.c_str()));
+            }
+        }
+        const auto master_size = os::get_file_size(master_path);
+
+        test_history_db history;
+        history.set_min_compact_threshold(1);
+        concurrency_tag ctag;
+        ctag.set(history.get_master_tag());
+        for (int32 i = 1; i <= 15; ++i)
+        {
+            line.format("session%d", i);
+            REQUIRE(history.add(line.c_str()));
+        }
+        list->set_capacity(10);
+        history.load_history_list();
+
+        // The list holds the newest 10 session lines.
+        REQUIRE(list->length() == 10);
+        for (int32 i = 0; i < 10; ++i)
+        {
+            line.format("session%d", i + 6);
+            REQUIRE(strcmp(list->get_line(i), line.c_str()) == 0);
+        }
+        REQUIRE(list->get_base() == 11);
+        REQUIRE(history.get_master_length() == 0);
+        REQUIRE(history.get_master_dropped_count() == 5);
+        REQUIRE(history.get_master_deleted_count() == 0);
+
+        // The master bank wasn't pruned or compacted.
+        REQUIRE(strcmp(ctag.get(), history.get_master_tag()) == 0);
+        REQUIRE(os::get_file_size(master_path) == master_size);
+
+        // The index map stays parallel with the history list.
+        REQUIRE(history.remove(int32(0)));
+        history.load_history_list();
+        REQUIRE(list->length() == 10);
+        REQUIRE(strcmp(list->get_line(0), "session5") == 0);
+        REQUIRE(strcmp(list->get_line(1), "session7") == 0);
+        REQUIRE(list->get_base() == 10);
+        REQUIRE(history.get_master_dropped_count() == 5);
+        REQUIRE(strcmp(ctag.get(), history.get_master_tag()) == 0);
+        REQUIRE(os::get_file_size(master_path) == master_size);
     }
 }
 

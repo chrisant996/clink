@@ -76,6 +76,7 @@ extern void prevent_COMDAT_folding(const char*);
 #endif
 
 // Glue for histexpand.c
+extern int get_history_base();
 extern int get_history_length();
 extern int get_history_offset();
 extern void set_history_offset(int index);

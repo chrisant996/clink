@@ -1455,6 +1455,7 @@ void history_db::load_internal()
     m_index_map.clear();
     m_master_len = 0;
     m_master_deleted_count = 0;
+    m_master_dropped_count = 0;
 
     history_read_buffer buffer;
 
@@ -1493,8 +1494,10 @@ void history_db::load_internal()
             num_lines++;
 
             // The index map must stay parallel with the history list.
-            if (!list->add_history(line, time.c_str()))
+            int32 dropped;
+            if (!list->add_history(line, time.c_str(), &dropped))
                 continue;
+            drop_oldest_loaded_lines(dropped);
 
             id.bank_index = bank_index;
             m_index_map.push_back(id.outer);
@@ -1566,6 +1569,7 @@ void history_db::clear()
     m_index_map.clear();
     m_master_len = 0;
     m_master_deleted_count = 0;
+    m_master_dropped_count = 0;
 }
 
 //------------------------------------------------------------------------------
@@ -1640,12 +1644,20 @@ bool history_db::compact_internal(bool force, bool uniq, int32 _limit)
         }
     }
 
+    // Master lines dropped from the history list are the oldest master lines.
+    // They aren't in the index map, so the loop above can't mark them deleted.
+    // The ones that exceed the limit count toward compacting, because
+    // rewriting the master bank applies the limit.
+    size_t dropped_over_limit = 0;
+    if (limit > 0 && !force && m_master_len + m_master_dropped_count > limit)
+        dropped_over_limit = min(m_master_dropped_count, m_master_len + m_master_dropped_count - limit);
+
     // Since the ratio of deleted lines to active lines is already known here,
     // this is the most convenient/performant place to compact the master bank.
     const size_t threshold = (limit ? max(limit, m_min_compact_threshold) : 5000);
-    if (!(force || m_master_deleted_count > threshold))
+    if (!(force || m_master_deleted_count + dropped_over_limit > threshold))
     {
-        DIAG("... skip compact; threshold is %zu, actual marked for delete is %zu\n", threshold, m_master_deleted_count);
+        DIAG("... skip compact; threshold is %zu, actual marked for delete is %zu, dropped over limit is %zu\n", threshold, m_master_deleted_count, dropped_over_limit);
         return false;
     }
 
@@ -1814,11 +1826,13 @@ bool history_db::add(const char* line, bool apply_dupe_mode)
     // always increases the offset, so the bank's section of the index map
     // stays sorted.
     history_list* list = history_list::get();
+    int32 dropped;
     if (list &&
         size_t(list->length()) == m_index_map.size() &&
         (bank != bank_master || m_master_len == m_index_map.size()) &&
-        list->add_history(line, timestamp.c_str()))
+        list->add_history(line, timestamp.c_str(), &dropped))
     {
+        drop_oldest_loaded_lines(dropped);
         m_index_map.push_back(id.outer);
         if (bank == bank_master)
             m_master_len = m_index_map.size();
@@ -1903,8 +1917,8 @@ bool history_db::remove_loaded_line(line_id id)
     line_id_impl id_impl;
     id_impl.outer = id;
 
-    std::vector<line_id>::iterator first;
-    std::vector<line_id>::iterator last;
+    std::deque<line_id>::iterator first;
+    std::deque<line_id>::iterator last;
     if (id_impl.bank_index == bank_master)
     {
         first = m_index_map.begin();
@@ -1932,6 +1946,22 @@ bool history_db::remove_loaded_line(line_id id)
         list->remove_history(index);
 
     return true;
+}
+
+//------------------------------------------------------------------------------
+// Drops the oldest lines from the index map, to stay parallel with the history
+// list after it drops its oldest entries.
+void history_db::drop_oldest_loaded_lines(int32 count)
+{
+    for (; count > 0 && !m_index_map.empty(); --count)
+    {
+        m_index_map.pop_front();
+        if (m_master_len)
+        {
+            --m_master_len;
+            ++m_master_dropped_count;
+        }
+    }
 }
 
 //------------------------------------------------------------------------------

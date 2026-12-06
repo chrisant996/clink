@@ -6,7 +6,8 @@
 #include <core/str_iter.h>
 #include <core/singleton.h>
 
-#include <vector>
+#include <deque>
+// #include <vector>
 
 //------------------------------------------------------------------------------
 class concurrency_tag
@@ -148,6 +149,7 @@ private:
     bank_handles                get_bank(uint32 index) const;
     bool                        remove_internal(line_id id, bool guard_ctag);
     bool                        remove_loaded_line(line_id id);
+    void                        drop_oldest_loaded_lines(int32 count);
     void                        make_open_error(str_base* error_message, bank_t bank) const;
     void*                       m_alive_file = nullptr;
     str_moveable                m_path;
@@ -156,9 +158,10 @@ private:
     str<32>                     m_bank_filenames[bank_count];
     DWORD                       m_bank_error[bank_count];
     concurrency_tag             m_master_ctag;
-    std::vector<line_id>        m_index_map;
+    std::deque<line_id>         m_index_map;
     size_t                      m_master_len;
     size_t                      m_master_deleted_count;
+    size_t                      m_master_dropped_count = 0;
 
     size_t                      m_min_compact_threshold = 200;
 

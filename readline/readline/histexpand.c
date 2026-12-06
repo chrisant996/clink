@@ -251,7 +251,8 @@ get_history_event (const char *string, int *caller_index, int delimiting_quote)
 
 /* begin_clink_change */
   const int history_length = get_history_length ();
-  #define history_offset     get_history_offset ()
+  const int history_base = get_history_base ();
+  #define history_offset get_history_offset ()
 /* end_clink_change */
 
   /* The event can be specified in a number of ways.
