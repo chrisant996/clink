@@ -39,47 +39,47 @@ TEST_CASE("Binding lookup by key sequence")
     REQUIRE(table->add("\033[%#A", tib::binding_target_func("forward-char"), true));
     context->add_bindings(table, tib::binding_policy::exclusive);
 
-    auto resolved = context->lookup_keyseq("\007");
+    auto resolved = context->lookup_keyseq(tib::live_bindings, "\007");
     REQUIRE(resolved.is_func_name("abort"));
     REQUIRE(resolved.sequence == "\007");
     REQUIRE(resolved.key == 7);
     REQUIRE(resolved.dispatcher_target.lock() == context);
     REQUIRE(!resolved.dispatch());
     REQUIRE(resolved.is_func_name("abort"));
-    REQUIRE(context->lookup_keyseq("\030a").is_func_name("forward-char"));
-    REQUIRE(context->lookup_keyseq("\xc3\xa9").is_func_name("backward-char"));
-    REQUIRE(context->lookup_keyseq("\0\xff", 2).is_func_name("abort"));
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "\030a").is_func_name("forward-char"));
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "\xc3\xa9").is_func_name("backward-char"));
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "\0\xff", 2).is_func_name("abort"));
 
     // Complete ambiguous bindings are committed; prefixes and surplus input
     // must not be mistaken for complete key sequences.
-    resolved = context->lookup_keyseq("a");
+    resolved = context->lookup_keyseq(tib::live_bindings, "a");
     REQUIRE(resolved.is_func_name("begin-of-line"));
     REQUIRE(!resolved.dispatch());
-    REQUIRE(context->lookup_keyseq("ab").is_func_name("end-of-line"));
-    REQUIRE(context->lookup_keyseq("ac").outcome == tib::dispatch_outcome::miss);
-    REQUIRE(context->lookup_keyseq("\030\007").outcome == tib::dispatch_outcome::miss);
-    REQUIRE(context->lookup_keyseq("\007x").outcome == tib::dispatch_outcome::miss);
-    REQUIRE(context->lookup_keyseq("\030").outcome == tib::dispatch_outcome::miss);
-    REQUIRE(context->lookup_keyseq("\xc3").outcome == tib::dispatch_outcome::miss);
-    REQUIRE(context->lookup_keyseq("z").outcome == tib::dispatch_outcome::miss);
-    REQUIRE(context->lookup_keyseq("").outcome == tib::dispatch_outcome::miss);
-    REQUIRE(context->lookup_keyseq(nullptr).outcome == tib::dispatch_outcome::miss);
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "ab").is_func_name("end-of-line"));
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "ac").outcome == tib::dispatch_outcome::miss);
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "\030\007").outcome == tib::dispatch_outcome::miss);
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "\007x").outcome == tib::dispatch_outcome::miss);
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "\030").outcome == tib::dispatch_outcome::miss);
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "\xc3").outcome == tib::dispatch_outcome::miss);
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "z").outcome == tib::dispatch_outcome::miss);
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "").outcome == tib::dispatch_outcome::miss);
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, nullptr).outcome == tib::dispatch_outcome::miss);
 
-    resolved = context->lookup_keyseq("\033[12A");
+    resolved = context->lookup_keyseq(tib::live_bindings, "\033[12A");
     REQUIRE(resolved.is_func_name("forward-char"));
     REQUIRE(resolved.params.size() == 1);
     REQUIRE(resolved.params[0] == "12");
-    resolved = context->lookup_keyseq("m");
+    resolved = context->lookup_keyseq(tib::live_bindings, "m");
     REQUIRE(resolved.outcome == tib::dispatch_outcome::match);
     REQUIRE(resolved.binding_target.get_type() == tib::binding_type::macro);
     REQUIRE(!resolved.dispatch());
     REQUIRE(!tib::term_has_macro_input());
 
     table->add("%s", tib::binding_target_func("self-insert"), true);
-    resolved = context->lookup_keyseq("z");
+    resolved = context->lookup_keyseq(tib::live_bindings, "z");
     REQUIRE(resolved.is_func_name("self-insert"));
     REQUIRE(!resolved.dispatch());
-    REQUIRE(context->lookup_keyseq("\xce\xbb").is_func_name("self-insert"));
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "\xce\xbb").is_func_name("self-insert"));
     REQUIRE(context->get_text() == "original");
     REQUIRE(context->dispatches == 0);
     REQUIRE(context->fallbacks == 0);
@@ -89,11 +89,11 @@ TEST_CASE("Binding lookup by command")
 {
     auto context = std::make_shared<lookup_context>();
     context->initialize("original");
-    auto base = std::make_shared<tib::key_table>();
-    REQUIRE(base->add("\007", tib::binding_target_func("abort")));
-    REQUIRE(base->add("\030a", tib::binding_target_func("abort")));
+    auto root = std::make_shared<tib::key_table>();
+    REQUIRE(root->add("\007", tib::binding_target_func("abort")));
+    REQUIRE(root->add("\030a", tib::binding_target_func("abort")));
     auto tables = std::make_shared<tib::key_table_list>();
-    tables->push_back(base);
+    tables->push_back(root);
     context->add_bindings(tables);
     auto top = std::make_shared<tib::key_table>();
 
@@ -101,42 +101,42 @@ TEST_CASE("Binding lookup by command")
     {
         REQUIRE(top->add("x", tib::binding_target_func("host-command")));
         tables->push_back(top);
-        auto resolved = context->lookup_command("HOST-COMMAND");
+        auto resolved = context->lookup_command(tib::live_bindings, "HOST-COMMAND");
         REQUIRE(resolved.is_func_name("host-command"));
         REQUIRE(resolved.sequence == "x");
         REQUIRE(tib::editor_context::lookup_registered_command("host-command") == nullptr);
-        REQUIRE(context->lookup_command(nullptr).outcome == tib::dispatch_outcome::miss);
-        REQUIRE(context->lookup_command("missing").outcome == tib::dispatch_outcome::miss);
+        REQUIRE(context->lookup_command(tib::live_bindings, nullptr).outcome == tib::dispatch_outcome::miss);
+        REQUIRE(context->lookup_command(tib::live_bindings, "missing").outcome == tib::dispatch_outcome::miss);
     }
 
     SECTION("later tables and groups supply the preferred binding")
     {
         REQUIRE(top->add("z", tib::binding_target_func("ABORT")));
         tables->push_back(top);
-        REQUIRE(context->lookup_command("abort").sequence == "z");
+        REQUIRE(context->lookup_command(tib::live_bindings, "abort").sequence == "z");
         auto mode = std::make_shared<tib::key_table>();
         REQUIRE(mode->add("y", tib::binding_target_func("abort")));
         auto handle = context->add_bindings(mode);
-        REQUIRE(context->lookup_command("abort").sequence == "y");
+        REQUIRE(context->lookup_command(tib::live_bindings, "abort").sequence == "y");
         handle.remove();
-        REQUIRE(context->lookup_command("abort").sequence == "z");
+        REQUIRE(context->lookup_command(tib::live_bindings, "abort").sequence == "z");
     }
 
     SECTION("a macro or function override hides a lower binding")
     {
         REQUIRE(top->add("\007", tib::binding_target_macro("abort")));
         tables->push_back(top);
-        REQUIRE(context->lookup_command("abort").sequence == "\030a");
+        REQUIRE(context->lookup_command(tib::live_bindings, "abort").sequence == "\030a");
         REQUIRE(top->add("\030a", tib::binding_target_func("forward-char")));
-        REQUIRE(context->lookup_command("abort").outcome == tib::dispatch_outcome::miss);
+        REQUIRE(context->lookup_command(tib::live_bindings, "abort").outcome == tib::dispatch_outcome::miss);
     }
 
     SECTION("exclusive groups hide lower bindings even on a miss")
     {
         context->add_bindings(top, tib::binding_policy::exclusive);
-        REQUIRE(context->lookup_command("abort").outcome == tib::dispatch_outcome::miss);
+        REQUIRE(context->lookup_command(tib::live_bindings, "abort").outcome == tib::dispatch_outcome::miss);
         REQUIRE(top->add("x", tib::binding_target_func("abort")));
-        REQUIRE(context->lookup_command("abort").sequence == "x");
+        REQUIRE(context->lookup_command(tib::live_bindings, "abort").sequence == "x");
     }
 
     SECTION("fallback lookup neither dispatches nor crosses a mode boundary")
@@ -144,9 +144,9 @@ TEST_CASE("Binding lookup by command")
         auto handle = context->add_bindings(top, tib::binding_policy::fallback);
         REQUIRE(context->numeric_digit('2'));
         const auto count = context->get_bindings().size();
-        auto resolved = context->lookup_command("abort");
+        auto resolved = context->lookup_command(tib::live_bindings, "abort");
         REQUIRE(resolved.is_func_name("abort"));
-        REQUIRE(context->lookup_keyseq(resolved.sequence.c_str(), resolved.sequence.length()).is_func_name("abort"));
+        REQUIRE(context->lookup_keyseq(tib::live_bindings, resolved.sequence.c_str(), resolved.sequence.length()).is_func_name("abort"));
         REQUIRE(context->is_numeric_argument_mode());
         REQUIRE(context->get_numeric_argument() == 2);
         REQUIRE(!resolved.dispatch());
@@ -162,7 +162,7 @@ TEST_CASE("Binding lookup by command")
         REQUIRE(top->add("2", tib::binding_target_func("abort")));
         context->add_bindings(top);
         REQUIRE(context->numeric_digit('3'));
-        REQUIRE(context->lookup_command("abort").outcome == tib::dispatch_outcome::miss);
+        REQUIRE(context->lookup_command(tib::live_bindings, "abort").outcome == tib::dispatch_outcome::miss);
         REQUIRE(context->is_numeric_argument_mode());
         REQUIRE(context->get_numeric_argument() == 3);
     }
@@ -171,8 +171,8 @@ TEST_CASE("Binding lookup by command")
     {
         REQUIRE(top->add("\030", tib::binding_target_func("forward-char")));
         context->add_bindings(top, tib::binding_policy::fallback);
-        REQUIRE(context->lookup_keyseq("\030a").outcome == tib::dispatch_outcome::miss);
-        REQUIRE(context->lookup_command("abort").sequence == "\007");
+        REQUIRE(context->lookup_keyseq(tib::live_bindings, "\030a").outcome == tib::dispatch_outcome::miss);
+        REQUIRE(context->lookup_command(tib::live_bindings, "abort").sequence == "\007");
     }
 
     SECTION("patterns and macros are not synthesized into input")
@@ -181,7 +181,7 @@ TEST_CASE("Binding lookup by command")
         REQUIRE(top->add("\033[%#A", tib::binding_target_func("abort"), true));
         REQUIRE(top->add("m", tib::binding_target_macro("\007")));
         context->add_bindings(top);
-        REQUIRE(context->lookup_command("abort").outcome == tib::dispatch_outcome::miss);
+        REQUIRE(context->lookup_command(tib::live_bindings, "abort").outcome == tib::dispatch_outcome::miss);
     }
 
     SECTION("binary sequences retain their full length")
@@ -189,7 +189,7 @@ TEST_CASE("Binding lookup by command")
         context->clear_all_bindings();
         REQUIRE(top->add("\0\xff", 2, tib::binding_target_func("abort")));
         context->add_bindings(top);
-        auto resolved = context->lookup_command("abort");
+        auto resolved = context->lookup_command(tib::live_bindings, "abort");
         REQUIRE(resolved.is_func_name("abort"));
         REQUIRE(resolved.sequence.equals("\0\xff", 2));
     }
@@ -200,7 +200,7 @@ TEST_CASE("Binding lookup by command")
         REQUIRE(top->add("x", tib::binding_target_func("abort")));
         REQUIRE(top->add("xy", tib::binding_target_func("forward-char")));
         context->add_bindings(top);
-        REQUIRE(context->lookup_command("abort").sequence == "x");
+        REQUIRE(context->lookup_command(tib::live_bindings, "abort").sequence == "x");
     }
 
     REQUIRE(context->get_text() == "original");
@@ -226,10 +226,10 @@ TEST_CASE("Binding lookup sees the active quoted insert table")
     const auto pending = context->get_bindings().back().handle;
     REQUIRE(pending);
 
-    auto by_sequence = context->lookup_keyseq("\007");
+    auto by_sequence = context->lookup_keyseq(tib::live_bindings, "\007");
     REQUIRE(by_sequence.is_func_name("quoted-insert-byte"));
     REQUIRE(!by_sequence.dispatch());
-    auto by_command = context->lookup_command("abort");
+    auto by_command = context->lookup_command(tib::live_bindings, "abort");
     REQUIRE(by_command.outcome == tib::dispatch_outcome::miss);
     REQUIRE(!by_command.dispatch());
     REQUIRE(pending);
@@ -241,6 +241,98 @@ TEST_CASE("Binding lookup sees the active quoted insert table")
     REQUIRE(real.dispatch());
     REQUIRE(!pending);
     REQUIRE(context->get_text() == "original\007");
+}
+
+TEST_CASE("Binding lookup of root bindings ignores groups above them")
+{
+    auto context = std::make_shared<lookup_context>();
+    context->initialize("original");
+    auto root = std::make_shared<tib::key_table>();
+    REQUIRE(root->add("\007", tib::binding_target_func("abort")));
+    REQUIRE(root->add("\026", tib::binding_target_func("quoted-insert")));
+    REQUIRE(root->add("2", tib::binding_target_func("abort")));
+    REQUIRE(root->add("x", tib::binding_target_func("forward-char")));
+    context->add_bindings(root);
+    const auto count = context->get_bindings().size();
+
+    SECTION("exclusive groups")
+    {
+        auto top = std::make_shared<tib::key_table>();
+        REQUIRE(top->add("\007", tib::binding_target_func("backward-char")));
+        REQUIRE(top->add("y", tib::binding_target_func("end-of-line")));
+        context->add_bindings(top, tib::binding_policy::exclusive);
+
+        REQUIRE(context->lookup_keyseq(tib::live_bindings, "\007").is_func_name("backward-char"));
+        REQUIRE(context->lookup_keyseq(tib::live_bindings, "x").outcome == tib::dispatch_outcome::miss);
+        REQUIRE(context->lookup_command(tib::live_bindings, "abort").outcome == tib::dispatch_outcome::miss);
+
+        auto resolved = context->lookup_keyseq(tib::root_bindings, "\007");
+        REQUIRE(resolved.is_func_name("abort"));
+        REQUIRE(resolved.dispatcher_target.lock() == context);
+        REQUIRE(!resolved.dispatch());
+        REQUIRE(context->lookup_keyseq(tib::root_bindings, "x").is_func_name("forward-char"));
+        REQUIRE(context->lookup_keyseq(tib::root_bindings, "y").outcome == tib::dispatch_outcome::miss);
+        REQUIRE(context->lookup_command(tib::root_bindings, "abort").is_func_name("abort"));
+        REQUIRE(context->lookup_command(tib::root_bindings, "end-of-line").outcome == tib::dispatch_outcome::miss);
+    }
+
+    SECTION("contextual modes")
+    {
+        auto top = std::make_shared<tib::key_table>();
+        REQUIRE(top->add("x", tib::binding_target_func("end-of-line")));
+        auto tables = std::make_shared<tib::key_table_list>();
+        tables->push_back(top);
+        auto mode = std::make_shared<tib::contextual_mode>();
+        mode->bindings = tables;
+        mode->policy = tib::binding_policy::fallback;
+        const auto handle = context->add_mode(mode, "test-mode");
+        REQUIRE(handle);
+
+        REQUIRE(context->lookup_keyseq(tib::live_bindings, "x").is_func_name("end-of-line"));
+        REQUIRE(context->lookup_keyseq(tib::root_bindings, "x").is_func_name("forward-char"));
+        REQUIRE(context->lookup_command(tib::root_bindings, "end-of-line").outcome == tib::dispatch_outcome::miss);
+        REQUIRE(handle);
+    }
+
+    SECTION("numeric argument")
+    {
+        REQUIRE(context->numeric_digit('3'));
+        REQUIRE(context->get_bindings().size() == count + 1);
+
+        REQUIRE(!context->lookup_keyseq(tib::live_bindings, "2").is_func_name("abort"));
+        REQUIRE(context->lookup_keyseq(tib::root_bindings, "2").is_func_name("abort"));
+        REQUIRE(context->is_numeric_argument_mode());
+        REQUIRE(context->get_numeric_argument() == 3);
+        REQUIRE(context->get_bindings().size() == count + 1);
+    }
+
+    SECTION("quoted insert")
+    {
+        tib::binding_resolver resolver;
+        resolver.add_target(context);
+        auto quote = resolver.step('\026');
+        REQUIRE(quote.dispatch());
+        const auto pending = context->get_bindings().back().handle;
+        REQUIRE(pending);
+        context->dispatches = 0;
+
+        REQUIRE(context->lookup_keyseq(tib::live_bindings, "\007").is_func_name("quoted-insert-byte"));
+        REQUIRE(context->lookup_keyseq(tib::root_bindings, "\007").is_func_name("abort"));
+        REQUIRE(context->lookup_command(tib::live_bindings, "abort").outcome == tib::dispatch_outcome::miss);
+        REQUIRE(context->lookup_command(tib::root_bindings, "abort").is_func_name("abort"));
+        REQUIRE(pending);
+    }
+
+    SECTION("no bindings")
+    {
+        context->clear_all_bindings();
+        REQUIRE(context->lookup_keyseq(tib::root_bindings, "x").outcome == tib::dispatch_outcome::miss);
+        REQUIRE(context->lookup_command(tib::root_bindings, "abort").outcome == tib::dispatch_outcome::miss);
+    }
+
+    REQUIRE(context->get_text() == "original");
+    REQUIRE(context->dispatches == 0);
+    REQUIRE(context->fallbacks == 0);
 }
 
 TEST_CASE("Expired resolver results do not dispatch")

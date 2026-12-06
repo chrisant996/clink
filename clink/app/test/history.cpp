@@ -916,9 +916,9 @@ TEST_CASE("history list incremental search")
         const auto handle = group.handle;
         REQUIRE(group.policy == tib::binding_policy::fallback);
         REQUIRE(g_tib->get_bindings().size() == count + 1);
-        REQUIRE(g_tib->lookup_keyseq(CTRL_R).is_func_name("isearch-backward"));
-        REQUIRE(g_tib->lookup_keyseq("\x08").is_func_name("isearch-backspace"));
-        REQUIRE(g_tib->lookup_keyseq(CTRL_A).is_func_name("beginning-of-line"));
+        REQUIRE(g_tib->lookup_keyseq(tib::live_bindings, CTRL_R).is_func_name("isearch-backward"));
+        REQUIRE(g_tib->lookup_keyseq(tib::live_bindings, "\x08").is_func_name("isearch-backspace"));
+        REQUIRE(g_tib->lookup_keyseq(tib::live_bindings, CTRL_A).is_func_name("beginning-of-line"));
         REQUIRE(handle); // Looking up a key must not commit the fallback.
         tester.feed_input(CTRL_A);
         REQUIRE(!handle);
@@ -1221,7 +1221,7 @@ TEST_CASE("history list incremental search")
             MAKE_CLEANUP([&]() { clink_bind(entry.key, nullptr, emacs_table); });
             clink_bind(entry.key, entry.binding, emacs_table);
             tester.feed_input(CTRL_R);
-            REQUIRE(g_tib->lookup_keyseq(entry.key).is_func_name(entry.search_command));
+            REQUIRE(g_tib->lookup_keyseq(tib::live_bindings, entry.key).is_func_name(entry.search_command));
             tester.feed_input("\n");
         }
     }
@@ -1283,7 +1283,7 @@ TEST_CASE("history list incremental search")
         REQUIRE(g_tib->get_text() == "caf\xc3\xa9" " extra");
         REQUIRE(g_tib->get_caret() == 0);
         REQUIRE(g_tib->get_mark() == 5);
-        REQUIRE(g_tib->lookup_keyseq("\xc3\xa9").is_func_name("isearch-self-insert"));
+        REQUIRE(g_tib->lookup_keyseq(tib::live_bindings, "\xc3\xa9").is_func_name("isearch-self-insert"));
         tester.feed_input("\x07");
         REQUIRE(g_tib->get_text().empty());
     }
@@ -1305,7 +1305,7 @@ TEST_CASE("history list incremental search")
         tester.feed_input(get_bindable_esc());
         REQUIRE(g_tib->get_text() == "one\x07\x1b" "two");
         REQUIRE(g_tib->get_mark() == 5);
-        REQUIRE(g_tib->lookup_keyseq(CTRL_R).is_func_name("isearch-backward"));
+        REQUIRE(g_tib->lookup_keyseq(tib::live_bindings, CTRL_R).is_func_name("isearch-backward"));
         tester.feed_input("\x07");
         REQUIRE(g_tib->get_text().empty());
     }

@@ -275,7 +275,7 @@ TEST_CASE("operate and get next")
     }
 
     str_moveable accepted(g_tib->get_text().c_str());
-    auto binding = g_tib->lookup_keyseq(CTRL_O);
+    auto binding = g_tib->lookup_keyseq(tib::live_bindings, CTRL_O);
     REQUIRE(binding.is_func_name("operate-and-get-next"));
     REQUIRE(g_tib->dispatch(binding.sequence, binding.key, &binding.binding_target, &binding) == 0);
     REQUIRE(g_tib->is_done());
@@ -318,7 +318,7 @@ TEST_CASE("operate and get next replay")
     for (const char* expected : { "one", "two", "three" })
     {
         REQUIRE(g_tib->get_text() == expected);
-        auto binding = g_tib->lookup_keyseq(CTRL_O);
+        auto binding = g_tib->lookup_keyseq(tib::live_bindings, CTRL_O);
         REQUIRE(g_tib->dispatch(binding.sequence, binding.key, &binding.binding_target, &binding) == 0);
         str<> line;
         REQUIRE(editor->get_line(line));

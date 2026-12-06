@@ -697,6 +697,7 @@ binding_resolver& binding_resolver::operator=(binding_resolver&& other) noexcept
             m_recorder->m_resolver_alive = false;
         m_registrants = std::move(other.m_registrants);
         m_borrowed_registrants = other.m_borrowed_registrants;
+        m_bottom_group_only = other.m_bottom_group_only;
         m_sequence = std::move(other.m_sequence);
         m_recorder = std::move(other.m_recorder);
         m_fallbacks = std::move(other.m_fallbacks);
@@ -706,6 +707,13 @@ binding_resolver& binding_resolver::operator=(binding_resolver&& other) noexcept
 
 binding_resolver::binding_resolver()
     : m_registrants(std::make_shared<binding_registrants>())
+    , m_recorder(std::make_shared<macro_recorder>())
+{
+}
+
+binding_resolver::binding_resolver(bool bottom_group_only)
+    : m_registrants(std::make_shared<binding_registrants>())
+    , m_bottom_group_only(bottom_group_only)
     , m_recorder(std::make_shared<macro_recorder>())
 {
 }
@@ -725,7 +733,10 @@ binding_resolver::binding_resolver(const binding_resolver* resolver)
     , m_borrowed_registrants(true)
 {
     if (resolver)
+    {
         m_registrants = resolver->m_registrants;
+        m_bottom_group_only = resolver->m_bottom_group_only;
+    }
     if (!m_registrants)
         m_registrants = std::make_shared<binding_registrants>();
 }
@@ -930,7 +941,10 @@ retry_sequence:
 
         const auto& groups = target->get_bindings();
         const step_state saved_state = state;
-        for (auto group = groups.rbegin(); group != groups.rend(); ++group)
+        auto group = groups.rbegin();
+        if (m_bottom_group_only && group != groups.rend())
+            group = std::prev(groups.rend());
+        for (; group != groups.rend(); ++group)
         {
             if (std::find(m_fallbacks.begin(), m_fallbacks.end(), group->handle) != m_fallbacks.end())
                 continue;

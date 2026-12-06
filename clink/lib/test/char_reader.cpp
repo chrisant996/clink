@@ -442,13 +442,16 @@ TEST_CASE("Escape cancels numeric argument through tib bindings")
     const char* esc = get_bindable_esc();
     REQUIRE(esc != nullptr);
 
+    // The abort keyseq comes from the root bindings, so the test table
+    // replaces the root bindings rather than being added above them.
     auto table = std::make_shared<tib::key_table>();
     auto test_abort_binding = [&]()
     {
+        g_tib->clear_all_bindings();
         g_tib->add_bindings(table, tib::binding_policy::exclusive);
         REQUIRE(g_tib->numeric_digit('2'));
         REQUIRE(g_tib->is_numeric_argument_mode());
-        auto resolved = g_tib->lookup_command("abort");
+        auto resolved = g_tib->lookup_command(tib::root_bindings, "abort");
         REQUIRE(resolved.is_func_name("abort"));
 
         str<> translated;
@@ -482,6 +485,7 @@ TEST_CASE("Escape cancels numeric argument through tib bindings")
 
     SECTION("no abort binding leaves translation output unchanged")
     {
+        g_tib->clear_all_bindings();
         g_tib->add_bindings(table, tib::binding_policy::exclusive);
         REQUIRE(g_tib->numeric_digit('2'));
         str<> translated("unchanged");

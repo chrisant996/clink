@@ -181,6 +181,18 @@ private:
     int32_t             m_orig_argument = 1;
 };
 
+// Selects which bindings editor_context::lookup_keyseq() and lookup_command()
+// resolve against.
+enum lookup_mode
+{
+    // The current binding stack as-is.
+    live_bindings,
+    // Only the bottom group in the binding stack, as though no contextual
+    // modes, read parameter, numeric argument, or other groups were added
+    // above it.
+    root_bindings,
+};
+
 class editor_context
     : public dispatcher_target // enable_shared_from_this
 {
@@ -391,11 +403,11 @@ public:
     int32_t             count_error_messages() const { return int32_t(m_error_messages.size()); }
     void                clear_error_messages() { m_error_messages.clear(); }
 
-    // Look up a key sequence or named command.  This checks whether the
-    // keyseq or name would be resolvable and dispatchable by this
-    // editor_context using its current active binding tables.
-    resolved_binding    lookup_keyseq(const char* keyseq, size_t len=c_auto_length);
-    resolved_binding    lookup_command(const char* name);
+    // Look up a key sequence or named command.  This checks what binding the
+    // keyseq or name would resolve to in this editor_context, using the
+    // bindings selected by mode.
+    resolved_binding    lookup_keyseq(lookup_mode mode, const char* keyseq, size_t len=c_auto_length);
+    resolved_binding    lookup_command(lookup_mode mode, const char* name);
 
     struct stricmp_less
     {

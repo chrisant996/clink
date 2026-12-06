@@ -303,6 +303,7 @@ class binding_resolver
 public:
                         ~binding_resolver();
                         binding_resolver();
+    explicit            binding_resolver(bool bottom_group_only);
                         binding_resolver(const binding_resolver* resolver);
                         binding_resolver(const resolved_binding* resolved);
                         binding_resolver(const binding_resolver&) = delete;
@@ -335,6 +336,7 @@ private:
 
     std::shared_ptr<binding_registrants> m_registrants;
     bool                m_borrowed_registrants = false;
+    bool                m_bottom_group_only = false;
     cstring             m_sequence;
     std::shared_ptr<macro_recorder> m_recorder;
     std::vector<binding_handle> m_fallbacks;

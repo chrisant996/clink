@@ -266,7 +266,7 @@ void suggestionlist_impl::bind_input(binder& binder)
     binder.bind(m_bind_group, "\\e[$*B", bind_id_suggestionlist_wheeldown, true/*has_params*/);
     binder.bind(m_bind_group, "\\e[$*;*M", bind_id_suggestionlist_drag, true/*has_params*/);
 
-    auto resolved = g_tib->lookup_keyseq("\x07", 1);
+    auto resolved = g_tib->lookup_keyseq(tib::root_bindings, "\x07", 1);
     if (resolved.is_func_name("abort"))
         binder.bind(m_bind_group, "^g", bind_id_suggestionlist_escape);
     if (esc)

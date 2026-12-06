@@ -2077,11 +2077,11 @@ const char* editor_context::get_error_message(int32_t index) const
     return nullptr;
 }
 
-resolved_binding editor_context::lookup_keyseq(const char* keyseq, size_t len)
+resolved_binding editor_context::lookup_keyseq(lookup_mode mode, const char* keyseq, size_t len)
 {
     len = resolve_auto_length(len, keyseq);
 
-    binding_resolver resolver;
+    binding_resolver resolver(mode == root_bindings);
     resolver.add_target(weak_from_this());
 
     for (size_t i = 0; i < len; ++i)
@@ -2108,12 +2108,15 @@ resolved_binding editor_context::lookup_keyseq(const char* keyseq, size_t len)
     return {};
 }
 
-resolved_binding editor_context::lookup_command(const char* name)
+resolved_binding editor_context::lookup_command(lookup_mode mode, const char* name)
 {
     // Later groups and tables have priority.  Let the resolver determine
     // whether a candidate is reachable through the active binding policies.
     const auto& groups = get_bindings();
-    for (auto group = groups.rbegin(); group != groups.rend(); ++group)
+    auto group = groups.rbegin();
+    if (mode == root_bindings && group != groups.rend())
+        group = std::prev(groups.rend());
+    for (; group != groups.rend(); ++group)
     {
         const auto& tables = *group->tables;
         for (auto table = tables.rbegin(); table != tables.rend(); ++table)
@@ -2123,7 +2126,7 @@ resolved_binding editor_context::lookup_command(const char* name)
                 if (binding.pattern || !binding.target.is_func_name(name))
                     continue;
 
-                auto resolved = lookup_keyseq(binding.sequence.c_str(), binding.sequence.length());
+                auto resolved = lookup_keyseq(mode, binding.sequence.c_str(), binding.sequence.length());
                 if (resolved.is_func_name(name))
                     return resolved;
             }

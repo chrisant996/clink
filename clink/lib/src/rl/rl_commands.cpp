@@ -559,7 +559,7 @@ bool is_reading_named_command() { return s_reading_named_command; }
 static int32_t readstr_complete(tib::editor_context& ctx, int32_t key, const char*, const tib::resolved_binding*) noexcept
 {
 // TODO: need a way to let the user override TAB during parameter requests.
-    auto resolved = g_tib->lookup_keyseq("\t", 1);
+    auto resolved = g_tib->lookup_keyseq(tib::root_bindings, "\t", 1);
     const char* command = "complete";
 
     if (resolved.outcome == tib::dispatch_outcome::match &&
@@ -2134,9 +2134,11 @@ static std::shared_ptr<tib::key_table> make_inc_search_key_table(tib::editor_con
     }
 
     // Add aliases for certain commands that get mapped to isearch commands.
-    for (const auto& group : ctx.get_bindings())
+    // Only the root bindings (the bottom group) supply aliases.
+    const auto& groups = ctx.get_bindings();
+    if (!groups.empty())
     {
-        for (const auto& bindings : *group.tables)
+        for (const auto& bindings : *groups.front().tables)
         {
             for (const auto& binding : *bindings)
             {
@@ -2148,8 +2150,8 @@ static std::shared_ptr<tib::key_table> make_inc_search_key_table(tib::editor_con
                 if (!command)
                     continue;
 
-                // Only copy bindings effective in the current binding stack.
-                const auto resolved = ctx.lookup_keyseq(binding.sequence.c_str(), binding.sequence.length());
+                // Only copy bindings effective in the root bindings.
+                const auto resolved = ctx.lookup_keyseq(tib::root_bindings, binding.sequence.c_str(), binding.sequence.length());
                 if (resolved.outcome != tib::dispatch_outcome::match ||
                     !(resolved.sequence == binding.sequence) ||
                     !(resolved.binding_target == binding.target))

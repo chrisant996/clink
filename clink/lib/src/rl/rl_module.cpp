@@ -499,7 +499,7 @@ int32 read_key_direct(bool wait)
 //------------------------------------------------------------------------------
 static bool find_abort_keyseq(str_base& out)
 {
-    auto resolved = g_tib->lookup_command("abort");
+    auto resolved = g_tib->lookup_command(tib::root_bindings, "abort");
     if (!resolved.is_func_name("abort"))
         return false;
 
@@ -843,14 +843,14 @@ bool can_show_suggestion_hint()
             int32 type;
             str_moveable tmp;
 
-            auto resolved = g_tib->lookup_keyseq("\x1b[C", 3);
+            auto resolved = g_tib->lookup_keyseq(tib::root_bindings, "\x1b[C", 3);
             const bool has_right = (resolved.outcome == tib::dispatch_outcome::match &&
                                     g_autosuggest_inline.get() &&
                                     (resolved.is_func_name("win-cursor-forward") ||
                                      resolved.is_func_name("forward-char") ||
                                      resolved.is_func_name("forward-byte") ||
                                      resolved.is_func_name("end-of-line")));
-            auto func_f2 = g_tib->lookup_keyseq("\x1bOQ", 3);
+            auto func_f2 = g_tib->lookup_keyseq(tib::root_bindings, "\x1bOQ", 3);
             const char* toggle_key_name = nullptr;
             if (func_f2.is_func_name("clink-toggle-suggestion-list"))
             {

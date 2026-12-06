@@ -399,7 +399,7 @@ static int32 get_rl_binding(lua_State* state)
             return 0;
         }
 
-        resolved = g_tib->lookup_keyseq(keyseq, keylen);
+        resolved = g_tib->lookup_keyseq(tib::root_bindings, keyseq, keylen);
         free(keyseq);
     }
 
