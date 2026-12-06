@@ -1801,37 +1801,6 @@ const char* display_manager::get_face_def(char face) const
     return m_colors->get_color(tib::color_element::base);
 }
 
-namespace {
-
-// Rendering-only exception to read-only buffer access.  Reuse the input's
-// allocation for suggestions and restore its logical length on every exit.
-class scoped_raw_append
-{
-public:
-    scoped_raw_append(const cstring& text, const char* suffix)
-        : m_text(const_cast<cstring&>(text))
-        , m_orig_len(text.length())
-        , m_mutated(suffix && *suffix)
-    {
-        if (m_mutated)
-            m_text.append(suffix);
-    }
-    ~scoped_raw_append()
-    {
-        if (m_mutated)
-            m_text.set_length(m_orig_len);
-    }
-    scoped_raw_append(const scoped_raw_append&) = delete;
-    scoped_raw_append& operator=(const scoped_raw_append&) = delete;
-
-private:
-    cstring&            m_text;
-    const size_t        m_orig_len;
-    const bool          m_mutated;
-};
-
-} // namespace
-
 bool display_manager::build(display_lines& out)
 {
     ++s_build.total;
@@ -1868,28 +1837,47 @@ bool display_manager::build(display_lines& out)
         return false;
     }
 
-    const cstring& text = m_buffer->m_text;
-    const size_t real_text_len = text.length();
+    const cstring& input = m_buffer->m_text;
+    const size_t real_text_len = input.length();
 
     cstring faces;
-    faces.append_char(FACE_INPUT, text.length());
+    faces.append_char(FACE_INPUT, input.length());
     if (m_callbacks)
     {
         m_callbacks->provide_faces(*m_buffer, faces);
 
-        assert(text.length() == faces.length());
-        if (faces.length() < text.length())
-            faces.append_spaces(text.length() - faces.length());
+        assert(input.length() == faces.length());
+        if (faces.length() < input.length())
+            faces.append_spaces(input.length() - faces.length());
     }
 
-    // Temporarily append suggestions in place to avoid copying the input.
-    const scoped_raw_append tmp_suggest(text, m_presentation.m_suggestion_text.c_str());
-    if (text.length() > real_text_len)
+    // Clip the suggestion the same way insert_text() clips input that would
+    // exceed the max length.
+    const cstring& suggestion = m_presentation.m_suggestion_text;
+    size_t suggestion_len = 0;
+    if (suggestion.length() && real_text_len < m_buffer->m_max_length)
     {
-        const size_t old_length = faces.length();
-        memset(faces.reserve(text.length()) + old_length, FACE_SUGGESTION, text.length() - old_length);
-        faces.set_length(text.length());
+        const size_t available = m_buffer->m_max_length - real_text_len;
+        wcwidth_iter iter(suggestion.c_str(), suggestion.length());
+        while (iter.next())
+        {
+            const size_t clen = iter.character_length();
+            if (suggestion_len + clen > available)
+                break;
+            suggestion_len += clen;
+        }
     }
+
+    // Render a copy of the input with the suggestion appended.
+    cstring with_suggestion;
+    if (suggestion_len)
+    {
+        with_suggestion.reserve(real_text_len + suggestion_len + 1);
+        with_suggestion.append(input.c_str(), real_text_len);
+        with_suggestion.append(suggestion.c_str(), suggestion_len);
+        faces.append_char(FACE_SUGGESTION, suggestion_len);
+    }
+    const cstring& text = suggestion_len ? with_suggestion : input;
 
     // Overlay active mark color into faces.
     if (sel_state.is_mark_active())

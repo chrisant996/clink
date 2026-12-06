@@ -1450,6 +1450,7 @@ bool editor_context::start_read_parameter(const std::shared_ptr<parameter_reques
 
     m_buffer.m_text = request->initial_text.c_str();
     m_buffer.m_selection.set_caret(0);
+    m_buffer.m_max_length = max_length;
     inc_change_counter();
 
     m_edit = std::make_unique<editing_state>();
@@ -1503,6 +1504,7 @@ void editor_context::end_read_parameter()
 
     m_buffer.m_selection = std::move(r->m_orig_buffer.m_selection);
     m_buffer.m_text = std::move(r->m_orig_buffer.m_text);
+    m_buffer.m_max_length = r->m_orig_buffer.m_max_length;
     inc_change_counter();
 
     m_edit = std::move(r->m_orig_editing_state);
@@ -1622,7 +1624,7 @@ void editor_context::insert_raw_char(char c)
 
     inc_change_counter();
 
-    if (m_buffer.m_text.length() < get_input_max_length())
+    if (m_buffer.m_text.length() < m_buffer.m_max_length)
     {
         if (m_buffer.m_selection.get_caret() == m_buffer.m_text.length())
         {
@@ -1834,7 +1836,7 @@ void editor_context::insert_text(const char* s, size_t available, bool overwrite
         }
 
         const size_t candidate_length = base.length() - (candidate_end - replace_begin) + accepted + source_length;
-        if (candidate_length > get_input_max_length())
+        if (candidate_length > m_buffer.m_max_length)
         {
             context.set_length(context.length() - source_length);
             context_graphemes = old_context_graphemes;
@@ -1897,9 +1899,18 @@ bool editor_context::elide_selected_text()
     return true;
 }
 
-uint32_t editor_context::get_input_max_length() const noexcept
+void editor_context::set_max_length(uint32_t m)
 {
-    return m_reading_parameter ? m_reading_parameter->max_length : m_max_length;
+    // While reading a parameter, the max length applies to the original
+    // buffer, which is restored when the parameter read ends.
+    input_buffer& buffer = m_reading_parameter ? m_reading_parameter->m_orig_buffer : m_buffer;
+    const uint32_t max_length = min<uint32_t>(m, int16_max);
+    if (buffer.m_max_length != max_length)
+    {
+        buffer.m_max_length = max_length;
+        if (&buffer == &m_buffer)
+            m_display.invalidate();
+    }
 }
 
 void editor_context::init_undo()

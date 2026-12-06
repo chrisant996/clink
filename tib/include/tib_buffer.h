@@ -58,6 +58,7 @@ struct input_buffer
     cstring             m_text;
     selection_state     m_selection;
     uint32_t            m_change_counter = 1;
+    uint32_t            m_max_length = int16_max;
 };
 
 } // namespace tib

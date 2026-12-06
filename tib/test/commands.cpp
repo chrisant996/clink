@@ -519,6 +519,30 @@ TEST_CASE("Rejected parameter request does not call end callback")
     REQUIRE(request->calls == 0);
 }
 
+TEST_CASE("Parameter request max length belongs to its buffer")
+{
+    auto context = std::make_shared<tib::editor_context>();
+    context->initialize("abc");
+    context->set_max_length(4);
+
+    auto request = std::make_shared<counted_parameter_request>();
+    request->max_length = 2;
+    REQUIRE(context->start_read_parameter(request));
+    context->insert_text("xyz");
+    REQUIRE(context->get_text() == "xy");
+
+    // Applies to the original buffer, not the parameter buffer.
+    context->set_max_length(5);
+    context->insert_text("z");
+    REQUIRE(context->get_text() == "xy");
+
+    context->cancel_read_parameter();
+    REQUIRE(context->get_text() == "abc");
+    context->set_caret(3);
+    context->insert_text("defgh");
+    REQUIRE(context->get_text() == "abcde");
+}
+
 TEST_CASE("Parameter request backspace")
 {
     auto context = std::make_shared<tib::editor_context>();

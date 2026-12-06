@@ -987,6 +987,58 @@ TEST_CASE("Display text components")
             const tib::coord final_extent = { 5, 1 };
             REQUIRE(fixture.m_display.get_inner_extent() == final_extent);
         }
+
+        SECTION("Does not modify or reallocate the input buffer")
+        {
+            display_test_fixture fixture(80, false, 3, true);
+            fixture.set_text("abc", 3);
+            const char* const text_ptr = fixture.m_buffer.m_text.c_str();
+            tib::cstring long_suggestion;
+            long_suggestion.append_char('x', 1000);
+            fixture.m_display.set_suggestion_text(long_suggestion.c_str(), long_suggestion.length());
+
+            REQUIRE(fixture.m_display.display() == true);
+            REQUIRE(fixture.m_buffer.m_text.c_str() == text_ptr);
+            REQUIRE(fixture.m_buffer.m_text == "abc");
+        }
+
+        SECTION("Is clipped to the input max length")
+        {
+            display_test_fixture fixture(10, false, 3, true);
+            fixture.m_face_defs.emplace(tib::FACE_SUGGESTION, "35");
+            fixture.m_buffer.m_max_length = 5;
+            fixture.m_display.set_suggestion_text("defgh", 5);
+            fixture.set_text("abc", 3);
+
+            REQUIRE(fixture.m_display.display() == true);
+            REQUIRE(strstr(s_display_output.c_str(), "\x1b[35mde") != nullptr);
+            REQUIRE(strstr(s_display_output.c_str(), "def") == nullptr);
+        }
+
+        SECTION("Is not rendered when the input is at the max length")
+        {
+            display_test_fixture fixture(10, false, 3, true);
+            fixture.m_buffer.m_max_length = 3;
+            fixture.m_display.set_suggestion_text("def", 3);
+            fixture.set_text("abc", 3);
+
+            REQUIRE(fixture.m_display.display() == true);
+            REQUIRE(strstr(s_display_output.c_str(), "abc") != nullptr);
+            REQUIRE(strstr(s_display_output.c_str(), "def") == nullptr);
+        }
+
+        SECTION("Clipping does not split a character")
+        {
+            display_test_fixture fixture(10, false, 3, true);
+            fixture.m_face_defs.emplace(tib::FACE_SUGGESTION, "35");
+            fixture.m_buffer.m_max_length = 6;
+            fixture.m_display.set_suggestion_text("d\xe4\xb8\xad", 4);
+            fixture.set_text("abc", 3);
+
+            REQUIRE(fixture.m_display.display() == true);
+            REQUIRE(strstr(s_display_output.c_str(), "\x1b[35md") != nullptr);
+            REQUIRE(strchr(s_display_output.c_str(), '\xe4') == nullptr);
+        }
     }
 
     SECTION("Usage text")

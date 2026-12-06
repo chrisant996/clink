@@ -213,7 +213,7 @@ public:
     void                report_error(const char* msg) noexcept override;
 
     // Configuration.
-    void                set_max_length(uint32_t m) { m_max_length = static_cast<textpos_t>(min<uint32_t>(m, int16_max)); }
+    void                set_max_length(uint32_t m);
     void                set_max_width(uint16_t m) { m_layout.max_width = static_cast<textpos_t>(min<uint16_t>(m, int16_max)); }
     void                set_max_height(uint16_t m) { m_layout.max_height = static_cast<textpos_t>(min<uint16_t>(m, int16_max)); }
     void                set_variable_height(bool v) { m_layout.variable_height = v; }
@@ -432,7 +432,6 @@ private:
     void                on_bindings_removed(const binding_handle& handle) noexcept override;
     static int32_t      quoted_insert_byte_command(editor_context& ctx, int32_t key, const char* name, const resolved_binding* resolved) noexcept;
 
-    uint32_t            get_input_max_length() const noexcept;
     void                init_undo();
     void                clear_undo_internal();
     void                unlink_endo_entry(undo_entry* p);
@@ -451,7 +450,6 @@ private:
     layout_info         m_layout;   // REVIEW: does tib_context actually need access to this?
     style_info          m_style;    // REVIEW: does tib_context actually need access to this?
     editor_quirks       m_quirks;
-    uint32_t            m_max_length = int16_max;
     std::shared_ptr<const key_table> m_parameter_base_bindings;
 
     // Input state.
