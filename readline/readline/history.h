@@ -137,18 +137,6 @@ extern int where_history (void);
 extern HIST_ENTRY *current_history (void);
 #endif
 
-/* Return the history entry which is logically at OFFSET in the history
-   array.  OFFSET is relative to history_base. */
-#ifdef BUILD_READLINE
-extern HIST_ENTRY *history_get (int);
-#endif
-
-/* Return the timestamp associated with the HIST_ENTRY * passed as an
-   argument */
-#ifdef BUILD_READLINE
-extern time_t history_get_time (HIST_ENTRY *);
-#endif
-
 /* Moving around the history list. */
 
 /* Set the position in the history list to POS. */

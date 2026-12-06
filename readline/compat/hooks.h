@@ -74,3 +74,10 @@ extern void prevent_COMDAT_folding(const char*);
 #ifndef PREVENT_COMDAT_FOLDING
 #define PREVENT_COMDAT_FOLDING() prevent_COMDAT_folding(__FUNCTION__)
 #endif
+
+// Glue for histexpand.c
+extern int get_history_length();
+extern int get_history_offset();
+extern void set_history_offset(int index);
+extern const char* get_history_line(int index);
+extern int search_history_for_expansion(const char* string, int anchored);

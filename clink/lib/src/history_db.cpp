@@ -1461,6 +1461,8 @@ void history_db::load_internal()
     DIAG("... loading history\n");
 
     history_list* list = history_list::get();
+    auto xact = list->start_transaction();
+
     const history_db& const_this = *this;
     const_this.for_each_bank([&] (uint32 bank_index, const read_lock& lock)
     {

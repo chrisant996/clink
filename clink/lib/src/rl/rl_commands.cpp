@@ -1467,6 +1467,9 @@ ding:
 }
 
 //------------------------------------------------------------------------------
+static history_searcher s_history_searcher;
+
+//------------------------------------------------------------------------------
 static bool do_search_history(tib::editor_context& ctx, int32_t count, history_search_mode mode, const tib::cstring* search_string=nullptr, bool next=false) noexcept
 {
     if (!count)
@@ -1506,9 +1509,10 @@ ding:
     }
 
     const bool substring = (mode != history_search_mode::anchored);
-    list->init_search(search_string ? search_string->c_str() : nullptr, ctx.get_caret(), mode, !incremental);
+    history_searcher& searcher = s_history_searcher;
+    searcher.init(*list, search_string ? search_string->c_str() : nullptr, ctx.get_caret(), mode, !incremental);
 
-    if (!incremental && !list->has_search_string())
+    if (!incremental && !searcher.has_search_string())
     {
         if (mode == history_search_mode::noninc)
             goto ding;
@@ -1530,7 +1534,7 @@ ding:
     tib::textpos_t new_mark = -1;
     if (mode == history_search_mode::incremental)
     {
-        const auto found = list->search(old_index, direction, new_caret, new_mark, next);
+        const auto found = searcher.search(*list, old_index, direction, new_caret, new_mark, next);
         if (found < 0)
             return false;
 
@@ -1544,7 +1548,7 @@ ding:
         {
             // TODO: check for signaled.
 
-            const auto found = list->search(new_index, direction, new_caret, new_mark);
+            const auto found = searcher.search(*list, new_index, direction, new_caret, new_mark);
             if (found < 0)
                 break;
 
@@ -2199,7 +2203,7 @@ static int32_t do_inc_search_history(tib::editor_context& ctx, int32 direction) 
 
     search->suggestions_paused = pause_suggestions(true);
     s_inc_search_state = std::move(search);
-    list->init_search("", ctx.get_caret(), history_search_mode::incremental);
+    s_history_searcher.init(*list, "", ctx.get_caret(), history_search_mode::incremental);
 
     set_inc_search_message(ctx);
     ctx.set_mark_active(false);

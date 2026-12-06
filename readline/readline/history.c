@@ -199,19 +199,6 @@ next_history (void)
   return (history_offset == history_length) ? (HIST_ENTRY *)NULL : the_history[++history_offset];
 }
 
-/* Return the history entry which is logically at OFFSET in the history array.
-   OFFSET is relative to history_base. */
-HIST_ENTRY *
-history_get (int offset)
-{
-  int local_index;
-
-  local_index = offset - history_base;
-  return (local_index >= history_length || local_index < 0 || the_history == 0)
-		? (HIST_ENTRY *)NULL
-		: the_history[local_index];
-}
-
 HIST_ENTRY *
 alloc_history_entry (char *string, char *ts)
 {
@@ -224,24 +211,6 @@ alloc_history_entry (char *string, char *ts)
   temp->timestamp = ts;
 
   return temp;
-}
-
-time_t
-history_get_time (HIST_ENTRY *hist)
-{
-  char *ts;
-  time_t t;
-
-  if (hist == 0 || hist->timestamp == 0)
-    return 0;
-  ts = hist->timestamp;
-  if (ts[0] != history_comment_char)
-    return 0;
-  errno = 0;
-  t = (time_t) strtol (ts + 1, (char **)NULL, 10);		/* XXX - should use strtol() here */
-  if (errno == ERANGE)
-    return (time_t)0;
-  return t;
 }
 
 static char *

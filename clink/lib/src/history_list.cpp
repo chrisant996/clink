@@ -29,10 +29,18 @@ void history_list::clear()
     m_index = 0;
     m_entries.clear();
     clear_saved_entry();
-    m_needle.clear();
-    m_search_mode = history_search_mode::anchored;
-    m_search_caret = 0;
-    m_last_found = nullptr;
+    m_list_generation = next_generation();
+    m_search_generation = m_list_generation;
+}
+
+//------------------------------------------------------------------------------
+uint32 history_list::next_generation()
+{
+    // Drawing from a shared counter keeps generations unique across
+    // instances, so a searcher can't mistake a generation from a destroyed
+    // list for a generation of a new list.
+    static uint32 s_generation = 0;
+    return ++s_generation;
 }
 
 //------------------------------------------------------------------------------
@@ -47,7 +55,8 @@ bool history_list::add_history(const char* line, const char* timestamp)
         e->m_timestamp = timestamp;
 
     m_entries.emplace_back(std::move(e));
-    m_last_found = nullptr;
+    if (!m_in_transaction)
+        m_list_generation = next_generation();
     return true;
 }
 
@@ -60,8 +69,16 @@ bool history_list::remove_history(int32 index)
     if (m_index && m_index >= index)
         --m_index;
     m_entries.erase(m_entries.begin() + index);
-    m_last_found = nullptr;
+    if (!m_in_transaction)
+        m_list_generation = next_generation();
     return true;
+}
+
+//------------------------------------------------------------------------------
+history_list_transaction history_list::start_transaction()
+{
+    m_list_generation = next_generation();
+    return history_list_transaction(m_in_transaction);
 }
 
 //------------------------------------------------------------------------------
@@ -100,15 +117,59 @@ const char* history_list::get_line(int32 index) const
 }
 
 //------------------------------------------------------------------------------
-void history_list::init_search(const char* line, int32 caret, history_search_mode mode, bool start_new)
+void history_list::clear_saved_entry()
 {
+    m_saved.reset();
+}
+
+//------------------------------------------------------------------------------
+bool history_list::save_entry(const char* line)
+{
+    assert(!m_saved);
+    if (m_saved)
+        return false;
+
+    m_saved = std::make_unique<hist_entry>();
+    m_saved->m_line = line;
+    return true;
+}
+
+//------------------------------------------------------------------------------
+void history_searcher::clear()
+{
+    m_needle.clear();
+    m_mode = history_search_mode::anchored;
+    m_caret = 0;
+    m_last_found = nullptr;
+}
+
+//------------------------------------------------------------------------------
+void history_searcher::sync(const history_list& list)
+{
+    // Clearing the list discards all search state.
+    if (m_search_generation != list.get_search_generation())
+    {
+        clear();
+        m_search_generation = list.get_search_generation();
+    }
+
+    // Changing the list's entries invalidates the last found line.
+    if (m_last_found && m_list_generation != list.get_list_generation())
+        m_last_found = nullptr;
+}
+
+//------------------------------------------------------------------------------
+void history_searcher::init(const history_list& list, const char* line, int32 caret, history_search_mode mode, bool start_new)
+{
+    sync(list);
+
     assert(caret >= 0);
     caret = max(0, caret);
-    if (start_new || mode != m_search_mode)
-        m_search_caret = caret;
-    if (mode != m_search_mode)
+    if (start_new || mode != m_mode)
+        m_caret = caret;
+    if (mode != m_mode)
         m_last_found = nullptr;
-    m_search_mode = mode;
+    m_mode = mode;
 
     // nullptr for line means reuse the existing needle.
     if (!line)
@@ -122,21 +183,23 @@ void history_list::init_search(const char* line, int32 caret, history_search_mod
 }
 
 //------------------------------------------------------------------------------
-bool history_list::has_search_string() const
+bool history_searcher::has_search_string() const
 {
     return !m_needle.empty();
 }
 
 //------------------------------------------------------------------------------
-int32 history_list::search(int32 start, int32 direction, int32& begin_pos, int32& end_pos, bool next) const
+int32 history_searcher::search(const history_list& list, int32 start, int32 direction, int32& begin_pos, int32& end_pos, bool next)
 {
-    const bool incremental = (m_search_mode == history_search_mode::incremental);
+    sync(list);
+
+    const bool incremental = (m_mode == history_search_mode::incremental);
     if (!has_search_string())
     {
         if (incremental)
         {
             // Empty incremental search string is a no-op.
-            begin_pos = end_pos = m_search_caret;
+            begin_pos = end_pos = m_caret;
             return start;
         }
 failed:
@@ -145,8 +208,8 @@ failed:
         return -1;
     }
 
-    const bool substring = (m_search_mode != history_search_mode::anchored);
-    const char* skip = incremental ? get_line(start) : m_last_found;
+    const bool substring = (m_mode != history_search_mode::anchored);
+    const char* skip = incremental ? list.get_line(start) : m_last_found;
     bool first = incremental;
     while (true)
     {
@@ -156,11 +219,11 @@ failed:
             start += direction;
 
         // Get the candidate line.
-        const char* line = get_line(start);
+        const char* line = list.get_line(start);
         if (!line)
         {
             // The new input position is past the last history entry.
-            if (first && start == length())
+            if (first && start == list.length())
             {
                 first = false;
                 continue;
@@ -180,7 +243,7 @@ failed:
             size_t length = -1;
             if (first)
             {
-                str_iter caret(line + min<int32>(m_search_caret, str_len(line)));
+                str_iter caret(line + min<int32>(m_caret, str_len(line)));
                 if (direction < 0)
                 {
                     if (!next)
@@ -225,30 +288,13 @@ failed:
         if (match)
         {
             m_last_found = line;
-            m_search_caret = begin_pos;
+            m_list_generation = list.get_list_generation();
+            m_caret = begin_pos;
             return start;
         }
 
         first = false;
     }
-}
-
-//------------------------------------------------------------------------------
-void history_list::clear_saved_entry()
-{
-    m_saved.reset();
-}
-
-//------------------------------------------------------------------------------
-bool history_list::save_entry(const char* line)
-{
-    assert(!m_saved);
-    if (m_saved)
-        return false;
-
-    m_saved = std::make_unique<hist_entry>();
-    m_saved->m_line = line;
-    return true;
 }
 
 //------------------------------------------------------------------------------
@@ -327,4 +373,74 @@ void replace_from_history(int32 history_index)
     replace_from_history(entry);
 
     suppress_suggestions();
+}
+
+//------------------------------------------------------------------------------
+extern "C" int get_history_length()
+{
+    history_list* list = history_list::get();
+    return list ? list->length() : 0;
+}
+
+//------------------------------------------------------------------------------
+extern "C" int get_history_offset()
+{
+    history_list* list = history_list::get();
+    return list ? list->get_index() : 0;
+}
+
+//------------------------------------------------------------------------------
+extern "C" void set_history_offset(int32 history_index)
+{
+    history_list* list = history_list::get();
+    if (list)
+        list->set_index(history_index);
+}
+
+//------------------------------------------------------------------------------
+extern "C" const char* get_history_line(int32 history_index)
+{
+    history_list* list = history_list::get();
+    history_index -= history_base;
+    return list ? list->get_line(history_index) : 0;
+}
+
+//------------------------------------------------------------------------------
+// Replaces Readline's _hs_history_search(string, -1, -1, flags) for
+// get_history_event() in histexpand.c:  searches backward from the current
+// history offset (inclusive).  Anchored searches match only at the start of a
+// line; otherwise finds the last occurrence in a line.  On success, sets the
+// history offset to the matching entry and returns the byte offset of the
+// match within the line.  Otherwise returns -1 and leaves the history offset
+// unchanged.
+extern "C" int search_history_for_expansion(const char* string, int anchored)
+{
+    history_list* list = history_list::get();
+    if (!list || !string || !*string)
+        return -1;
+
+    const int32 length = list->length();
+    if (length <= 0)
+        return -1;
+
+    // History expansion event searches are case sensitive.
+    str_compare_scope compare(str_compare_scope::exact, false/*fuzzy_accent*/);
+
+    // Use a separate searcher so the interactive search state is unaffected.
+    history_searcher searcher;
+    const auto mode = anchored ? history_search_mode::anchored : history_search_mode::noninc;
+    searcher.init(*list, string, str_len(string), mode);
+
+    // Non-incremental searches advance before comparing, so start one past
+    // the entry where the search should begin.
+    const int32 start = min(list->get_index(), length - 1) + 1;
+
+    int32 begin_pos;
+    int32 end_pos;
+    const int32 found = searcher.search(*list, start, -1, begin_pos, end_pos);
+    if (found < 0)
+        return -1;
+
+    list->set_index(found);
+    return begin_pos;
 }

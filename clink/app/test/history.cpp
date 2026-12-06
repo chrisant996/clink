@@ -800,15 +800,60 @@ TEST_CASE("history list search bounds")
     {
         list->clear();
         REQUIRE(list->add_history(entry.line));
-        list->init_search("", entry.caret, history_search_mode::incremental);
-        list->init_search(entry.needle, entry.caret, history_search_mode::incremental, false/*start_new*/);
+        history_searcher searcher;
+        searcher.init(*list, "", entry.caret, history_search_mode::incremental);
+        searcher.init(*list, entry.needle, entry.caret, history_search_mode::incremental, false/*start_new*/);
         int32 begin;
         int32 end;
-        const auto found = list->search(0, entry.direction, begin, end, entry.next);
+        const auto found = searcher.search(*list, 0, entry.direction, begin, end, entry.next);
         REQUIRE(found == (entry.begin < 0 ? -1 : 0));
         REQUIRE(begin == max(0, entry.begin));
         REQUIRE(end == entry.end);
     }
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("history searcher invalidates state when list changes")
+{
+    std::unique_ptr<history_list> owned_history;
+    if (!history_list::get())
+        owned_history = std::make_unique<history_list>();
+    auto* list = history_list::get();
+    MAKE_CLEANUP([&]() { list->clear(); });
+
+    const char* lines[] = { "x arg", "x arg", "y" };
+    list->clear();
+    for (const char* line : lines)
+        REQUIRE(list->add_history(line));
+
+    history_searcher searcher;
+    searcher.init(*list, "arg", 0, history_search_mode::noninc);
+
+    int32 begin;
+    int32 end;
+    REQUIRE(searcher.search(*list, list->length(), -1, begin, end) == 1);
+
+    // Continuing skips duplicates of the last found line.
+    REQUIRE(searcher.search(*list, 1, -1, begin, end) == -1);
+
+    // After the entries change, the last found line is no longer valid, so
+    // nothing is skipped; but the needle is retained.
+    REQUIRE(list->add_history("z"));
+    searcher.init(*list, nullptr, 0, history_search_mode::noninc, false/*start_new*/);
+    REQUIRE(searcher.has_search_string());
+    REQUIRE(searcher.search(*list, 1, -1, begin, end) == 0);
+    REQUIRE(begin == 2);
+
+    // After the list is cleared, the needle is discarded as well.
+    list->clear();
+    {
+        auto xact = list->start_transaction();
+        for (const char* line : lines)
+            REQUIRE(list->add_history(line));
+    }
+    searcher.init(*list, nullptr, 0, history_search_mode::noninc, false/*start_new*/);
+    REQUIRE(!searcher.has_search_string());
+    REQUIRE(searcher.search(*list, list->length(), -1, begin, end) == -1);
 }
 
 //------------------------------------------------------------------------------
@@ -899,60 +944,61 @@ TEST_CASE("history list incremental search")
         REQUIRE(g_tib->get_caret() == 11);
     }
 
-    SECTION("History list retains the mode and effective search caret")
+    SECTION("History searcher retains the mode and effective search caret")
     {
-        list->init_search("", 0, history_search_mode::incremental);
-        list->init_search("arg", 0, history_search_mode::incremental, false/*start_new*/);
+        history_searcher searcher;
+        searcher.init(*list, "", 0, history_search_mode::incremental);
+        searcher.init(*list, "arg", 0, history_search_mode::incremental, false/*start_new*/);
 
         int32 begin;
         int32 end;
         int32 found;
 
-        found = list->search(2, 1, begin, end);
+        found = searcher.search(*list, 2, 1, begin, end);
         REQUIRE(found == 2);
         REQUIRE(begin == 7);
 
-        found = list->search(found, 1, begin, end, true);
+        found = searcher.search(*list, found, 1, begin, end, true);
         REQUIRE(found == 2);
         REQUIRE(begin == 11);
-        found = list->search(found, -1, begin, end, false);
+        found = searcher.search(*list, found, -1, begin, end, false);
         REQUIRE(found == 2);
         REQUIRE(begin == 11);
-        found = list->search(found, -1, begin, end, true);
+        found = searcher.search(*list, found, -1, begin, end, true);
         REQUIRE(found == 2);
         REQUIRE(begin == 7);
 
         // Refining the needle retains the last match position, even if the
         // displayed caret is elsewhere.
-        list->init_search("arg ", 14, history_search_mode::incremental, false/*start_new*/);
-        found = list->search(found, -1, begin, end);
+        searcher.init(*list, "arg ", 14, history_search_mode::incremental, false/*start_new*/);
+        found = searcher.search(*list, found, -1, begin, end);
         REQUIRE(found == 2);
         REQUIRE(begin == 7);
         REQUIRE(end == 11);
 
         // An empty needle keeps the effective caret, including after a
         // failed search, and does not advance even when next is true.
-        list->init_search("missing", 14, history_search_mode::incremental, false/*start_new*/);
-        REQUIRE(list->search(found, -1, begin, end) == -1);
-        list->init_search("", 14, history_search_mode::incremental, false/*start_new*/);
-        REQUIRE(list->search(found, -1, begin, end, true) == found);
+        searcher.init(*list, "missing", 14, history_search_mode::incremental, false/*start_new*/);
+        REQUIRE(searcher.search(*list, found, -1, begin, end) == -1);
+        searcher.init(*list, "", 14, history_search_mode::incremental, false/*start_new*/);
+        REQUIRE(searcher.search(*list, found, -1, begin, end, true) == found);
         REQUIRE(begin == 7);
         REQUIRE(end == 7);
 
         // Starting a new search explicitly resets the effective caret.  The
         // new input position can match an empty needle without a history line.
-        list->init_search("", 4, history_search_mode::incremental);
-        REQUIRE(list->search(list->length(), 1, begin, end) == list->length());
+        searcher.init(*list, "", 4, history_search_mode::incremental);
+        REQUIRE(searcher.search(*list, list->length(), 1, begin, end) == list->length());
         REQUIRE(begin == 4);
         REQUIRE(end == 4);
 
         // Empty non-incremental searches still fail.
-        list->init_search("", 0, history_search_mode::noninc);
-        REQUIRE(list->search(2, -1, begin, end) == -1);
+        searcher.init(*list, "", 0, history_search_mode::noninc);
+        REQUIRE(searcher.search(*list, 2, -1, begin, end) == -1);
 
         // A non-incremental search advances to another entry before matching.
-        list->init_search("arg", 0, history_search_mode::noninc);
-        found = list->search(2, -1, begin, end);
+        searcher.init(*list, "arg", 0, history_search_mode::noninc);
+        found = searcher.search(*list, 2, -1, begin, end);
         REQUIRE(found == 0);
         REQUIRE(begin == 6);
     }

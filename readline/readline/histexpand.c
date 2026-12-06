@@ -169,7 +169,10 @@ save_history_expansion_state (void)
 {
   xfree (saved_search_string);
   xfree (saved_search_match);
-  saved_history_offset = history_offset;
+/* begin_clink_change */
+  //saved_history_offset = history_offset;
+  saved_history_offset = get_history_offset ();
+/* end_clink_change */
   saved_history_prev_use_curr = history_prev_use_curr;
   saved_search_string = search_string ? savestring (search_string) : NULL;
   saved_search_match = search_match ? savestring (search_match) : NULL;
@@ -180,7 +183,10 @@ restore_history_expansion_state (void)
 {
   xfree (search_string);
   xfree (search_match);
-  history_offset = saved_history_offset;
+/* begin_clink_change */
+  //history_offset = saved_history_offset;
+  set_history_offset (saved_history_offset);
+/* end_clink_change */
   history_prev_use_curr = saved_history_prev_use_curr;
   search_string = saved_search_string;
   search_match = saved_search_match;
@@ -207,6 +213,22 @@ add_expansion (history_expansion** next, int start, int end, const char* result)
 }
 /* end_clink_change */
 
+/* begin_clink_change */
+static HIST_ENTRY* history_get (int index)
+{
+  static HIST_ENTRY s_tmp;
+
+  const char* line = get_history_line (index);
+  if (!line)
+    return 0;
+
+  s_tmp.line = line;
+  s_tmp.timestamp = 0;  // histexpand doesn't need this.
+  s_tmp.data = 0;       // histexpand doesn't need this.
+  return &s_tmp;
+}
+/* end_clink_change */
+
 /* Return the event specified at TEXT + OFFSET modifying OFFSET to
    point to after the event specifier.  Just a pointer to the history
    line is returned; NULL is returned in the event of a bad specifier.
@@ -226,6 +248,11 @@ get_history_event (const char *string, int *caller_index, int delimiting_quote)
   int which, sign, local_index, substring_okay;
   int search_flags, old_offset;
   char *temp;
+
+/* begin_clink_change */
+  const int history_length = get_history_length ();
+  #define history_offset     get_history_offset ()
+/* end_clink_change */
 
   /* The event can be specified in a number of ways.
 
@@ -338,9 +365,10 @@ get_history_event (const char *string, int *caller_index, int delimiting_quote)
 #define FAIL_SEARCH() \
   do { \
 /* begin_clink_change */ \
+    /*history_offset = old_offset; xfree (temp) ; return (char *)NULL;*/ \
     history_prev_use_curr = 0; \
+    set_history_offset (old_offset); xfree (temp) ; return (char *)NULL; \
 /* end_clink_change */ \
-    history_offset = old_offset; xfree (temp) ; return (char *)NULL; \
   } while (0)
 
   /* If there is no search string, try to use the previous search string,
@@ -370,7 +398,7 @@ get_history_event (const char *string, int *caller_index, int delimiting_quote)
 	if (!history_event_lookup_cache.successful)
 	  FAIL_SEARCH ();
 	local_index = history_event_lookup_cache.local_index;
-	history_offset = history_event_lookup_cache.result_index;
+	set_history_offset (history_event_lookup_cache.result_index);
 	goto return_found_event;
       }
     xfree (history_event_lookup_cache.search_string);
@@ -382,7 +410,10 @@ get_history_event (const char *string, int *caller_index, int delimiting_quote)
 /* end_clink_change */
   while (1)
     {
-      local_index = _hs_history_search (temp, -1, -1, search_flags);
+/* begin_clink_change */
+      //local_index = _hs_history_search (temp, -1, -1, search_flags);
+      local_index = search_history_for_expansion (temp, search_flags == ANCHORED_SEARCH);
+/* end_clink_change */
 
       if (local_index < 0)
 	FAIL_SEARCH ();
@@ -391,8 +422,9 @@ get_history_event (const char *string, int *caller_index, int delimiting_quote)
 	{
 /* begin_clink_change */
 return_found_event:
+	  //entry = current_history ();
+	  entry = history_get (history_base + history_offset);
 /* end_clink_change */
-	  entry = current_history ();
 	  if (entry == 0)
 	    FAIL_SEARCH ();
 /* begin_clink_change */
@@ -401,7 +433,10 @@ return_found_event:
 	  history_event_lookup_cache.successful = 1;
 	  history_prev_use_curr = 0;
 /* end_clink_change */
-	  history_offset = old_offset;	/* XXX - was history_length */
+/* begin_clink_change */
+	  //history_offset = old_offset;	/* XXX - was history_length */
+	  set_history_offset (old_offset);	/* XXX - was history_length */
+/* end_clink_change */
 	
 	  /* If this was a substring search, then remember the
 	     string that we matched for word substitution. */
@@ -420,7 +455,10 @@ return_found_event:
 	}
 
       if (history_offset)
-	history_offset--;
+/* begin_clink_change */
+	//history_offset--;
+	set_history_offset (history_offset - 1);
+/* end_clink_change */
       else
 	FAIL_SEARCH ();
     }
