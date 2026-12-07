@@ -239,20 +239,26 @@ line_editor_impl::line_editor_impl(const desc& desc)
 : m_desc(desc)
 , m_collector(desc.command_tokeniser, desc.word_tokeniser, desc.get_quote_pair())
 , m_pager(*this)
-, m_textlist(*this)
 , m_suggestionlist(*this)
 {
+    assert(!g_textlist);
+    g_textlist = std::make_shared<textlist_impl>(*this);
+
     add_module(m_module);
     add_module(m_pager);
     add_module(m_selectcomplete);
-    add_module(m_textlist);
+    add_module(*g_textlist);
     add_module(m_suggestionlist);
     add_module(m_codepoint_reader);
 
     assert(g_terminal);
 
     g_tib->set_callbacks(this);
-    g_terminal->add_target(g_tib->weak_from_this());
+
+    // Remember the exact target pushed, so the destructor can pop it (see
+    // m_tib_target in the header).
+    m_tib_target = g_tib->weak_from_this();
+    g_terminal->push_target(m_tib_target);
 
     key_tester* old_tester = g_terminal->get_in()->set_key_tester(this);
     assert(!old_tester);
@@ -269,7 +275,14 @@ line_editor_impl::~line_editor_impl()
 
     assert(g_terminal);
     if (g_terminal)
+    {
+        // Pop m_tib_target rather than g_tib->weak_from_this(); see
+        // m_tib_target in the header.
+        g_terminal->pop_target(m_tib_target);
         g_terminal->get_in()->set_key_tester(nullptr);
+    }
+
+    g_textlist.reset();
 }
 
 //------------------------------------------------------------------------------
@@ -864,6 +877,52 @@ int32 line_editor_impl::peek()
 }
 
 //------------------------------------------------------------------------------
+bool line_editor_impl::dispatch_input()
+{
+    assert(check_flag(flag_init));
+    assert(check_flag(flag_editing));
+
+    rollback<uint8> rb_dispatching(m_dispatching, m_dispatching + 1);
+
+    select();
+
+    if (clink_is_signaled())
+        return false;
+
+    if (m_terminal->timeout_pending())
+    {
+        m_terminal->dispatch_timeout();
+        return true;
+    }
+
+    const int32 key = tib::term_in();
+    if (g_debug_log_input_pipeline)
+        LOG("INPUT editor.nested read key=%d (0x%02x '%c')", key, key, key);
+
+    switch (key)
+    {
+    case terminal_in::input_none:
+        return true;
+    case terminal_in::input_terminal_resize:
+        {
+            assert(g_terminal);
+            int32 columns = g_terminal->get_out()->get_columns();
+            int32 rows = g_terminal->get_out()->get_rows();
+            editor_module::context context = get_context();
+            for (auto* module : m_modules)
+                module->on_terminal_resize(columns, rows, context);
+        }
+        return true;
+    }
+
+    if (!terminal_in::is_input_byte(key))
+        return false;
+
+    m_terminal->dispatch(uint8(key));
+    return true;
+}
+
+//------------------------------------------------------------------------------
 bool line_editor_impl::is_bound(const char* seq, int32 len)
 {
     // Check if clink has a binding; these override tib.
@@ -880,8 +939,8 @@ bool line_editor_impl::accepts_mouse_input(mouse_input_type type)
 {
     if (m_selectcomplete.is_active())
         return m_selectcomplete.accepts_mouse_input(type);
-    if (m_textlist.is_active())
-        return m_textlist.accepts_mouse_input(type);
+    if (g_textlist && g_textlist->is_active())
+        return g_textlist->accepts_mouse_input(type);
     if (m_suggestionlist.is_active())
         return m_suggestionlist.accepts_mouse_input(type) || m_module.accepts_mouse_input(type);
     if (m_bind_resolver.get_group() == m_binder.get_group())

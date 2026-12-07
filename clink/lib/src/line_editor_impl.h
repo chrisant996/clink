@@ -84,6 +84,7 @@ public:
     virtual void        dispatch(int32 bind_group) override;
     virtual bool        available(uint32 timeout) override;
     virtual int32       peek() override;
+    virtual bool        dispatch_input() override;
 
     // tib::editor_callbacks
     virtual void        provide_faces(const tib::input_buffer& buffer, tib::cstring& faces) override;
@@ -188,7 +189,6 @@ private:
     pager_impl          m_pager;
     char_reader_impl m_codepoint_reader;
     selectcomplete_impl m_selectcomplete;
-    textlist_impl       m_textlist;
     suggestionlist_impl m_suggestionlist;
     key_t               m_prev_key;
     uint8               m_flags = 0;
@@ -228,4 +228,12 @@ private:
     uint8               m_dispatching = 0;
     bool                m_invalid_dispatch = false;
     bind_resolver::binding* m_pending_binding = nullptr;
+    // The g_tib object that the constructor pushed onto the terminal's target
+    // stack.  The destructor pops this instead of g_tib->weak_from_this(), so
+    // that it still pops the right entry if g_tib has been replaced since the
+    // push.  tib_terminal_bridge::pop_target() matches entries by owner, so
+    // this works even if the pushed object has expired.  Popping a weak_ptr
+    // to a different object would fail to find the entry and leave the stale
+    // entry on top of the stack.
+    std::weak_ptr<tib::dispatcher_target> m_tib_target;
 };

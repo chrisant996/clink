@@ -30,7 +30,9 @@ struct rl_sync_with_clink
 };
 
 //------------------------------------------------------------------------------
+class textlist_impl;
 extern std::shared_ptr<tib::input_box> g_tib;
+extern std::shared_ptr<textlist_impl> g_textlist;
 extern str_moveable g_prompt_prefix;
 extern str_moveable g_prompt;
 extern str_moveable g_rprompt;

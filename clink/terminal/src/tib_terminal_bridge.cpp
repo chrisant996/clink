@@ -290,10 +290,42 @@ void tib_terminal_bridge::redirect(terminal_out* redirect)
     }
 }
 
-void tib_terminal_bridge::add_target(std::weak_ptr<tib::dispatcher_target> target)
+void tib_terminal_bridge::push_target(std::weak_ptr<tib::dispatcher_target> target)
 {
-    m_resolver.add_target(target);
+    assert(!m_resolver.pending());
+    m_targets.emplace_back(std::move(target));
+    apply_top_target();
+}
+
+void tib_terminal_bridge::pop_target(const std::weak_ptr<tib::dispatcher_target>& target)
+{
+    // Compare owners so that an expired target can still be found.
+    const auto same = [&target](const std::weak_ptr<tib::dispatcher_target>& t) {
+        return !t.owner_before(target) && !target.owner_before(t);
+    };
+
+    for (size_t i = m_targets.size(); i-- > 0;)
+    {
+        if (same(m_targets[i]))
+        {
+            assert(i + 1 == m_targets.size()); // Should only pop the top.
+            m_targets.erase(m_targets.begin() + i);
+            apply_top_target();
+            return;
+        }
+    }
+
+    assert(false); // Not found.
+}
+
+void tib_terminal_bridge::apply_top_target()
+{
+    m_resolver.clear_targets();
+    if (!m_targets.empty())
+        m_resolver.add_target(m_targets.back());
+    m_resolver.reset();
     m_ambiguous = false;
+    m_timeout_pending = false;
 }
 
 bool tib_terminal_bridge::is_bound(const char* seq, int32 len)

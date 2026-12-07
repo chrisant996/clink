@@ -4,9 +4,7 @@
 #include "pch.h"
 #include <assert.h>
 #include "textlist_impl.h"
-#include "binder.h"
 #include "editor_module.h"
-#include "bind_resolver.h"
 #include "line_buffer.h"
 #include "display_readline.h"
 #include "ellipsify.h"
@@ -20,6 +18,7 @@
 #include "scroll_car.h"
 #endif
 
+#include <core/array.h>
 #include <core/base.h>
 #include <core/settings.h>
 #include <core/str_compare.h>
@@ -78,8 +77,7 @@ enum {
     bind_id_textlist_drag,
     bind_id_textlist_togglefilter,
     bind_id_textlist_help,
-
-    bind_id_textlist_catchall = binder::id_catchall_only_printable,
+    bind_id_textlist_selfinsert,
 };
 
 //------------------------------------------------------------------------------
@@ -345,26 +343,18 @@ public:
     void                dispatch(int32 bind_group) override;
     bool                available(uint32 timeout) override;
     int32               peek() override;
+    bool                dispatch_input() override;
 
     // key_tester
-    bool                is_bound(const char* seq, int32 len);
-    bool                accepts_mouse_input(mouse_input_type type);
-    bool                translate(const char* seq, int32 len, str_base& out);
+    bool                is_bound(const char* seq, int32 len) override;
+    bool                accepts_mouse_input(mouse_input_type type) override;
+    bool                translate(const char* seq, int32 len, str_base& out) override;
 
 private:
     module::context     get_context();
-    bool                update_input();
 
     tib_terminal_bridge& m_terminal;
     modules             m_modules;
-    binder              m_binder;
-    bind_resolver       m_bind_resolver = { m_binder };
-    textlist_impl       m_textlist;
-
-    // State for dispatch().
-    uint8               m_dispatching = 0;
-    bool                m_invalid_dispatch = false;
-    bind_resolver::binding* m_pending_binding = nullptr;
 };
 
 
@@ -538,10 +528,123 @@ void textlist_impl::addl_columns::clear()
 
 
 //------------------------------------------------------------------------------
+static const struct
+{
+    const char*     name;
+    uint8           id;
+} c_textlist_commands[] =
+{
+    { "popup-list-up",              bind_id_textlist_up },
+    { "popup-list-down",            bind_id_textlist_down },
+    { "popup-list-left",            bind_id_textlist_left },
+    { "popup-list-right",           bind_id_textlist_right },
+    { "popup-list-scroll-left",     bind_id_textlist_ctrlleft },
+    { "popup-list-scroll-right",    bind_id_textlist_ctrlright },
+    { "popup-list-pgup",            bind_id_textlist_pgup },
+    { "popup-list-pgdn",            bind_id_textlist_pgdn },
+    { "popup-list-first",           bind_id_textlist_home },
+    { "popup-list-last",            bind_id_textlist_end },
+    { "popup-list-scroll-home",     bind_id_textlist_ctrlhome },
+    { "popup-list-scroll-end",      bind_id_textlist_ctrlend },
+    { "popup-list-find-next",       bind_id_textlist_findnext },
+    { "popup-list-find-prev",       bind_id_textlist_findprev },
+    { "popup-list-copy",            bind_id_textlist_copy },
+    { "popup-list-backspace",       bind_id_textlist_backspace },
+    { "popup-list-delete",          bind_id_textlist_delete },
+    { "popup-list-cancel",          bind_id_textlist_escape },
+    { "popup-list-accept",          bind_id_textlist_enter },
+    { "popup-list-insert",          bind_id_textlist_insert },
+    { "popup-list-left-click",      bind_id_textlist_leftclick },
+    { "popup-list-double-click",    bind_id_textlist_doubleclick },
+    { "popup-list-wheel-up",        bind_id_textlist_wheelup },
+    { "popup-list-wheel-down",      bind_id_textlist_wheeldown },
+    { "popup-list-drag",            bind_id_textlist_drag },
+    { "popup-list-toggle-filter",   bind_id_textlist_togglefilter },
+    { "popup-list-help",            bind_id_textlist_help },
+    { "popup-list-self-insert",     bind_id_textlist_selfinsert },
+};
+
+//------------------------------------------------------------------------------
+static std::shared_ptr<tib::key_table> make_key_table()
+{
+    auto t = std::make_shared<tib::key_table>();
+
+    const auto bind = [&t](const char* keyseq, const char* name, bool pattern=false) {
+        const bool added = t->add(keyseq, tib::binding_target_func(name), pattern);
+        assert(added);
+        suppress_unused_var(added);
+    };
+
+    bind("%s", "popup-list-self-insert", true);
+
+    bind("\x1b[A", "popup-list-up");                        // Up
+    bind("\x1b[B", "popup-list-down");                      // Down
+    bind("\x1b[D", "popup-list-left");                      // Left
+    bind("\x1b[C", "popup-list-right");                     // Right
+    bind("\x1b[1;5D", "popup-list-scroll-left");            // Ctrl+Left
+    bind("\x1b[1;5C", "popup-list-scroll-right");           // Ctrl+Right
+    bind("\x1b[5~", "popup-list-pgup");                     // PgUp
+    bind("\x1b[6~", "popup-list-pgdn");                     // PgDn
+    bind("\x1b[H", "popup-list-first");                     // Home
+    bind("\x1b[F", "popup-list-last");                      // End
+    bind("\x1b[1;5H", "popup-list-scroll-home");            // Ctrl+Home
+    bind("\x1b[1;5F", "popup-list-scroll-end");             // Ctrl+End
+    bind("\x1bOR", "popup-list-find-next");                 // F3
+    bind("\x1b[1;2R", "popup-list-find-prev");              // Shift+F3
+    bind("\x0c", "popup-list-find-next");                   // Ctrl+L
+    bind("\x1b[27;6;76~", "popup-list-find-prev");          // Ctrl+Shift+L
+    bind("\x03", "popup-list-copy");                        // Ctrl+C
+    bind("\x08", "popup-list-backspace");                   // Backspace
+    bind("\r", "popup-list-accept");                        // Enter
+    bind("\x1b[27;2;13~", "popup-list-insert");             // Shift+Enter
+    bind("\x1b[27;5;13~", "popup-list-insert");             // Ctrl+Enter
+
+    bind("\x04", "popup-list-delete");                      // Ctrl+D
+    bind("\x1b[3~", "popup-list-delete");                   // Del
+
+    bind("\x07", "popup-list-cancel");                      // Ctrl+G
+    if (const char* esc = get_bindable_esc())
+        bind(esc, "popup-list-cancel");                     // Esc
+
+    bind("\x1b[$%#;%#L", "popup-list-left-click", true);
+    bind("\x1b[$%#;%#D", "popup-list-double-click", true);
+    bind("\x1b[$%#A", "popup-list-wheel-up", true);
+    bind("\x1b[$%#B", "popup-list-wheel-down", true);
+    bind("\x1b[$%#;%#M", "popup-list-drag", true);
+
+    bind("\x1bOS", "popup-list-toggle-filter");             // F4
+    bind("\x1bOP", "popup-list-help");                      // F1
+
+    return t;
+}
+
+
+
+//------------------------------------------------------------------------------
 textlist_impl::textlist_impl(input_dispatcher& dispatcher)
     : m_dispatcher(dispatcher)
     , m_columns(m_store)
 {
+}
+
+//------------------------------------------------------------------------------
+int32_t textlist_impl::dispatch(const tib::cstring& sequence, int32_t key, const tib::binding_target* binding, const tib::resolved_binding* resolved) noexcept
+{
+    if (m_active && binding && binding->get_type() == tib::binding_type::func)
+    {
+        const char* const name = binding->get_text();
+        for (const auto& command : c_textlist_commands)
+        {
+            if (_stricmp(command.name, name) == 0)
+            {
+                handle_input(command.id, sequence.c_str(), uint32(sequence.length()), resolved ? &resolved->params : nullptr);
+                return 0;
+            }
+        }
+    }
+
+    tib::ding();
+    return 0;
 }
 
 //------------------------------------------------------------------------------
@@ -596,6 +699,17 @@ popup_results textlist_impl::activate(const char* title, const char** entries, i
         reset();
         return popup_result::error;
     }
+
+    // Activate key bindings.
+    assert(m_terminal);
+    if (!m_terminal)
+    {
+        reset();
+        return popup_result::error;
+    }
+    clear_all_bindings();
+    add_bindings(make_key_table(), tib::binding_policy::exclusive);
+    m_terminal->push_target(weak_from_this());
 
     // Signal handler when standalone, so Ctrl-Break can erase the popup list.
     typedef void (__cdecl sig_func_t)(int32);
@@ -681,11 +795,19 @@ popup_results textlist_impl::activate(const char* title, const char** entries, i
     m_reset_history_index = false;
     update_display();
 
-    m_dispatcher.dispatch(m_bind_group);
+    // Dispatch input until a command or event ends the popup list.
+    while (m_active)
+    {
+        if (!m_dispatcher.dispatch_input())
+            break;
+    }
 
-    // Cancel if the dispatch loop is left unexpectedly (e.g. certain errors).
+    // Cancel if the dispatch loop is left unexpectedly (e.g. signal).
     if (m_active)
         cancel(popup_result::cancel);
+
+    // Deactivate key bindings.
+    m_terminal->pop_target(weak_from_this());
 
     assert(!m_active);
     update_display();
@@ -753,49 +875,6 @@ bool textlist_impl::accepts_mouse_input(mouse_input_type type) const
 //------------------------------------------------------------------------------
 void textlist_impl::bind_input(binder& binder)
 {
-    const char* esc = get_bindable_esc();
-
-    m_bind_group = binder.create_group("textlist");
-
-    binder.bind(m_bind_group, "\\e[A", bind_id_textlist_up);            // Up
-    binder.bind(m_bind_group, "\\e[B", bind_id_textlist_down);          // Down
-    binder.bind(m_bind_group, "\\e[D", bind_id_textlist_left);          // Left
-    binder.bind(m_bind_group, "\\e[C", bind_id_textlist_right);         // Right
-    binder.bind(m_bind_group, "\\e[1;5D", bind_id_textlist_ctrlleft);   // Ctrl+Left
-    binder.bind(m_bind_group, "\\e[1;5C", bind_id_textlist_ctrlright);  // Ctrl+Right
-    binder.bind(m_bind_group, "\\e[5~", bind_id_textlist_pgup);         // PgUp
-    binder.bind(m_bind_group, "\\e[6~", bind_id_textlist_pgdn);         // PgDn
-    binder.bind(m_bind_group, "\\e[H", bind_id_textlist_home);          // Home
-    binder.bind(m_bind_group, "\\e[F", bind_id_textlist_end);           // End
-    binder.bind(m_bind_group, "\\e[1;5H", bind_id_textlist_ctrlhome);   // Ctrl+Home
-    binder.bind(m_bind_group, "\\e[1;5F", bind_id_textlist_ctrlend);    // Ctrl+End
-    binder.bind(m_bind_group, "\\eOR", bind_id_textlist_findnext);      // F3
-    binder.bind(m_bind_group, "\\e[1;2R", bind_id_textlist_findprev);   // Shift+F3
-    binder.bind(m_bind_group, "^l", bind_id_textlist_findnext);         // Ctrl+L
-    binder.bind(m_bind_group, "\\e[27;6;76~", bind_id_textlist_findprev); // Ctrl+Shift+L
-    binder.bind(m_bind_group, "^c", bind_id_textlist_copy);             // Ctrl+C
-    binder.bind(m_bind_group, "^h", bind_id_textlist_backspace);        // Backspace
-    binder.bind(m_bind_group, "\\r", bind_id_textlist_enter);           // Enter
-    binder.bind(m_bind_group, "\\e[27;2;13~", bind_id_textlist_insert); // Shift+Enter
-    binder.bind(m_bind_group, "\\e[27;5;13~", bind_id_textlist_insert); // Ctrl+Enter
-
-    binder.bind(m_bind_group, "^d", bind_id_textlist_delete);           // Ctrl+D
-    binder.bind(m_bind_group, "\\e[3~", bind_id_textlist_delete);       // Del
-
-    binder.bind(m_bind_group, "^g", bind_id_textlist_escape);           // Ctrl+G
-    if (esc)
-        binder.bind(m_bind_group, esc, bind_id_textlist_escape);        // Esc
-
-    binder.bind(m_bind_group, "\\e[$*;*L", bind_id_textlist_leftclick, true/*has_params*/);
-    binder.bind(m_bind_group, "\\e[$*;*D", bind_id_textlist_doubleclick, true/*has_params*/);
-    binder.bind(m_bind_group, "\\e[$*A", bind_id_textlist_wheelup, true/*has_params*/);
-    binder.bind(m_bind_group, "\\e[$*B", bind_id_textlist_wheeldown, true/*has_params*/);
-    binder.bind(m_bind_group, "\\e[$*;*M", bind_id_textlist_drag, true/*has_params*/);
-
-    binder.bind(m_bind_group, "\\eOS", bind_id_textlist_togglefilter);  // F4
-    binder.bind(m_bind_group, "\\eOP", bind_id_textlist_help);          // F1
-
-    binder.bind(m_bind_group, "", bind_id_textlist_catchall);
 }
 
 //------------------------------------------------------------------------------
@@ -846,9 +925,21 @@ void textlist_impl::on_need_input(int32& bind_group)
 //------------------------------------------------------------------------------
 void textlist_impl::on_input(const input& input, result& result, const context& /*context*/)
 {
-    assert(m_active);
+    assert(false);
+}
 
-    auto_closure add_to_macro([this, input](){ add_to_rl_macro(input); });
+//------------------------------------------------------------------------------
+static uint32 get_param(const tib::binding_params* params, size_t index)
+{
+    if (!params || index >= params->size())
+        return 0;
+    return uint32(atoi((*params)[index].c_str()));
+}
+
+//------------------------------------------------------------------------------
+void textlist_impl::handle_input(const uint8 id, const char* const keys, const uint32 keys_len, const tib::binding_params* const params)
+{
+    assert(m_active);
 
     bool set_input_clears_needle = true;
     bool from_begin = false;
@@ -865,15 +956,15 @@ void textlist_impl::on_input(const input& input, result& result, const context& 
     m_ignore_scroll_offset = false;
 
     if (m_pending_find &&
-        input.id != bind_id_textlist_backspace &&
-        input.id != bind_id_textlist_catchall)
+        id != bind_id_textlist_backspace &&
+        id != bind_id_textlist_selfinsert)
     {
         m_pending_find = false;
         do_find(m_pending_find_direction, m_pending_find_from_begin, m_pending_find_advance_before);
         update_display();
     }
 
-    switch (input.id)
+    switch (id)
     {
     case bind_id_textlist_up:
         m_index--;
@@ -913,7 +1004,7 @@ navigated:
             // Use rows as the page size (vs the more common rows-1) for
             // compatibility with Conhost's F7 popup list behavior.
             const int32 scroll_rows = (rows - scroll_ofs);
-            if (input.id == bind_id_textlist_pgup)
+            if (id == bind_id_textlist_pgup)
             {
                 if (y > 0)
                 {
@@ -922,7 +1013,7 @@ navigated:
                     goto navigated;
                 }
             }
-            else if (input.id == bind_id_textlist_pgdn)
+            else if (id == bind_id_textlist_pgdn)
             {
                 if (y < m_count - 1)
                 {
@@ -947,7 +1038,7 @@ navigated:
             break;
         advance_before_find = true;
 find:
-        if (do_find((input.id == bind_id_textlist_findprev) ? -1 : 1, from_begin, advance_before_find))
+        if (do_find((id == bind_id_textlist_findprev) ? -1 : 1, from_begin, advance_before_find))
             need_display = true;
         if (need_display)
             update_display();
@@ -1091,14 +1182,14 @@ do_insert:
             const uint32 now = m_scroll_helper.on_input();
 
             uint32 p0, p1;
-            input.params.get(0, p0);
-            input.params.get(1, p1);
+            p0 = get_param(params, 0);
+            p1 = get_param(params, 1);
             const uint32 rows = min<int32>(m_count, m_visible_rows);
 
 #ifdef SHOW_VERT_SCROLLBARS
             if (m_vert_scroll_car &&
-                (input.id == bind_id_textlist_leftclick ||
-                 input.id == bind_id_textlist_doubleclick))
+                (id == bind_id_textlist_leftclick ||
+                 id == bind_id_textlist_doubleclick))
             {
                 const int32 row = p1 - m_mouse_offset;
                 m_scroll_bar_clicked = (p0 == m_vert_scroll_column && row >= 0 && row < rows);
@@ -1113,7 +1204,7 @@ do_insert:
             }
 #endif
 
-            if (input.id != bind_id_textlist_drag)
+            if (id != bind_id_textlist_drag)
             {
                 if (int32(p1) < m_mouse_offset - 1 || p1 >= m_mouse_offset - 1 + rows + 2/*border*/)
                 {
@@ -1128,7 +1219,7 @@ do_insert:
             {
                 m_index = p1 + m_top;
                 m_ignore_scroll_offset = true;
-                if (input.id == bind_id_textlist_doubleclick)
+                if (id == bind_id_textlist_doubleclick)
                 {
                     update_display();
                     cancel(popup_result::use);
@@ -1136,7 +1227,7 @@ do_insert:
                 }
                 goto navigated;
             }
-            else if (input.id == bind_id_textlist_drag && m_scroll_helper.can_scroll())
+            else if (id == bind_id_textlist_drag && m_scroll_helper.can_scroll())
             {
                 if (int32(p1) < 0)
                 {
@@ -1166,8 +1257,8 @@ do_insert:
     case bind_id_textlist_wheeldown:
         {
             uint32 p0;
-            input.params.get(0, p0);
-            if (input.id == bind_id_textlist_wheelup)
+            p0 = get_param(params, 0);
+            if (id == bind_id_textlist_wheelup)
                 m_index -= min<uint32>(m_index, p0);
             else
                 m_index += min<uint32>(m_count - 1 - m_index, p0);
@@ -1217,11 +1308,11 @@ do_insert:
         break;
 
     case bind_id_textlist_backspace:
-    case bind_id_textlist_catchall:
+    case bind_id_textlist_selfinsert:
         {
             set_input_clears_needle = false;
 
-            if (input.id == bind_id_textlist_backspace)
+            if (id == bind_id_textlist_backspace)
             {
                 if (!m_needle.length())
                     break;
@@ -1247,8 +1338,8 @@ do_insert:
                     m_input_clears_needle = false;
                 }
 
-                auto len = input.len;
-                for (const char* seq = input.keys; len-- > 0; ++seq)
+                auto len = keys_len;
+                for (const char* seq = keys; len-- > 0; ++seq)
                 {
                     const uint8 cc = *seq;
                     if (CTRL_CHAR(cc))
@@ -1313,7 +1404,7 @@ update_needle:
                     _rl_input_queued (0))
                 {
                     m_pending_find = true;
-                    m_pending_find_direction = (input.id == bind_id_textlist_findprev) ? -1 : 1;
+                    m_pending_find_direction = (id == bind_id_textlist_findprev) ? -1 : 1;
                     m_pending_find_from_begin = from_begin;
                     m_pending_find_advance_before = advance_before_find;
                     break;
@@ -1382,9 +1473,6 @@ update_needle:
 
     if (set_input_clears_needle && !m_win_history)
         m_input_clears_needle = true;
-
-    // Keep dispatching input.
-    result.loop();
 }
 
 //------------------------------------------------------------------------------
@@ -2364,38 +2452,13 @@ popup_results activate_history_text_list(const char** history, int32 count, int3
 //------------------------------------------------------------------------------
 standalone_input::standalone_input()
 : m_terminal(*g_terminal)
-, m_textlist(*this)
 {
     assert(g_terminal);
 
-    *m_modules.push_back() = &m_textlist;
+    assert(!g_textlist);
+    g_textlist = std::make_shared<textlist_impl>(*this);
 
-    struct : public module::binder {
-        virtual int32 get_group(const char* name) const override
-        {
-            return binder->get_group(name);
-        }
-
-        virtual int32 create_group(const char* name) override
-        {
-            return binder->create_group(name);
-        }
-
-        virtual bool bind(uint32 group, const char* chord, uint8 key, bool has_params=false) override
-        {
-            return binder->bind(group, chord, *module, key, has_params);
-        }
-
-        ::binder*       binder;
-        module*         module;
-    } binder_impl;
-
-    binder_impl.binder = &m_binder;
-    for (auto* module : m_modules)
-    {
-        binder_impl.module = module;
-        module->bind_input(binder_impl);
-    }
+    *m_modules.push_back() = g_textlist.get();
 
     module::context context = get_context();
     for (auto* module : m_modules)
@@ -2416,34 +2479,8 @@ void standalone_input::on_resize()
 //------------------------------------------------------------------------------
 void standalone_input::dispatch(int32 bind_group)
 {
-    // Claim any pending binding, otherwise we'll try to dispatch it again.
-
-    if (m_pending_binding)
-        m_pending_binding->claim();
-
-    // Handle one input.
-
-    const int32 prev_bind_group = m_bind_resolver.get_group();
-    m_bind_resolver.set_group(bind_group);
-
-    const bool was_signaled = clink_is_signaled();
-
-    m_dispatching++;
-
-    key_tester* const old_key_tester = m_terminal.get_in()->set_key_tester(this);
-
-    do
-    {
-        m_terminal.select();
-        m_invalid_dispatch = false;
-    }
-    while (!update_input() || m_invalid_dispatch);
-
-    m_terminal.get_in()->set_key_tester(old_key_tester);
-
-    m_dispatching--;
-
-    m_bind_resolver.set_group(prev_bind_group);
+    // Standalone input only supports dispatch_tib_input().
+    assert(false);
 }
 
 //------------------------------------------------------------------------------
@@ -2459,27 +2496,21 @@ int32 standalone_input::peek()
 }
 
 //------------------------------------------------------------------------------
-editor_module::context standalone_input::get_context()
+bool standalone_input::dispatch_input()
 {
-    assert(g_terminal);
-    module::context context = { nullptr, nullptr, *(pager*)nullptr, *(line_buffer*)nullptr, *(matches*)nullptr, *(word_classifications*)nullptr, *(input_hint*)nullptr };
-    return context;
-}
+    key_tester* const old_key_tester = m_terminal.get_in()->set_key_tester(this);
+    auto_closure restore_key_tester([this, old_key_tester](){
+        m_terminal.get_in()->set_key_tester(old_key_tester);
+    });
 
-//------------------------------------------------------------------------------
-// Returns false when a chord is in progress, otherwise returns true.  This is
-// to help dispatch() be able to dispatch an entire chord.
-bool standalone_input::update_input()
-{
+    m_terminal.select();
+
     // Signal handler is not installed when standalone.
-    const int32 sig = clink_is_signaled();
-    if (sig)
+    if (const int32 sig = clink_is_signaled())
     {
         for (auto* module : m_modules)
             module->on_signal(sig);
-        if (!m_dispatching)
-            exit(-1);
-        return true;
+        return false;
     }
 
     if (m_terminal.timeout_pending())
@@ -2488,112 +2519,43 @@ bool standalone_input::update_input()
         return true;
     }
 
-    const int32 key = m_terminal.read();
+    const int32 key = tib::term_in();
 
-    if (key == terminal_in::input_terminal_resize)
+    switch (key)
     {
-        int32 columns = m_terminal.get_columns();
-        int32 rows = m_terminal.get_rows();
-        module::context context = get_context();
-        for (auto* module : m_modules)
-            module->on_terminal_resize(columns, rows, context);
+    case terminal_in::input_none:
+        return true;
+    case terminal_in::input_terminal_resize:
+        on_resize();
+        return true;
     }
 
     if (!terminal_in::is_input_byte(key))
-        return true;
-
-    if (!m_bind_resolver.step(key))
         return false;
 
-    struct result_impl : public module::result
-    {
-        enum
-        {
-            flag_pass       = 1 << 0,
-            flag_invalid    = 1 << 1,
-            flag_done       = 1 << 2,
-            flag_eof        = 1 << 3,
-            flag_redraw     = 1 << 4,
-        };
-
-        virtual void    pass() override                           { flags |= flag_pass; }
-        virtual void    loop() override                           { flags |= flag_invalid; }
-        virtual void    done(bool eof) override                   { flags |= flag_done|(eof ? flag_eof : 0); }
-        virtual void    redraw() override                         { flags |= flag_redraw; }
-        virtual int32   set_bind_group(int32 id) override         { int32 t = group; group = id; return t; }
-        unsigned short  group;  //        <! MSVC bugs; see connect
-        uint8           flags;  // = 0;   <! issues about C2905
-    };
-
-    while (auto binding = m_bind_resolver.next())
-    {
-        // Binding found, dispatch it off to the module.
-        result_impl result;
-        result.flags = 0;
-        result.group = m_bind_resolver.get_group();
-
-        str<16> chord;
-        module* module = binding.get_module();
-        uint8 id = binding.get_id();
-        binding.get_chord(chord);
-
-        {
-            rollback<bind_resolver::binding*> _(m_pending_binding, &binding);
-
-            module::context context = get_context();
-            module::input input = { chord.c_str(), uint32(chord.length()), id, m_bind_resolver.more_than(uint32(chord.length())), binding.get_params() };
-            module->on_input(input, result, context);
-
-            if (clink_is_signaled())
-                return true;
-        }
-
-        m_bind_resolver.set_group(result.group);
-
-        // Process what result_impl has collected.
-
-        if (binding) // May have been claimed already by dispatch() inside on_input().
-        {
-            if (result.flags & result_impl::flag_pass)
-            {
-                // win_terminal_in avoids producing input that won't be handled.
-                // But it can't predict when result.pass() might be used, so the
-                // onus is on the pass() caller to make sure passing the binding
-                // upstream won't leave it unhandled.  If it's unhandled, then
-                // the key sequence gets split at the point of mismatch, and the
-                // rest gets interpreted as a separate key sequence.
-                //
-                // For example, mouse input can be especially susceptible.
-                continue;
-            }
-            binding.claim();
-        }
-
-        if (m_dispatching)
-        {
-            if (result.flags & result_impl::flag_invalid)
-                m_invalid_dispatch = true;
-        }
-    }
-
+    m_terminal.dispatch(uint8(key));
     return true;
+}
+
+//------------------------------------------------------------------------------
+editor_module::context standalone_input::get_context()
+{
+    assert(g_terminal);
+    module::context context = { nullptr, nullptr, *(pager*)nullptr, *(line_buffer*)nullptr, *(matches*)nullptr, *(word_classifications*)nullptr, *(input_hint*)nullptr };
+    return context;
 }
 
 //------------------------------------------------------------------------------
 bool standalone_input::is_bound(const char* seq, int32 len)
 {
-    int32 bound = m_bind_resolver.is_bound(seq, len);
-    if (bound != 0)
-        return (bound > 0);
-
-    return false;
+    return m_terminal.is_bound(seq, len);
 }
 
 //------------------------------------------------------------------------------
 bool standalone_input::accepts_mouse_input(mouse_input_type type)
 {
-    if (m_textlist.is_active())
-        return m_textlist.accepts_mouse_input(type);
+    if (g_textlist && g_textlist->is_active())
+        return g_textlist->accepts_mouse_input(type);
     return false;
 }
 

@@ -5,11 +5,11 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 # IMPROVEMENTS
 
 ### Next
-- Convert suggestionlist_impl to use a binding overlay table.
-- Convert pager_impl to use a binding overlay table.
-- Convert textlist_impl to use a binding overlay table.
-- Convert rl_module to use a binding overlay table.
-- Convert tests to use binding overlay tables instead of `bind_input`.
+- [ ] Convert suggestionlist_impl to use a binding overlay table.
+- [ ] Convert pager_impl to use a binding overlay table.
+- [x] Convert textlist_impl to use a binding overlay table.
+- [ ] Convert rl_module to use a binding overlay table.
+- [ ] Convert tests to use binding overlay tables instead of `bind_input`.
 
 ### Soon
 - Undo stacks in history list.

@@ -75,7 +75,11 @@ public:
     void                redirect(terminal_out* redirect);
     void                only_simple_input(bool only_simple) { m_only_simple = only_simple; }
 
-    void                add_target(std::weak_ptr<tib::dispatcher_target> target);
+    // Only the target on top of the stack is registered with the resolver.
+    // Push and pop only when no key sequence is pending, e.g. from within a
+    // dispatched binding.
+    void                push_target(std::weak_ptr<tib::dispatcher_target> target);
+    void                pop_target(const std::weak_ptr<tib::dispatcher_target>& target);
     bool                is_bound(const char* seq, int32 len);
     bool                pending_input() const;
     bool                is_recording_kbd_macro() const;
@@ -110,6 +114,7 @@ private:
                         tib_terminal_bridge(bool cursor_visibility);
                         tib_terminal_bridge(terminal_in* in, terminal_out* out);
     void                init(bool cursor_visibility);
+    void                apply_top_target();
 
 private:
     screen_buffer*      m_screen = nullptr;
@@ -120,6 +125,8 @@ private:
     bool                m_inout_owned = false;
 
     // Shared by all tib targets, independently of Clink's module routing.
+// REVIEW: is this more like "m_target_stack"?
+    std::vector<std::weak_ptr<tib::dispatcher_target>> m_targets;
     tib::binding_resolver m_resolver;
     bool                m_ambiguous = false;
     bool                m_timeout_pending = false;

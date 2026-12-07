@@ -131,8 +131,6 @@ enum {
     bind_id_selectcomplete_quote,
     bind_id_selectcomplete_escape,
     bind_id_selectcomplete_f1,
-
-    bind_id_selectcomplete_catchall,
 };
 
 //------------------------------------------------------------------------------
@@ -221,14 +219,6 @@ int32_t selectcomplete_impl::cmd_space(tib::editor_context& ctx, int32_t key, co
 }
 int32_t selectcomplete_impl::cmd_enter(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    // TODO: provide_faces misfires: Ctrl-Space, Enter.
-    // TODO: Readline-Clink has the same bug, but doesn't have an assert.  The
-    // bind_id_selectcomplete_enter handler inserts a match and redraws while
-    // get_select_range() considers there to still be a highlighted selection.
-    // If there's text in the input line after the inserted match, then some
-    // of it gets briefly highlighted as though there's a match starting at
-    // the current cursor position (i.e. at the end of the newly inserted
-    // match).
     return handle_command(bind_id_selectcomplete_enter, resolved);
 }
 int32_t selectcomplete_impl::cmd_slash(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
@@ -289,8 +279,6 @@ static std::shared_ptr<tib::key_table> make_key_table()
     t->add("\x07", tib::binding_target_func("select-complete-escape"));
     if (esc)
         t->add(esc, tib::binding_target_func("select-complete-escape"));
-
-    // binder.bind(m_bind_group, "", selectcomplete_catchall);
 
     return t;
 }

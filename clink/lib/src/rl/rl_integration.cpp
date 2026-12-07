@@ -33,6 +33,7 @@ extern int rl_reset_line_state(void);
 //------------------------------------------------------------------------------
 extern editor_module::result* g_result;
 std::shared_ptr<tib::input_box> g_tib;
+std::shared_ptr<textlist_impl> g_textlist;
 str_moveable g_prompt_prefix;
 str_moveable g_prompt;
 str_moveable g_rprompt;

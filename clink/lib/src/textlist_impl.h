@@ -9,7 +9,9 @@
 #include "scroll_helper.h"
 
 #include <core/str.h>
+#include <tib.h>
 
+#include <memory>
 #include <vector>
 
 class tib_terminal_bridge;
@@ -27,8 +29,11 @@ enum class textlist_mode
 inline bool is_history_mode(textlist_mode mode) { return mode == textlist_mode::history || mode == textlist_mode::win_history; }
 
 //------------------------------------------------------------------------------
+// While active, a textlist_impl is the dispatcher_target on top of the
+// terminal bridge's target stack, so it receives all tib input.
 class textlist_impl
     : public editor_module
+    , public tib::dispatcher_target
 {
     class item_store;
 
@@ -70,6 +75,9 @@ public:
     bool            is_active() const;
     bool            accepts_mouse_input(mouse_input_type type) const;
 
+    // tib::dispatcher_target.
+    int32_t         dispatch(const tib::cstring& sequence, int32_t key, const tib::binding_target* binding, const tib::resolved_binding* resolved) noexcept override;
+
 private:
     // editor_module.
     virtual void    bind_input(binder& binder) override;
@@ -82,6 +90,7 @@ private:
     virtual void    on_signal(int32 sig) override;
 
     // Internal methods.
+    void            handle_input(uint8 id, const char* keys, uint32 len, const tib::binding_params* params);
     void            cancel(popup_result result);
     void            update_layout();
     void            update_top();
@@ -110,7 +119,6 @@ private:
     input_dispatcher& m_dispatcher;
     line_buffer*    m_buffer = nullptr;
     tib_terminal_bridge* m_terminal = nullptr;
-    int32           m_bind_group = -1;
     del_callback_t  m_del_callback = nullptr;
 
     // Layout.
