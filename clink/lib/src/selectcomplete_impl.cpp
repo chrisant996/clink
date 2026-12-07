@@ -46,8 +46,6 @@ void __set_completion_defaults(int what_to_do);
 int __get_y_or_n(int for_pager);
 };
 
-extern bool is_test_harness();
-
 
 
 //------------------------------------------------------------------------------
@@ -397,8 +395,6 @@ selectcomplete_impl::~selectcomplete_impl()
 //------------------------------------------------------------------------------
 bool selectcomplete_impl::activate(editor_module::result& result, bool reactivate)
 {
-    assert(!is_test_harness());
-
     assert(m_buffer);
     if (!m_buffer)
         return false;
@@ -2019,8 +2015,9 @@ void selectcomplete_impl::update_display()
         }
         coalesce.end();
         COORD cursor;
-        m_terminal->get_cursor_pos(cursor.X, cursor.Y);
-        m_mouse_offset = cursor.Y + 1/*to top item*/;
+        m_mouse_offset_valid = m_terminal->get_cursor_pos(cursor.X, cursor.Y);
+        if (m_mouse_offset_valid)
+            m_mouse_offset = cursor.Y + 1/*to top item*/;
         resync.resync();
     }
 }
@@ -2309,6 +2306,9 @@ void selectcomplete_impl::append_to_needle(const char* keyseq, size_t len)
 //------------------------------------------------------------------------------
 bool selectcomplete_impl::accepts_mouse_input(mouse_input_type type) const
 {
+    if (!m_mouse_offset_valid)
+        return false;
+
     switch (type)
     {
     case mouse_input_type::left_click:

@@ -735,6 +735,9 @@ bool textlist_impl::is_active() const
 //------------------------------------------------------------------------------
 bool textlist_impl::accepts_mouse_input(mouse_input_type type) const
 {
+    if (!m_mouse_offset_valid)
+        return false;
+
     switch (type)
     {
     case mouse_input_type::left_click:
@@ -1902,10 +1905,13 @@ void textlist_impl::update_display()
         }
         coalesce.end();
         COORD cursor;
-        m_terminal->get_cursor_pos(cursor.X, cursor.Y);
-        m_mouse_offset = cursor.Y + 1/*to top item*/;
-        if (!s_standalone)
-            m_mouse_offset += 1/*to border*/;
+        m_mouse_offset_valid = m_terminal->get_cursor_pos(cursor.X, cursor.Y);
+        if (m_mouse_offset_valid)
+        {
+            m_mouse_offset = cursor.Y + 1/*to top item*/;
+            if (!s_standalone)
+                m_mouse_offset += 1/*to border*/;
+        }
         resync.resync(false/*update_rl_last_pos*/);
     }
 }

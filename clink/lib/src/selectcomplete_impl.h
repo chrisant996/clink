@@ -116,6 +116,7 @@ private:
     int32           m_screen_cols = 0;
     int32           m_screen_rows = 0;
     int32           m_mouse_offset = 0;
+    bool            m_mouse_offset_valid = false;
     int32           m_match_cols = 0;
     int32           m_match_rows = 0;
     int32           m_visible_rows = 0;

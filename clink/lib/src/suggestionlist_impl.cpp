@@ -1049,8 +1049,9 @@ void suggestionlist_impl::update_display()
     coalesce.end();     // Must end before show_cursor().
 
     COORD cursor;
-    m_terminal->get_cursor_pos(cursor.X, cursor.Y);
-    m_mouse_offset = cursor.Y + !!m_input_hints + 2/*to top item*/;
+    m_mouse_offset_valid = m_terminal->get_cursor_pos(cursor.X, cursor.Y);
+    if (m_mouse_offset_valid)
+        m_mouse_offset = cursor.Y + !!m_input_hints + 2/*to top item*/;
 
     // Restore cursor.
     if (!nested_coalesce)
@@ -1493,6 +1494,9 @@ void suggestionlist_impl::refresh_display(bool clear)
 //------------------------------------------------------------------------------
 bool suggestionlist_impl::accepts_mouse_input(mouse_input_type type) const
 {
+    if (!m_mouse_offset_valid)
+        return false;
+
     switch (type)
     {
     case mouse_input_type::left_click:
