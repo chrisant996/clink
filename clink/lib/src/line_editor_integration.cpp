@@ -141,7 +141,7 @@ void mark_deprecated_argmatcher(const char* command)
 bool has_deprecated_argmatcher(const char* command)
 {
     str<32> name;
-    str_transform(command, -1, name, transform_mode::lower);
+    str_transform(command, name, transform_mode::lower);
     return s_deprecated_argmatchers.find(name.c_str()) != s_deprecated_argmatchers.end();
 }
 

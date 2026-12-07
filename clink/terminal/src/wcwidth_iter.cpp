@@ -7,11 +7,18 @@
 #include <assert.h>
 
 //------------------------------------------------------------------------------
-extern "C" uint32 clink_wcswidth(const char* s, uint32 len)
+// A len of size_t(-1) means until a NUL terminator; tib uses that convention.
+static wcwidth_iter make_wcwidth_iter(const char* s, size_t len)
+{
+    return (len == size_t(-1)) ? wcwidth_iter(s) : wcwidth_iter(s, len);
+}
+
+//------------------------------------------------------------------------------
+extern "C" uint32 clink_wcswidth(const char* s, size_t len)
 {
     uint32 count = 0;
 
-    wcwidth_iter iter(s, len);
+    wcwidth_iter iter = make_wcwidth_iter(s, len);
     while (iter.next())
         count += iter.character_wcwidth_onectrl();
 
@@ -19,11 +26,11 @@ extern "C" uint32 clink_wcswidth(const char* s, uint32 len)
 }
 
 //------------------------------------------------------------------------------
-extern "C" uint32 clink_wcswidth_expandctrl(const char* s, uint32 len)
+extern "C" uint32 clink_wcswidth_expandctrl(const char* s, size_t len)
 {
     uint32 count = 0;
 
-    wcwidth_iter iter(s, len);
+    wcwidth_iter iter = make_wcwidth_iter(s, len);
     while (iter.next())
         count += iter.character_wcwidth_twoctrl();
 
@@ -31,6 +38,22 @@ extern "C" uint32 clink_wcswidth_expandctrl(const char* s, uint32 len)
 }
 
 
+
+//------------------------------------------------------------------------------
+wcwidth_iter::wcwidth_iter(const char* s)
+: m_iter(s)
+{
+    m_chr_ptr = m_chr_end = m_iter.get_pointer();
+    m_next = m_iter.next();
+}
+
+//------------------------------------------------------------------------------
+wcwidth_iter::wcwidth_iter(const str_impl<char>& s)
+: m_iter(s)
+{
+    m_chr_ptr = m_chr_end = m_iter.get_pointer();
+    m_next = m_iter.next();
+}
 
 //------------------------------------------------------------------------------
 wcwidth_iter::wcwidth_iter(const char* s, size_t len)
@@ -243,7 +266,7 @@ bool wcwidth_iter::more() const
 }
 
 //------------------------------------------------------------------------------
-uint32 wcwidth_iter::length() const
+size_t wcwidth_iter::length() const
 {
-    return m_iter.length() + uint32(m_iter.get_pointer() - m_chr_end);
+    return m_iter.length() + size_t(m_iter.get_pointer() - m_chr_end);
 }

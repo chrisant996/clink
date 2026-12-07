@@ -5,6 +5,8 @@
 
 #include "lua_bindable.h"
 
+#include <lib/line_state.h>
+
 struct lua_State;
 enum class word_class : uint8;
 class word_classifications;
@@ -18,8 +20,8 @@ class lua_word_classifications
 {
     struct word_def
     {
-        uint16              offset;
-        uint16              length;
+        word_length_t       offset;
+        word_length_t       length;
     };
 
 public:

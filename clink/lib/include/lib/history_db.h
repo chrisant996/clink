@@ -20,7 +20,7 @@ public:
     const char*     get() const { return m_tag.c_str(); }
     void            set(const char* tag);
 
-    uint32          size() const { return m_tag.length() + 1; }
+    size_t          size() const { return m_tag.length() + 1; }
 
 private:
     str<64,false>   m_tag;

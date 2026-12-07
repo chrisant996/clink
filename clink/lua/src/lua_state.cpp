@@ -336,14 +336,17 @@ lua_State* lua_state::get_state() const
 #endif
 
 //------------------------------------------------------------------------------
-bool lua_state::do_string(const char* string, int32 length, str_base* error, const char* name)
+bool lua_state::do_string(const char* string, str_base* error, const char* name)
+{
+    return do_string(string, strlen(string), error, name);
+}
+
+//------------------------------------------------------------------------------
+bool lua_state::do_string(const char* string, size_t length, str_base* error, const char* name)
 {
     lua_State* L = get_state();
 
     save_stack_top ss(L);
-
-    if (length < 0)
-        length = int32(strlen(string));
 
     int32 err = luaL_loadbuffer(L, string, length, name ? name : string);
     if (err)

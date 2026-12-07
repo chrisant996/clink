@@ -626,10 +626,10 @@ void maybe_strip_last_separator(wstr_base& out)
 // non-zero if out changed, or zero if out didn't change.
 bool to_parent(str_base& out, str_base* child)
 {
-    uint32 orig_len = out.length();
+    const size_t orig_len = out.length();
 
     // Find end of drive or UNC root plus separator(s).
-    uint32 start = uint32(past_drive(out.c_str()) - out.c_str());
+    size_t start = size_t(past_drive(out.c_str()) - out.c_str());
     if (start && out[start - 1] == ':')
     {
         while (is_separator(out[start]))
@@ -637,12 +637,12 @@ bool to_parent(str_base& out, str_base* child)
     }
 
     // Trim separators at the end.
-    uint32 end = out.length();
+    size_t end = out.length();
     while (end > 0 && is_separator(out[end - 1]))
         end--;
 
     // Trim the last path component.
-    int32 child_end = end;
+    const size_t child_end = end;
     while (end > 0 && !is_separator(out[end - 1]))
         end--;
     if (end < start)
@@ -652,7 +652,8 @@ bool to_parent(str_base& out, str_base* child)
     if (child)
     {
         child->clear();
-        child->concat(out.c_str() + end, child_end - end);
+        if (child_end > end)
+            child->concat(out.c_str() + end, child_end - end);
     }
 
     // Trim trailing separators.

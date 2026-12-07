@@ -717,7 +717,7 @@ void win_screen_buffer::end()
 }
 
 //------------------------------------------------------------------------------
-void win_screen_buffer::write(const char* data, int32 length)
+void win_screen_buffer::write(const char* data, size_t length)
 {
     assert(m_ready);
     assert(is_console(m_handle));
@@ -725,15 +725,15 @@ void win_screen_buffer::write(const char* data, int32 length)
     str_iter iter(data, length);
 
 #ifdef DEBUG
-    const uint32 stack_buf_len = 64;
+    const size_t stack_buf_len = 64;
 #else
-    const uint32 stack_buf_len = 384;
+    const size_t stack_buf_len = 384;
 #endif
 
     if (length < stack_buf_len)
     {
         wchar_t wbuf[stack_buf_len];
-        int32 n = to_utf16(wbuf, sizeof_array(wbuf), iter);
+        size_t n = to_utf16(wbuf, sizeof_array(wbuf), iter);
         if (length && !n && !*data)
         {
             assert(false); // Very inefficient, and shouldn't be possible.
@@ -742,13 +742,13 @@ void win_screen_buffer::write(const char* data, int32 length)
         }
 
         DWORD written;
-        WriteConsoleW(m_handle, data ? wbuf : nullptr, n, &written, nullptr);
+        WriteConsoleW(m_handle, data ? wbuf : nullptr, DWORD(n), &written, nullptr);
     }
     else
     {
         wstr_moveable out;
         out.reserve(length);
-        int32 n = to_utf16(out, iter);
+        size_t n = to_utf16(out, iter);
         if (length && !n && !*data)
         {
             assert(false); // Very inefficient, and shouldn't be possible.
@@ -757,7 +757,7 @@ void win_screen_buffer::write(const char* data, int32 length)
         }
 
         DWORD written;
-        WriteConsoleW(m_handle, out.c_str(), n, &written, nullptr);
+        WriteConsoleW(m_handle, out.c_str(), DWORD(n), &written, nullptr);
     }
 }
 

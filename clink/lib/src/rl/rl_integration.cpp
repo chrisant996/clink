@@ -124,17 +124,19 @@ static str_moveable s_last_luafunc;
 static bool         s_ignore_last_command_hook = false;
 
 //------------------------------------------------------------------------------
-void set_prev_inputline(const char* line, uint32 length)
+void set_prev_inputline(const char* line)
 {
     if (line)
-    {
-        s_prev_inputline.clear();
-        s_prev_inputline.concat(line, length);
-    }
+        set_prev_inputline(line, strlen(line));
     else
-    {
         s_prev_inputline.free();
-    }
+}
+
+//------------------------------------------------------------------------------
+void set_prev_inputline(const char* line, size_t length)
+{
+    s_prev_inputline.clear();
+    s_prev_inputline.concat(line, length);
 }
 
 //------------------------------------------------------------------------------

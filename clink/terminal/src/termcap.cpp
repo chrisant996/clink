@@ -50,7 +50,7 @@ extern "C" int32 show_cursor(int32 visible)
     if (visible)
     {
         const wchar_t* str = g_enhanced_cursor ? s_term_vs.c_str() : s_term_ve.c_str();
-        uint32 len = g_enhanced_cursor ? s_term_vs.length() : s_term_ve.length();
+        size_t len = g_enhanced_cursor ? s_term_vs.length() : s_term_ve.length();
 
         // Windows Terminal doesn't support using SetConsoleCursorInfo to change
         // the cursor size, so use termcap strings instead.
@@ -81,7 +81,7 @@ extern "C" int32 show_cursor(int32 visible)
             }
 
             DWORD dw;
-            WriteConsoleW(h, str, len, &dw, nullptr);
+            WriteConsoleW(h, str, DWORD(len), &dw, nullptr);
         }
 
         // Set cursor style and visibility using default console APIs.  This
@@ -97,7 +97,7 @@ common:
         DWORD dw;
         const int32 was_visible = cursor_style(h, -1, -1);
         tmp.concat(visible ? L"\u001b[?25h" : L"\u001b[?25l", 6);
-        WriteConsoleW(h, tmp.c_str(), tmp.length(), &dw, nullptr);
+        WriteConsoleW(h, tmp.c_str(), DWORD(tmp.length()), &dw, nullptr);
         return was_visible;
     }
 

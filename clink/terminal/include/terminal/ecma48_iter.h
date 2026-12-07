@@ -86,7 +86,7 @@ public:
 
     explicit                operator bool () const { return !!get_length(); }
     const char*             get_pointer() const    { return m_str; }
-    uint32                  get_length() const     { return m_length; }
+    size_t                  get_length() const     { return m_length; }
     type                    get_type() const       { return m_type; }
     uint32                  get_code() const       { return m_code; }
     template <int32 S> bool decode_csi(csi<S>& out) const;
@@ -102,7 +102,7 @@ private:
     void                    operator = (ecma48_code&) = delete;
     bool                    decode_csi(csi_base& base, int32* params, uint32 max_params) const;
     const char*             m_str;
-    unsigned short          m_length;
+    size_t                  m_length;
     type                    m_type;
     uint8                   m_code;
 };
@@ -146,7 +146,8 @@ private:
 class ecma48_iter
 {
 public:
-                        ecma48_iter(const char* s, ecma48_state& state, int32 len=-1);
+                        ecma48_iter(const char* s, ecma48_state& state);
+                        ecma48_iter(const char* s, ecma48_state& state, size_t len);
     const ecma48_code&  next();
     const char*         get_pointer() const { return m_iter.get_pointer(); }
 

@@ -456,8 +456,7 @@ static char* __tilde_expand(const char* in)
 matches_iter::matches_iter(const matches& matches, const char* pattern)
 : m_matches(matches)
 , m_expanded_pattern(pattern && rl_complete_with_tilde_expansion ? __tilde_expand(pattern) : nullptr)
-, m_pattern((m_expanded_pattern ? m_expanded_pattern : pattern),
-            (m_expanded_pattern ? m_expanded_pattern : pattern) ? -1 : 0)
+, m_pattern(m_expanded_pattern ? str_iter(m_expanded_pattern) : pattern ? str_iter(pattern) : str_iter())
 , m_has_pattern(pattern != nullptr)
 , m_can_try_substring(can_try_substring_pattern(pattern))
 , m_filename_completion_desired(matches.is_filename_completion_desired())
@@ -588,7 +587,7 @@ bool matches_iter::try_substring()
 
     free(m_expanded_pattern);
     m_expanded_pattern = pattern;
-    m_pattern = str_iter(m_expanded_pattern, -1);
+    m_pattern = str_iter(m_expanded_pattern);
     m_index = 0;
     m_next = 0;
     return true;

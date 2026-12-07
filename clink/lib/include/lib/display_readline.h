@@ -38,7 +38,8 @@ void set_history_expansions(history_expansion* list=nullptr);
 void force_comment_row(const char* text);
 void resize_readline_display(const char* prompt, const line_buffer& buffer, const char* _prompt, const char* _rprompt);
 bool translate_xy_to_readline(uint32 x, uint32 y, int32& pos, bool clip=false);
-COORD measure_readline_display(const char* prompt=nullptr, const char* buffer=nullptr, uint32 len=-1);
+COORD measure_readline_display(const char* prompt=nullptr, const char* buffer=nullptr);
+COORD measure_readline_display(const char* prompt, const char* buffer, size_t len);
 SHORT calc_max_y_scroll_pos(SHORT y);
 
 extern "C" void clear_comment_row();

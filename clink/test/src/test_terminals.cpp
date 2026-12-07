@@ -70,7 +70,13 @@ key_tester* test_terminal_in::set_key_tester(key_tester* keys)
 }
 
 //------------------------------------------------------------------------------
-void test_terminal_in::set_input(const char* input, int32 length)
+void test_terminal_in::set_input(const char* input)
+{
+    set_input(input, str_len(input));
+}
+
+//------------------------------------------------------------------------------
+void test_terminal_in::set_input(const char* input, size_t length)
 {
     m_queue.clear();
     m_head = 0;
@@ -78,11 +84,14 @@ void test_terminal_in::set_input(const char* input, int32 length)
 }
 
 //------------------------------------------------------------------------------
-void test_terminal_in::push_input(const char* input, int32 length)
+void test_terminal_in::push_input(const char* input)
 {
-    if (length < 0)
-        length = str_len(input);
+    push_input(input, str_len(input));
+}
 
+//------------------------------------------------------------------------------
+void test_terminal_in::push_input(const char* input, size_t length)
+{
     if (length > 0)
     {
         const size_t pos = m_queue.size();
@@ -94,7 +103,7 @@ void test_terminal_in::push_input(const char* input, int32 length)
 
 
 //------------------------------------------------------------------------------
-void test_terminal_out::write(const char* chars, int32 length)
+void test_terminal_out::write(const char* chars, size_t length)
 {
     if (m_capture_command_output && !is_display_readline_displayed())
         m_output.concat(chars, length);

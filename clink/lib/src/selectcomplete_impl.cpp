@@ -1843,7 +1843,7 @@ void selectcomplete_impl::update_display()
                                     mark_tmpbuf();
                                 }
                                 printed_len += ellipsify_to_callback(desc, col_max - printed_len, false/*expand_ctrl*/,
-                                    use_sel_color ? append_tmpbuf_string_colorless : append_tmpbuf_string);
+                                    use_sel_color ? append_tmpbuf_string_colorless : static_cast<vstrlen_func_t>(append_tmpbuf_string));
                                 if (parens)
                                 {
                                     if (strchr(get_tmpbuf_rollback(), '\x1b'))
@@ -1899,7 +1899,7 @@ void selectcomplete_impl::update_display()
                                 make_spaces(pad_to - len, tmp);
                                 append_tmpbuf_string(tmp.c_str(), tmp.length());
                                 append_tmpbuf_string("\x1b[0;90m", 7);
-                                append_tmpbuf_string(car, -1);          // ┃ or etc
+                                append_tmpbuf_string(car);          // ┃ or etc
                             }
                         }
 #ifdef USE_FULL_SCROLLBAR

@@ -218,9 +218,9 @@ void ecma48_terminal_out::write_icf(const ecma48_code& code)
 }
 
 //------------------------------------------------------------------------------
-void ecma48_terminal_out::write(const char* chars, int32 length)
+void ecma48_terminal_out::write(const char* chars, size_t length)
 {
-    if (length == 1 || (length < 0 && (chars[0] && !chars[1])))
+    if (length == 1)
     {
         // Readline sends one char at a time, but str_iter_impl doesn't support
         // utf8 conversion split across multiple calls.  So for now we'll buffer
@@ -242,7 +242,7 @@ void ecma48_terminal_out::write(const char* chars, int32 length)
         // be an invasive change.
         DWORD written = 0;
         HANDLE h = get_std_handle(STD_OUTPUT_HANDLE);
-        WriteFile(h, chars, length, &written, nullptr);
+        WriteFile(h, chars, DWORD(length), &written, nullptr);
         return;
     }
 

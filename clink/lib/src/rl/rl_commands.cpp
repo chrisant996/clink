@@ -3863,7 +3863,7 @@ public:
     virtual void            begin() {}
     virtual void            end() {}
     virtual void            close() {}
-    virtual void            write(const char* chars, int32 length);
+    virtual void            write(const char* chars, size_t length);
     virtual bool            get_line_text(int32 line, str_base& out) const { return false; }
     virtual void            flush() {}
     virtual int32           get_columns() const { return m_cols; }
@@ -3898,7 +3898,7 @@ terminal_file::~terminal_file()
 }
 
 //------------------------------------------------------------------------------
-void terminal_file::write(const char* chars, int32 length)
+void terminal_file::write(const char* chars, size_t length)
 {
     if (m_file)
         fwrite(chars, length, 1, m_file);

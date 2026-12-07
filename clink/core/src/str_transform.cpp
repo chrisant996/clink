@@ -26,17 +26,37 @@ inline int32 __ascii_towupper(int32 c)
 #endif
 
 //------------------------------------------------------------------------------
-void str_transform(const char* in, uint32 len, str_base& out, transform_mode mode)
+static void transform_to_utf8(const wstr_base& win, str_base& out, transform_mode mode)
 {
-    wstr<> win;
     wstr<> wout;
-    to_utf16(win, in, len);
     str_transform(win.c_str(), win.length(), wout, mode);
     out = wout.c_str();
 }
 
 //------------------------------------------------------------------------------
-void str_transform(const wchar_t* in, uint32 len, wstr_base& out, transform_mode mode)
+void str_transform(const char* in, str_base& out, transform_mode mode)
+{
+    wstr<> win;
+    to_utf16(win, in);
+    transform_to_utf8(win, out, mode);
+}
+
+//------------------------------------------------------------------------------
+void str_transform(const char* in, size_t len, str_base& out, transform_mode mode)
+{
+    wstr<> win;
+    to_utf16(win, in, len);
+    transform_to_utf8(win, out, mode);
+}
+
+//------------------------------------------------------------------------------
+void str_transform(const wchar_t* in, wstr_base& out, transform_mode mode)
+{
+    str_transform(in, wcslen(in), out, mode);
+}
+
+//------------------------------------------------------------------------------
+void str_transform(const wchar_t* in, size_t len, wstr_base& out, transform_mode mode)
 {
     DWORD mapflags;
 
@@ -48,21 +68,18 @@ void str_transform(const wchar_t* in, uint32 len, wstr_base& out, transform_mode
     default:                        assert(false); return;
     }
 
-    if (len == uint32(-1))
-        len = uint32(wcslen(in));
-
-    out.reserve(len + max<uint32>(len / 10, 10));
-    int32 cch = LCMapStringW(LOCALE_USER_DEFAULT, mapflags, in, len, out.data(), out.size());
+    out.reserve(len + max<size_t>(len / 10, 10));
+    int32 cch = LCMapStringW(LOCALE_USER_DEFAULT, mapflags, in, int32(len), out.data(), int32(out.size()));
     if (!cch)
     {
-        cch = LCMapStringW(LOCALE_USER_DEFAULT, mapflags, in, len, nullptr, 0);
+        cch = LCMapStringW(LOCALE_USER_DEFAULT, mapflags, in, int32(len), nullptr, 0);
         out.reserve(cch + 1);
-        cch = LCMapStringW(LOCALE_USER_DEFAULT, mapflags, in, len, out.data(), out.size());
+        cch = LCMapStringW(LOCALE_USER_DEFAULT, mapflags, in, int32(len), out.data(), int32(out.size()));
         if (!cch)
         {
             out.clear();
             bool title_char = true;
-            for (uint32 i = 0; i < len; ++i)
+            for (size_t i = 0; i < len; ++i)
             {
                 WCHAR c = in[i];
 
@@ -82,7 +99,7 @@ void str_transform(const wchar_t* in, uint32 len, wstr_base& out, transform_mode
                 title_char = !!iswspace(c);
             }
 
-            cch = len;
+            cch = int32(len);
         }
     }
 

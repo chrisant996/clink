@@ -449,11 +449,11 @@ TEST_CASE("Doskey cursor point : multiple commands")
         }
         for (int32 j = 0; j < epilog_len; j++)
         {
-            const int32 from = line.length() - j;
+            const int32 from = int32(line.length()) - j;
             int32 point = from;
             doskey_alias alias;
             doskey.resolve(line.c_str(), alias, &point);
-            const int32 expected = alias.UNITTEST_get_stream().length() - j;
+            const int32 expected = int32(alias.UNITTEST_get_stream().length()) - j;
             REQUIRE(point == expected, [&] () {
                 printf("(epilog)\nFROM %d:\nexpected: %d\nactual:   %d", from, expected, point);
             });
@@ -511,11 +511,11 @@ TEST_CASE("Doskey cursor point : multiple commands")
         }
         for (int32 j = 0; j < epilog_len; j++)
         {
-            const int32 from = line.length() - j;
+            const int32 from = int32(line.length()) - j;
             int32 point = from;
             doskey_alias alias;
             doskey.resolve(line.c_str(), alias, &point);
-            const int32 expected = alias.UNITTEST_get_stream().length() - j;
+            const int32 expected = int32(alias.UNITTEST_get_stream().length()) - j;
             REQUIRE(point == expected, [&] () {
                 printf("(epilog)\nFROM %d:\nexpected: %d\nactual:   %d", from, expected, point);
             });

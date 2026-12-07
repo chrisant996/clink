@@ -5,7 +5,7 @@
 
 class str_base;
 
-typedef void (*vstrlen_func_t)(const char* s, int32 len);
+typedef void (*vstrlen_func_t)(const char* s, size_t len);
 enum ellipsify_mode { INVALID=-1, RIGHT, LEFT, PATH };
 
 int32 ellipsify(const char* in, int32 limit, str_base& out, bool expand_ctrl);

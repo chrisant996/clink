@@ -10,28 +10,55 @@ template <typename T>
 class str_iter_impl
 {
 public:
-    explicit        str_iter_impl(const T* s=(const T*)L"", size_t len=-1);
-    explicit        str_iter_impl(const str_impl<T>& s, size_t len=-1);
+                    str_iter_impl();
+    // Iterate until a NUL terminator.
+    explicit        str_iter_impl(const T* s);
+    explicit        str_iter_impl(const str_impl<T>& s);
+    // Iterate until len characters or a NUL terminator, whichever comes first.
+    explicit        str_iter_impl(const T* s, size_t len);
+    explicit        str_iter_impl(const str_impl<T>& s, size_t len);
                     str_iter_impl(const str_iter_impl<T>& i);
     const T*        get_pointer() const;
     const T*        get_next_pointer();
     void            reset_pointer(const T* ptr);
-    void            truncate(uint32 len);
+    void            truncate(size_t len);
     int32           peek();
     int32           next();
     bool            more() const;
-    uint32          length() const;
+    size_t          length() const;
 
 private:
     const T*        m_ptr;
-    const T*        m_end;
+    const T*        m_end;          // nullptr means until NUL terminator.
 };
+
+//------------------------------------------------------------------------------
+template <typename T> str_iter_impl<T>::str_iter_impl()
+: m_ptr((const T*)L"")
+, m_end(nullptr)
+{
+}
+
+//------------------------------------------------------------------------------
+template <typename T> str_iter_impl<T>::str_iter_impl(const T* s)
+: m_ptr(s)
+, m_end(nullptr)
+{
+}
+
+//------------------------------------------------------------------------------
+template <typename T> str_iter_impl<T>::str_iter_impl(const str_impl<T>& s)
+: m_ptr(s.c_str())
+, m_end(nullptr)
+{
+}
 
 //------------------------------------------------------------------------------
 template <typename T> str_iter_impl<T>::str_iter_impl(const T* s, size_t len)
 : m_ptr(s)
 , m_end(m_ptr + len)
 {
+    assert(len <= INT32_MAX);
 }
 
 //------------------------------------------------------------------------------
@@ -39,6 +66,7 @@ template <typename T> str_iter_impl<T>::str_iter_impl(const str_impl<T>& s, size
 : m_ptr(s.c_str())
 , m_end(m_ptr + len)
 {
+    assert(len <= INT32_MAX);
 }
 
 //------------------------------------------------------------------------------
@@ -73,7 +101,7 @@ template <typename T> void str_iter_impl<T>::reset_pointer(const T* ptr)
 }
 
 //------------------------------------------------------------------------------
-template <typename T> void str_iter_impl<T>::truncate(uint32 len)
+template <typename T> void str_iter_impl<T>::truncate(size_t len)
 {
     assert(m_ptr);
     assert(len <= length());

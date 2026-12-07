@@ -16,7 +16,7 @@ public:
     virtual         ~win_screen_buffer() override;
     virtual void    begin() override;
     virtual void    end() override;
-    virtual void    write(const char* data, int32 length) override;
+    virtual void    write(const char* data, size_t length) override;
     virtual void    flush() override;
     virtual int32   get_columns() const override;
     virtual int32   get_rows() const override;

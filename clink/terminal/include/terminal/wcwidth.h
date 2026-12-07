@@ -31,16 +31,18 @@ private:
 };
 
 //------------------------------------------------------------------------------
-extern "C" uint32 clink_wcswidth(const char* s, uint32 len);
-extern "C" uint32 clink_wcswidth_expandctrl(const char* s, uint32 len);
-uint32 cell_count(const char*, int32 len, int32* end_offset=nullptr);
+extern "C" uint32 clink_wcswidth(const char* s, size_t len);
+extern "C" uint32 clink_wcswidth_expandctrl(const char* s, size_t len);
+uint32 cell_count(const char*, size_t len, size_t* end_offset=nullptr);
 
 //------------------------------------------------------------------------------
 class wcwidth_iter
 {
 public:
-    explicit        wcwidth_iter(const char* s, size_t len=-1);
-    explicit        wcwidth_iter(const str_impl<char>& s, size_t len=-1);
+    explicit        wcwidth_iter(const char* s);
+    explicit        wcwidth_iter(const str_impl<char>& s);
+    explicit        wcwidth_iter(const char* s, size_t len);
+    explicit        wcwidth_iter(const str_impl<char>& s, size_t len);
                     wcwidth_iter(const wcwidth_iter& i);
     char32_t        next();
     void            unnext();
@@ -54,7 +56,7 @@ public:
     const char*     get_pointer() const;
     void            reset_pointer(const char* s);
     bool            more() const;
-    uint32          length() const;
+    size_t          length() const;
 
 private:
     void            consume_emoji_sequence();

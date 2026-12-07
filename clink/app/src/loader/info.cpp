@@ -19,7 +19,7 @@ static void print_info_line(HANDLE h, const char* s)
     {
         wstr<> tmp(s);
         DWORD written;
-        WriteConsoleW(h, tmp.c_str(), tmp.length(), &written, nullptr);
+        WriteConsoleW(h, tmp.c_str(), DWORD(tmp.length()), &written, nullptr);
     }
     else
     {
@@ -75,7 +75,7 @@ static bool is_injected(str_base& module, str_base& version)
 
             get_file_version(module_entry.szExePath, version);
 
-            const uint32 trunc_len = version.length();
+            const size_t trunc_len = version.length();
             version.concat(".", 1);
             if (_strnicmp(CLINK_VERSION_STR, version.c_str(), version.length()) == 0)
             {
@@ -214,7 +214,7 @@ int32 clink_info(int32 argc, char** argv)
             continue;
         }
 
-        int32 base_len = out.length();
+        const size_t base_len = out.length();
 
         for (int32 i = 0; i < sizeof_array(file_names); ++i)
         {

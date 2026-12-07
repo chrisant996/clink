@@ -295,7 +295,7 @@ static uint32 is_alias_word(str_iter& iter, alias_cache* alias_cache)
                            alias_cache->get_alias(tmp.c_str(), tmp2) :
                            os::get_alias(tmp.c_str(), tmp2));
     iter.reset_pointer(orig);
-    return is_alias ? tmp.length() : 0;
+    return is_alias ? uint32(tmp.length()) : 0;
 }
 
 //------------------------------------------------------------------------------

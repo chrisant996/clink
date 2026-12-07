@@ -44,7 +44,8 @@ public:
     bool            empty() const { return m_items.empty(); }
     size_t          size() const { return m_items.size(); }
     const str_moveable& get_line() const { return m_line; }
-    void            set_line(const char* line, int32 length=-1);
+    void            set_line(const char* line);
+    void            set_line(const char* line, size_t length);
     void            add(const char* text, uint32 offset, const char* source,
                         int32 highlight_offset, int32 highlight_length,
                         const char* tooltip, int32 history_index);

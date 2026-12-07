@@ -5,4 +5,4 @@
 #include <core/debugheap.h>
 
 #define __wcswidth clink_wcswidth
-extern "C" uint32 clink_wcswidth(const char* s, uint32 len);
+extern "C" uint32 clink_wcswidth(const char* s, size_t len);

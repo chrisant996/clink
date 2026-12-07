@@ -95,7 +95,7 @@ static bool is_console(HANDLE h)
 }
 
 //------------------------------------------------------------------------------
-static void translate_history_line(str_base& out, const char* in, uint32 len)
+static void translate_history_line(str_base& out, const char* in, size_t len)
 {
     // Translate control characters.
     for (const char* walk = in; len;)
@@ -104,7 +104,7 @@ static void translate_history_line(str_base& out, const char* in, uint32 len)
         while (len && (uint8(*walk) >= 0x20 || *walk == 0x09))
             ++walk, --len;
         if (walk > begin)
-            out.concat(begin, int32(walk - begin));
+            out.concat(begin, walk - begin);
         if (!len)
             break;
         char ctrl[3] = { '^', char(*walk + 'A' - 1) };

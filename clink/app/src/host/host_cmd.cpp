@@ -76,7 +76,7 @@ static setting_str g_admin_title_prefix(
 static bool get_mui_string(int32 id, wstr_base& out)
 {
     DWORD flags = FORMAT_MESSAGE_FROM_HMODULE|FORMAT_MESSAGE_IGNORE_INSERTS;
-    return !!FormatMessageW(flags, nullptr, id, 0, out.data(), out.size(), nullptr);
+    return !!FormatMessageW(flags, nullptr, id, 0, out.data(), DWORD(out.size()), nullptr);
 }
 
 //------------------------------------------------------------------------------
@@ -499,7 +499,7 @@ void host_cmd::add_aliases(bool force)
 }
 
 //------------------------------------------------------------------------------
-void host_cmd::edit_line(wchar_t* chars, int32 max_chars, bool edit)
+void host_cmd::edit_line(wchar_t* chars, size_t max_chars, bool edit)
 {
 #if INCLUDE_DETOURS
     // If debug.log_terminal is set, ensure detour for logging is installed.
@@ -593,7 +593,7 @@ static void finalize_input_line(wstr_base& line, LPDWORD read_in=nullptr)
 
     // Fill in read_in with the resulting length.
     if (read_in)
-        *read_in = line.length();
+        *read_in = DWORD(line.length());
 }
 
 //------------------------------------------------------------------------------
@@ -720,7 +720,7 @@ LReturnReal:
             {
                 DWORD written;
                 HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
-                __Real_WriteConsoleW(h, line.c_str(), line.length(), &written, nullptr);
+                __Real_WriteConsoleW(h, line.c_str(), DWORD(line.length()), &written, nullptr);
             }
             return true;
         }

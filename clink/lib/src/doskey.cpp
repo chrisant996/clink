@@ -89,7 +89,7 @@ fallback:
     // It does. Allocate space and fetch it.
     wstr_moveable wtext;
     wtext.reserve(8192, true/*exact*/);
-    GetConsoleAliasW(walias.data(), wtext.data(), wtext.size(), const_cast<wchar_t*>(shell_name));
+    GetConsoleAliasW(walias.data(), wtext.data(), DWORD(wtext.size()), const_cast<wchar_t*>(shell_name));
     text = wtext.c_str();
 
     // Advance the iterator.
@@ -99,7 +99,7 @@ fallback:
 }
 
 //------------------------------------------------------------------------------
-static const char* find_command_end(const char* command, int32 len)
+static const char* find_command_end(const char* command, size_t len)
 {
     bool quote = false;
     str_iter eat(command, len);
@@ -144,7 +144,7 @@ public:
     struct range_desc
     {
         const TYPE* const   ptr;
-        uint32              count;
+        size_t              count;
     };
 
                             str_stream();
@@ -154,11 +154,11 @@ public:
     uint32                  length() const;
     uint32                  trimmed_length() const;
     void                    collect(str_impl<TYPE>& out);
-    static range_desc       range(TYPE const* ptr, uint32 count);
+    static range_desc       range(TYPE const* ptr, size_t count);
     static range_desc       range(const str_iter_impl<TYPE>& iter);
 
 private:
-    void                    grow(uint32 hint=128);
+    void                    grow(size_t hint=128);
     char* __restrict        m_start;
     char* __restrict        m_end;
     char* __restrict        m_cursor;
@@ -193,12 +193,12 @@ void str_stream::operator << (const range_desc desc)
     if (m_cursor + desc.count >= m_end)
         grow(desc.count);
 
-    for (uint32 i = 0; i < desc.count; ++i, ++m_cursor)
+    for (size_t i = 0; i < desc.count; ++i, ++m_cursor)
         *m_cursor = desc.ptr[i];
 }
 
 //------------------------------------------------------------------------------
-str_stream::range_desc str_stream::range(const TYPE* ptr, uint32 count)
+str_stream::range_desc str_stream::range(const TYPE* ptr, size_t count)
 {
     return { ptr, count };
 }
@@ -232,10 +232,10 @@ void str_stream::collect(str_impl<TYPE>& out)
 }
 
 //------------------------------------------------------------------------------
-void str_stream::grow(uint32 hint)
+void str_stream::grow(size_t hint)
 {
-    hint = (hint + 127) & ~127;
-    uint32 size = int32(m_end - m_start) + hint;
+    hint = (hint + 127) & ~size_t(127);
+    const size_t size = size_t(m_end - m_start) + hint;
     TYPE* next = (TYPE*)realloc(m_start, size * sizeof(TYPE));
     m_cursor = next + (m_cursor - m_start);
     m_end = next + size;
@@ -619,8 +619,8 @@ bool doskey::resolve_impl(str_iter& s, str_stream& out, int32* _point)
     // If the point is still ahead, adjust it by the current command delta.
     if (_point && !point_in_command && *_point >= int32(out_len + command.length()))
     {
-        *_point -= command.length();
-        *_point += out.length() - out_len;
+        *_point -= int32(command.length());
+        *_point += int32(out.length() - out_len);
     }
 
 #ifdef DEBUG_RESOLVEIMPL
@@ -653,7 +653,7 @@ void doskey::resolve(const char* chars, doskey_alias& out, int32* point)
             if (!g_enhanced_doskey.get())
                 break;
             const char* ptr = find_command_end(text.get_pointer(), text.length());
-            const int32 len = int32(ptr - text.get_pointer());
+            const size_t len = size_t(ptr - text.get_pointer());
             stream << str_stream::range(text.get_pointer(), len);
             new (&text) str_iter(ptr, text.length() - len);
         }

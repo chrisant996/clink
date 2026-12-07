@@ -495,7 +495,7 @@ bool recognizer::file_exists(const char* full, str_base& out)
 bool recognizer::search_for_extension(str_base& full, const char* word, str_base& out)
 {
     path::append(full, "");
-    const uint32 trunc = full.length();
+    const size_t trunc = full.length();
 
     path::append(full, word);
     if (has_file_association(full.c_str()))
@@ -763,14 +763,14 @@ recognition recognize_command(const char* line, const char* word, bool quoted, b
     }
 
     str<> tmp2;
-    if (os::expand_env(word, -1, tmp2))
+    if (os::expand_env(word, tmp2))
         word = tmp2.c_str();
 
     if (!*word)
         return recognition::unknown;
 
     // Make sure the recognizer is always dealing with lowercase names.
-    str_transform(word, -1, tmp, transform_mode::lower);
+    str_transform(word, tmp, transform_mode::lower);
     word = tmp.c_str();
 
     // Device names are always unrecognized.
@@ -811,7 +811,7 @@ recognition recognize_command(const char* line, const char* word, bool quoted, b
     // Expand environment variables.
     str<32> expanded;
     const char* orig_word = word;
-    uint32 len = uint32(strlen(word));
+    size_t len = strlen(word);
     if (os::expand_env(word, len, expanded))
     {
         word = expanded.c_str();

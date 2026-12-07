@@ -119,7 +119,7 @@ do_help:
     "   else return old_get(name, descriptive)\n"
     "   end\n"
     "end";
-    static_cast<lua_state&>(lua).do_string(script, -1);
+    static_cast<lua_state&>(lua).do_string(script);
 
     parse_match_colors();
 

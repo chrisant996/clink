@@ -411,7 +411,7 @@ static int32 get_title(lua_State* state)
     wstr<16> title;
     title.reserve(4096);
 
-    DWORD len = GetConsoleTitleW(title.data(), title.size());
+    DWORD len = GetConsoleTitleW(title.data(), DWORD(title.size()));
     if (len || GetLastError() == ERROR_SUCCESS)
     {
         str<> out;
@@ -441,7 +441,7 @@ static int32 get_original_title(lua_State* state)
     wstr<16> title;
     title.reserve(4096);
 
-    DWORD len = GetConsoleOriginalTitleW(title.data(), title.size());
+    DWORD len = GetConsoleOriginalTitleW(title.data(), DWORD(title.size()));
     if (len || GetLastError() == ERROR_SUCCESS)
     {
         str<> out;

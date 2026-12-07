@@ -1053,7 +1053,7 @@ bool line_editor_impl::update_input()
             rollback<bind_resolver::binding*> _(m_pending_binding, &binding);
 
             editor_module::context context = get_context();
-            editor_module::input input = { chord.c_str(), chord.length(), id, m_bind_resolver.more_than(chord.length()), binding.get_params() };
+            editor_module::input input = { chord.c_str(), uint32(chord.length()), id, m_bind_resolver.more_than(uint32(chord.length())), binding.get_params() };
             module->on_input(input, result, context);
 
             if (clink_is_signaled())
@@ -1676,8 +1676,8 @@ bool line_editor_impl::is_key_same(const key_t& prev_key, const char* prev_line,
     if (dbg_get_env_int("DEBUG_KEYSAME"))
     {
         printf("SAME: prev '%.*s' %d,%d,%d,%d vs next '%.*s' %d,%d,%d,%d\n",
-               prev.length(), prev.get_pointer(), prev_key.word_index, prev_key.word_offset, prev_key.word_length, compare_cursor ? prev_key.cursor_pos : 0,
-               next.length(), next.get_pointer(), next_key.word_index, next_key.word_offset, next_key.word_length, compare_cursor ? next_key.cursor_pos : 0);
+               int32(prev.length()), prev.get_pointer(), prev_key.word_index, prev_key.word_offset, prev_key.word_length, compare_cursor ? prev_key.cursor_pos : 0,
+               int32(next.length()), next.get_pointer(), next_key.word_index, next_key.word_offset, next_key.word_length, compare_cursor ? next_key.cursor_pos : 0);
     }
 #endif
     return true;

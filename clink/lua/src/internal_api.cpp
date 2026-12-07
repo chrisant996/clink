@@ -83,7 +83,7 @@ static bool acquire_updater_mutex()
         return true;
 
     wstr<280> mod;
-    const DWORD mod_len = GetModuleFileNameW(nullptr, mod.data(), mod.size());
+    const DWORD mod_len = GetModuleFileNameW(nullptr, mod.data(), DWORD(mod.size()));
     if (!mod_len || mod_len >= mod.size())
         return false;
 
@@ -240,7 +240,7 @@ static void snooze_update_prompt()
     wstr<> snooze;
     time_t until = time(nullptr) + c_snooze_duration;
     snooze.format(L"%u", until);
-    status = RegSetValueExW(hkey, valname.c_str(), 0, REG_SZ, reinterpret_cast<const BYTE*>(snooze.c_str()), snooze.length() * sizeof(*snooze.c_str()));
+    status = RegSetValueExW(hkey, valname.c_str(), 0, REG_SZ, reinterpret_cast<const BYTE*>(snooze.c_str()), DWORD(snooze.length() * sizeof(*snooze.c_str())));
 
     RegCloseKey(hkey);
 }
@@ -259,7 +259,7 @@ static void skip_update(const char* ver)
         return;
 
     wstr<> wver(ver);
-    status = RegSetValueExW(hkey, valname.c_str(), 0, REG_SZ, reinterpret_cast<const BYTE*>(wver.c_str()), wver.length() * sizeof(*wver.c_str()));
+    status = RegSetValueExW(hkey, valname.c_str(), 0, REG_SZ, reinterpret_cast<const BYTE*>(wver.c_str()), DWORD(wver.length() * sizeof(*wver.c_str())));
 
     RegCloseKey(hkey);
 }
@@ -519,7 +519,7 @@ static void format_message_from_system(LONG code, str_base& out, const char* tag
     wmsg.reserve(4096);
 
     const DWORD FMW_flags = FORMAT_MESSAGE_FROM_SYSTEM|FORMAT_MESSAGE_IGNORE_INSERTS;
-    const DWORD cch = FormatMessageW(FMW_flags, 0, code, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), wmsg.data(), wmsg.size(), nullptr);
+    const DWORD cch = FormatMessageW(FMW_flags, 0, code, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), wmsg.data(), DWORD(wmsg.size()), nullptr);
     if (cch && cch < wmsg.size())
     {
         out.clear();
@@ -701,7 +701,7 @@ again:
                 if (sublen && !lhs.more() && (rhs.more() || sublen < 0))
                 {
                     ++offset; // Convert from 0-based to 1-based.
-                    matchlen = (sublen < 0) ? str_len(p) : sublen;
+                    matchlen = (sublen < 0) ? int32(str_len(p)) : sublen;
                     break;
                 }
             }
@@ -793,7 +793,7 @@ static int32 set_suggestion_result(lua_State* state)
     if (!line || !_endword_offset.isnum() || !lua_istable(state, 3))
         return 0;
 
-    const int32 line_len = str_len(line);
+    const int32 line_len = int32(str_len(line));
     const int32 endword_offset = _endword_offset - 1;
     if (endword_offset < 0 || endword_offset > line_len)
         return 0;
@@ -1020,8 +1020,8 @@ static int32 set_install_version(lua_State* state)
     name << L"Clink v" << version.c_str();
 
     bool ok = true;
-    ok = ok && !RegSetValueExW(hkey, L"DisplayName", 0, REG_SZ, reinterpret_cast<const BYTE*>(name.c_str()), (name.length() + 1) * sizeof(*name.c_str()));
-    ok = ok && !RegSetValueExW(hkey, L"DisplayVersion", 0, REG_SZ, reinterpret_cast<const BYTE*>(version.c_str()), (version.length() + 1) * sizeof(*version.c_str()));
+    ok = ok && !RegSetValueExW(hkey, L"DisplayName", 0, REG_SZ, reinterpret_cast<const BYTE*>(name.c_str()), DWORD((name.length() + 1) * sizeof(*name.c_str())));
+    ok = ok && !RegSetValueExW(hkey, L"DisplayVersion", 0, REG_SZ, reinterpret_cast<const BYTE*>(version.c_str()), DWORD((version.length() + 1) * sizeof(*version.c_str())));
     RegCloseKey(hkey);
 
     if (!ok)
@@ -1428,7 +1428,7 @@ again:
         if (result < 0)
         {
             best_offset = uint32(walk - match);
-            best_length = (typed_length < 0) ? str_len(typed) : typed_length;
+            best_length = (typed_length < 0) ? int32(str_len(typed)) : typed_length;
             break;
         }
         else if (result > best_length)
@@ -1436,7 +1436,7 @@ again:
             best_offset = uint32(walk - match);
             best_length = result;
             if (typed_length < 0)
-                typed_length = str_len(typed);
+                typed_length = int32(str_len(typed));
             if (best_length >= typed_length)
                 break;
         }

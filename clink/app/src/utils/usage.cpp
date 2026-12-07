@@ -56,7 +56,7 @@ void maybe_print_logo()
 
         DWORD written;
         wstr<> w(s.c_str());
-        WriteConsoleW(hout, w.c_str(), w.length(), &written, nullptr);
+        WriteConsoleW(hout, w.c_str(), DWORD(w.length()), &written, nullptr);
     }
 }
 

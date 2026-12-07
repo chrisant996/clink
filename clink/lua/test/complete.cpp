@@ -191,7 +191,7 @@ TEST_CASE("Named command completion preserves the prompt")
     class recording_terminal_out : public test_terminal_out
     {
     public:
-        void write(const char* text, int32 length) override { output.concat(text, length); }
+        void write(const char* text, size_t length) override { output.concat(text, length); }
         str<> output;
     } out;
     g_terminal->redirect(&out);

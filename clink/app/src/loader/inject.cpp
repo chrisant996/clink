@@ -86,7 +86,7 @@ static void copy_dll(str_base& dll_path)
 #endif
 
     // Write out origin path to a file so we can backtrack from the cached DLL.
-    int32 target_length = target_path.length();
+    const size_t target_length = target_path.length();
     target_path << ".origin";
     if (always || os::get_path_type(target_path.c_str()) != os::path_type_file)
     {
@@ -104,7 +104,7 @@ static void copy_dll(str_base& dll_path)
         else
         {
             DWORD written;
-            WriteFile(out, dll_path.c_str(), dll_path.length(), &written, nullptr);
+            WriteFile(out, dll_path.c_str(), DWORD(dll_path.length()), &written, nullptr);
             CloseHandle(out);
         }
     }

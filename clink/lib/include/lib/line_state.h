@@ -9,12 +9,19 @@
 #include <vector>
 
 //------------------------------------------------------------------------------
+#ifdef USE_32BIT_WORD_LENGTHS
+typedef uint32 word_length_t;
+#else
+typedef uint16 word_length_t;
+#endif
+
+//------------------------------------------------------------------------------
 struct word
 {
     word() : is_merged_away(false) {} // Everything else is intentionally uninitialized.
     word(uint32 _offset, uint32 _length, bool _command_word, bool _is_cmd_command, bool _is_alias, bool _is_redir_arg, bool _quoted, uint8 _delim);
-    uint32              offset : 16;
-    uint32              length : 16;
+    word_length_t       offset;
+    word_length_t       length;
     bool                command_word : 1;
     bool                is_cmd_command : 1;
     bool                is_alias : 1;
@@ -34,9 +41,9 @@ class line_state
 #endif
 {
 public:
-                        line_state(const char* line, uint32 length, uint32 cursor, uint32 words_limit, uint32 command_offset, uint32 range_offset, uint32 range_length, const words& words);
+                        line_state(const char* line, size_t length, uint32 cursor, uint32 words_limit, uint32 command_offset, uint32 range_offset, uint32 range_length, const words& words);
     const char*         get_line() const;
-    uint32              get_length() const;
+    size_t              get_length() const;
     uint32              get_cursor() const;
     uint32              get_words_limit() const;
     uint32              get_command_offset() const;
@@ -58,7 +65,7 @@ public:
 private:
     const words&        m_words;
     const char*         m_line;
-    uint32              m_length;
+    size_t              m_length;
     uint32              m_cursor;
     uint32              m_words_limit;
     uint32              m_command_offset;

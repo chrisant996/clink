@@ -663,7 +663,7 @@ bool prompt_utils::expand_prompt_codes(const char* in, str_base& out, expand_pro
     {
         while (true)
         {
-            uint32 len = out.length();
+            size_t len = out.length();
             if (!len)
                 break;
             len--;

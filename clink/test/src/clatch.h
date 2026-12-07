@@ -325,7 +325,7 @@ void fail(const char* expr, const char* file, int32 line, callback&& cb)
 #define REQUIRE_LUA_DO_STRING(lua, script)\
     do {\
         str<> errmsg;\
-        REQUIRE(lua.do_string(script, -1, &errmsg), [&]() {\
+        REQUIRE(lua.do_string(script, &errmsg), [&]() {\
             puts(errmsg.length() ? errmsg.c_str() : "<no error message>");\
         });\
     } while (0)

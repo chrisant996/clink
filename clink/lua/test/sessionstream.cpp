@@ -72,7 +72,7 @@ TEST_CASE("Lua sessionstream")
     ;
 
     str<> errmsg;
-    REQUIRE(lua.do_string(main_script, -1, &errmsg, "main_script"), [&]() {
+    REQUIRE(lua.do_string(main_script, &errmsg, "main_script"), [&]() {
         puts(errmsg.length() ? errmsg.c_str() : "<no error message>");
     });
 

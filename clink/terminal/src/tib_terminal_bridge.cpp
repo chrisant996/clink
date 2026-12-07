@@ -518,7 +518,7 @@ void tib_terminal_bridge::write(const char* text, size_t len)
 
     suppress_implicit_write_console_logging no_log;
 
-    m_out->write(text, int32(len));
+    m_out->write(text, len);
     m_out->flush();
 }
 

@@ -93,7 +93,7 @@ struct test_history_db
 
     uint32 get_master_tag_size() const
     {
-        return m_master_ctag.size();
+        return uint32(m_master_ctag.size());
     }
 
     void set_min_compact_threshold(size_t threshold)
@@ -339,7 +339,7 @@ TEST_CASE("history db")
             char c = 'a';
             while (iter.next(line))
             {
-                int32 line_length = line.length();
+                size_t line_length = line.length();
                 REQUIRE(line_length == 1 || line_length == 2);
 
                 REQUIRE(line.get_pointer()[0] == c++);

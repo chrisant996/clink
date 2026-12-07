@@ -568,7 +568,7 @@ static void concat_key_string(int32 i, str<32>& keyseq)
 }
 
 //------------------------------------------------------------------------------
-bool translate_keyseq(const char* keyseq, uint32 len, char** key_name, bool friendly, int32& sort)
+bool translate_keyseq(const char* keyseq, size_t len, char** key_name, bool friendly, int32& sort)
 {
     static const char ctrl_map[] = "@abcdefghijklmnopqrstuvwxyz[\\]^_";
 
@@ -586,7 +586,7 @@ bool translate_keyseq(const char* keyseq, uint32 len, char** key_name, bool frie
         tmp << "\"";
 
         uint32 comma_threshold = 0;
-        for (uint32 i = 0; i < len; i++)
+        for (size_t i = 0; i < len; i++)
         {
             if (!i && len == 2 && keyseq[0] == 0x1b && keyseq[1] != 0x1b)
             {
@@ -1157,7 +1157,7 @@ static void pad_with_spaces(str_base& str, uint32 pad_to)
 static void append_key_macro(str_base& s, const char* macro, const int32 limit)
 {
     const int32 limit_ellipsis = limit - ellipsis_cells;
-    int32 truncate_len = 0;
+    size_t truncate_len = 0;
     int32 count = 0;
 
     wcwidth_iter iter(macro);
@@ -1753,7 +1753,7 @@ static bool funcmac_dumper_internal(tib::editor_context& ctx, bool macros, bool 
                     if (explicit_arg)
                     {
                         const char* start = entry->key_name;
-                        uint32 len = str_len(start);
+                        size_t len = str_len(start);
                         if (*start == '"' && len > 2 && start[len - 1] == '"')
                         {
                             ++start;

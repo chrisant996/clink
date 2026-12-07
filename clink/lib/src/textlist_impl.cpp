@@ -161,7 +161,7 @@ static int32 make_column(const char* in, const char* end, str_base& out)
     int32 cells = 0;
 
     ecma48_state state;
-    ecma48_iter iter(in, state, end ? int32(end - in) : -1);
+    ecma48_iter iter = end ? ecma48_iter(in, state, size_t(end - in)) : ecma48_iter(in, state);
     while (const ecma48_code& code = iter.next())
         if (code.get_type() == ecma48_code::type_chars)
         {
@@ -2535,7 +2535,7 @@ bool standalone_input::update_input()
             rollback<bind_resolver::binding*> _(m_pending_binding, &binding);
 
             module::context context = get_context();
-            module::input input = { chord.c_str(), chord.length(), id, m_bind_resolver.more_than(chord.length()), binding.get_params() };
+            module::input input = { chord.c_str(), uint32(chord.length()), id, m_bind_resolver.more_than(uint32(chord.length())), binding.get_params() };
             module->on_input(input, result, context);
 
             if (clink_is_signaled())

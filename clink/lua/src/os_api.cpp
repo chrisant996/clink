@@ -785,7 +785,7 @@ static bool glob_next(lua_State* state, globber& globber, str_base& parent, int3
 #ifdef S_ISLNK
         if (S_ISLNK(info.st_mode))
         {
-            uint32 len = parent.length();
+            const size_t len = parent.length();
             path::append(parent, file.c_str());
 
             add_type_tag(type, "link");
@@ -3144,7 +3144,7 @@ os_stringresult:
         {
             wstr<> translationPath;
             translationPath.format(L"\\StringFileInfo\\%04x%04x\\", bestBest->wLanguage, bestBest->wCodePage);
-            const uint32 len_translationPath = translationPath.length();
+            const size_t len_translationPath = translationPath.length();
 
             static const struct {
                 const WCHAR* stringName;

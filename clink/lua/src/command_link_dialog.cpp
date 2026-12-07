@@ -244,11 +244,11 @@ INT_PTR command_link_dialog::dlgproc(UINT msg, WPARAM wParam, LPARAM lParam)
 
                     RECT rcText = rcCtl;
                     const HFONT hfontOld = SelectFont(hdc, m_hfont_normal);
-                    DrawText(hdc, m_message.c_str(), m_message.length(), &rcText, DT_CALCRECT|DT_WORDBREAK);
+                    DrawText(hdc, m_message.c_str(), int32(m_message.length()), &rcText, DT_CALCRECT|DT_WORDBREAK);
                     if (rcText.bottom < rcCtl.bottom)
                     {
                         rcText = rcCtl;
-                        DrawText(hdc, m_message.c_str(), m_message.length(), &rcText, DT_CALCRECT|DT_SINGLELINE);
+                        DrawText(hdc, m_message.c_str(), int32(m_message.length()), &rcText, DT_CALCRECT|DT_SINGLELINE);
                     }
                     SelectFont(hdc, hfontOld);
 
@@ -436,12 +436,12 @@ void command_link_dialog::custom_draw(NMCUSTOMDRAW const* pnm, uint32 index)
             const int32 modeBkOld = SetBkMode(pnm->hdc, TRANSPARENT);
             const HFONT hfontOld = SelectFont(pnm->hdc, m_hfont_bold);
 
-            DrawText(pnm->hdc, choice.m_caption1.c_str(), choice.m_caption1.length(), &rc, DT_SINGLELINE);
+            DrawText(pnm->hdc, choice.m_caption1.c_str(), int32(choice.m_caption1.length()), &rc, DT_SINGLELINE);
 
             rc.top += m_cy_bold;
             SelectFont(pnm->hdc, m_hfont_normal);
 
-            DrawTextW(pnm->hdc, choice.m_caption2.c_str(), choice.m_caption2.length(), &rc, DT_END_ELLIPSIS|DT_SINGLELINE|DT_NOPREFIX);
+            DrawTextW(pnm->hdc, choice.m_caption2.c_str(), int32(choice.m_caption2.length()), &rc, DT_END_ELLIPSIS|DT_SINGLELINE|DT_NOPREFIX);
 
             SelectFont(pnm->hdc, hfontOld);
             SetBkMode(pnm->hdc, modeBkOld);

@@ -70,7 +70,7 @@ int32 ellipsify(const char* in, int32 limit, str_base& out, bool expand_ctrl)
                 if (truncate_visible < 0 && visible_len + clen > limit - ellipsis_cells)
                 {
                     truncate_visible = visible_len;
-                    truncate_bytes = out.length();
+                    truncate_bytes = int32(out.length());
                 }
                 if (visible_len + clen > limit)
                 {
@@ -140,7 +140,7 @@ no_truncate:
         return total_cells;
     }
 
-    const int32 e_len = _ellipsis ? str_len(_ellipsis) : ellipsis_len;
+    const size_t e_len = _ellipsis ? str_len(_ellipsis) : ellipsis_len;
     const int32 e_cells = _ellipsis ? cell_count(_ellipsis) : ellipsis_cells;
     const char* const e = _ellipsis ? _ellipsis : ellipsis;
 
@@ -165,7 +165,7 @@ no_truncate:
                     if (truncate_visible < 0 && visible_len + clen > limit - e_cells)
                     {
                         truncate_visible = visible_len;
-                        truncate_bytes = out.length();
+                        truncate_bytes = int32(out.length());
                     }
                     if (visible_len + clen > limit)
                     {
@@ -203,7 +203,7 @@ no_truncate:
             struct run
             {
                 int32   index;
-                int32   length;
+                size_t  length;
                 int32   cells;
                 bool    chars;
             };

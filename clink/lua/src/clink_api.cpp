@@ -380,9 +380,6 @@ static int32 get_screen_info(lua_State* state)
 //------------------------------------------------------------------------------
 static int32 map_string(lua_State* state, transform_mode mode)
 {
-    const char* string;
-    int32 length;
-
     // Check we've got at least one argument...
     if (lua_gettop(state) == 0)
         return 0;
@@ -391,8 +388,8 @@ static int32 map_string(lua_State* state, transform_mode mode)
     if (!lua_isstring(state, 1))
         return 0;
 
-    string = lua_tostring(state, 1);
-    length = (int32)strlen(string);
+    const char* string = lua_tostring(state, 1);
+    size_t length = strlen(string);
 
     str<> text;
     if (length)

@@ -57,7 +57,7 @@ static LONG WINAPI exception_filter(EXCEPTION_POINTERS* info)
     if (GetConsoleMode(h, &dummy))
     {
         DWORD written;
-        WriteConsoleW(h, wpath.c_str(), wpath.length(), &written, nullptr);
+        WriteConsoleW(h, wpath.c_str(), DWORD(wpath.length()), &written, nullptr);
     }
     else
     {

@@ -18,16 +18,16 @@ class wstr_base;
 //------------------------------------------------------------------------------
 inline bool     is_null_or_empty(const char* s)                        { return !s || !*s; }
 inline bool     is_null_or_empty(const wchar_t* s)                     { return !s || !*s; }
-inline uint32   str_len(const char* s)                                 { return uint32(strlen(s)); }
-inline uint32   str_len(const wchar_t* s)                              { return uint32(wcslen(s)); }
+inline size_t   str_len(const char* s)                                 { return strlen(s); }
+inline size_t   str_len(const wchar_t* s)                              { return wcslen(s); }
 inline void     str_ncat(char* d, const char* s, size_t n)             { strncat(d, s, n); }
 inline void     str_ncat(wchar_t* d, const wchar_t* s, size_t n)       { wcsncat(d, s, n); }
 inline int32    str_cmp(const char* l, const char* r)                  { return strcmp(r, l); }
 inline int32    str_cmp(const wchar_t* l, const wchar_t* r)            { return wcscmp(r, l); }
 inline int32    str_icmp(const char* l, const char* r)                 { return stricmp(r, l); }
 inline int32    str_icmp(const wchar_t* l, const wchar_t* r)           { return wcsicmp(r, l); }
-inline int32    vsnprint(char* d, int32 n, const char* f, va_list a)        { return vsnprintf(d, n, f, a); }
-inline int32    vsnprint(wchar_t* d, int32 n, const wchar_t* f, va_list a)  { return _vsnwprintf(d, n, f, a); }
+inline int32    vsnprint(char* d, size_t n, const char* f, va_list a)        { return vsnprintf(d, n, f, a); }
+inline int32    vsnprint(wchar_t* d, size_t n, const wchar_t* f, va_list a)  { return _vsnwprintf(d, n, f, a); }
 inline const char*    str_chr(const char* s, int32 c)                  { return (c & ~0xff) ? nullptr : strchr(s, c); }
 inline const wchar_t* str_chr(const wchar_t* s, int32 c)               { return wcschr(s, wchar_t(c)); }
 inline const char*    str_rchr(const char* s, int32 c)                 { return (c & ~0xff) ? nullptr : strrchr(s, c); }
@@ -35,11 +35,11 @@ inline const wchar_t* str_rchr(const wchar_t* s, int32 c)              { return 
 inline const char*    str_or_empty(const char* s)                      { return s ? s : ""; }
 inline const wchar_t* str_or_empty(const wchar_t* s)                   { return s ? s : L""; }
 
-uint32 char_count(const char*);
-uint32 char_count(const wchar_t*);
+size_t char_count(const char*);
+size_t char_count(const wchar_t*);
 
-void make_spaces(uint32 num, str_base& out);
-void concat_spaces(str_base& str, uint32 num);
+void make_spaces(size_t num, str_base& out);
+void concat_spaces(str_base& str, size_t num);
 
 //------------------------------------------------------------------------------
 template <typename TYPE>
@@ -47,35 +47,36 @@ class str_impl
 {
 public:
     typedef TYPE        char_t;
-    typedef uint16      size_type;
+    typedef size_t      size_type;
 
-                        str_impl(TYPE* data, uint32 size);
+                        str_impl(TYPE* data, size_t size);
                         str_impl(const str_impl&) = delete;
                         ~str_impl();
-    void                attach(TYPE* data, uint32 size);
-    bool                reserve(uint32 size, bool exact = false);
+    void                attach(TYPE* data, size_t size);
+    bool                reserve(size_t size, bool exact = false);
     TYPE*               data();
     const TYPE*         c_str() const;
-    uint32              size() const;
+    size_t              size() const;
     bool                is_growable() const;
-    uint32              length() const;
-    uint32              char_count() const;
+    size_t              length() const;
+    size_t              char_count() const;
     void                clear();
     bool                empty() const;
-    void                truncate(uint32 length);
+    void                truncate(size_t length);
     void                trim();
     int32               first_of(int32 c) const;
     int32               last_of(int32 c) const;
     bool                equals(const TYPE* rhs) const;
     bool                iequals(const TYPE* rhs) const;
     bool                copy(const TYPE* src);
-    bool                concat(const TYPE* src, int32 n=-1);
-    bool                concat_no_truncate(const TYPE* src, int32 n);
+    bool                concat(const TYPE* src);
+    bool                concat(const TYPE* src, size_t n);
+    bool                concat_no_truncate(const TYPE* src, size_t n);
     bool                format(const TYPE* format, ...);
     bool                vformat(const TYPE* format, va_list args);
     bool                format_append(const TYPE* format, ...);
     bool                vformat_append(const TYPE* format, va_list args);
-    TYPE                operator [] (uint32 i) const;
+    TYPE                operator [] (size_t i) const;
     str_impl&           operator << (const TYPE* rhs);
     template <int32 I>
     str_impl&           operator << (const TYPE (&rhs)[I]);
@@ -87,7 +88,7 @@ protected:
     void                set_growable(bool state=true);
     str_impl&           operator = (str_impl&&) noexcept;
     bool                owns_ptr() const;
-    void                reset_not_owned(TYPE* data, uint32 size);
+    void                reset_not_owned(TYPE* data, size_t size);
     void                free_data();
 
 private:
@@ -105,7 +106,7 @@ protected:
 
 //------------------------------------------------------------------------------
 template <typename TYPE>
-str_impl<TYPE>::str_impl(TYPE* data, uint32 size)
+str_impl<TYPE>::str_impl(TYPE* data, size_t size)
 : m_data(data)
 , m_size(size)
 , m_length(0)
@@ -130,7 +131,7 @@ str_impl<TYPE>::str_impl(str_impl&& s) noexcept
 
 //------------------------------------------------------------------------------
 template <typename TYPE>
-void str_impl<TYPE>::attach(TYPE* data, uint32 size)
+void str_impl<TYPE>::attach(TYPE* data, size_t size)
 {
     if (is_growable())
     {
@@ -157,7 +158,7 @@ void str_impl<TYPE>::set_growable(bool state)
 
 //------------------------------------------------------------------------------
 template <typename TYPE>
-bool str_impl<TYPE>::reserve(uint32 new_size, bool exact)
+bool str_impl<TYPE>::reserve(size_t new_size, bool exact)
 {
     if (!exact)
         new_size++;
@@ -169,16 +170,10 @@ bool str_impl<TYPE>::reserve(uint32 new_size, bool exact)
         return false;
 
     if (!exact)
-        new_size = (new_size + 63) & ~63;
+        new_size = (new_size + 63) & ~size_t(63);
 
-    const int32 old_size = m_size;
+    const size_t old_size = m_size;
     m_size = new_size;
-    if (m_size != new_size)
-    {
-        // Overflow!
-        m_size = old_size;
-        return false;
-    }
 
     TYPE* new_data = (TYPE*)malloc(new_size * sizeof(TYPE));
     memcpy(new_data, c_str(), old_size * sizeof(TYPE));
@@ -224,7 +219,7 @@ const TYPE* str_impl<TYPE>::c_str() const
 
 //------------------------------------------------------------------------------
 template <typename TYPE>
-uint32 str_impl<TYPE>::size() const
+size_t str_impl<TYPE>::size() const
 {
     return m_size;
 }
@@ -238,7 +233,7 @@ bool str_impl<TYPE>::is_growable() const
 
 //------------------------------------------------------------------------------
 template <typename TYPE>
-uint32 str_impl<TYPE>::length() const
+size_t str_impl<TYPE>::length() const
 {
     if (!m_length)
         m_length = str_len(c_str());
@@ -248,7 +243,7 @@ uint32 str_impl<TYPE>::length() const
 
 //------------------------------------------------------------------------------
 template <typename TYPE>
-uint32 str_impl<TYPE>::char_count() const
+size_t str_impl<TYPE>::char_count() const
 {
     return ::char_count(c_str());
 }
@@ -270,7 +265,7 @@ bool str_impl<TYPE>::empty() const
 
 //------------------------------------------------------------------------------
 template <typename TYPE>
-void str_impl<TYPE>::truncate(uint32 pos)
+void str_impl<TYPE>::truncate(size_t pos)
 {
     if (pos >= m_size)
         return;
@@ -296,7 +291,7 @@ void str_impl<TYPE>::trim()
     if (end < m_data + m_size)
     {
         *end = '\0';
-        m_length = size_type(end - pos);
+        m_length = size_t(end - pos);
     }
 
     while (pos < end)
@@ -308,7 +303,7 @@ void str_impl<TYPE>::trim()
 
     if (pos > m_data)
     {
-        m_length -= size_type(pos - m_data);
+        m_length -= size_t(pos - m_data);
         memmove(m_data, pos, (m_length + 1) * sizeof(m_data[0]));
     }
 }
@@ -353,20 +348,29 @@ bool str_impl<TYPE>::copy(const TYPE* src)
 
 //------------------------------------------------------------------------------
 template <typename TYPE>
-bool str_impl<TYPE>::concat(const TYPE* src, int32 n)
+bool str_impl<TYPE>::concat(const TYPE* src)
 {
     if (src == nullptr)
         return false;
 
-    if (n < 0)
-        n = str_len(src);
+    return concat(src, str_len(src));
+}
 
-    int32 len = length();
+//------------------------------------------------------------------------------
+template <typename TYPE>
+bool str_impl<TYPE>::concat(const TYPE* src, size_t n)
+{
+    if (src == nullptr)
+        return false;
+
+    assert(n <= INT32_MAX);
+
+    const size_t len = length();
     reserve(len + n);
 
-    int32 remaining = m_size - len - 1;
+    size_t remaining = m_size - len - 1;
 
-    bool truncated = (remaining < n);
+    const bool truncated = (remaining < n);
     if (!truncated)
         remaining = n;
 
@@ -382,7 +386,7 @@ bool str_impl<TYPE>::concat(const TYPE* src, int32 n)
         TYPE* dst = m_data + len;
         while (remaining-- && *src)
             *(dst++) = *(src++);
-        m_length = uint32(dst - m_data);
+        m_length = size_t(dst - m_data);
         m_data[m_length] = '\0';
     }
 
@@ -391,19 +395,19 @@ bool str_impl<TYPE>::concat(const TYPE* src, int32 n)
 
 //------------------------------------------------------------------------------
 template <typename TYPE>
-bool str_impl<TYPE>::concat_no_truncate(const TYPE* src, int32 n)
+bool str_impl<TYPE>::concat_no_truncate(const TYPE* src, size_t n)
 {
     if (src == nullptr)
-        return false;
-    if (n < 0)
         return false;
     if (n == 0)
         return true;
 
-    int32 len = length();
+    assert(n <= INT32_MAX);
+
+    const size_t len = length();
     reserve(len + n);
 
-    int32 remaining = m_size - len - 1;
+    const size_t remaining = m_size - len - 1;
     if (remaining < n)
         return false;
 
@@ -452,30 +456,30 @@ inline bool str_impl<TYPE>::format_append(const TYPE* format, ...)
 template <>
 inline bool str_impl<char>::vformat_append(const char* format, va_list args)
 {
-    const int32 orig_len = length();
+    const size_t orig_len = length();
     assert(orig_len < m_size);
     int32 len = vsnprint(m_data + orig_len, m_size - orig_len, format, args);
     assert(len >= 0); // Compiler should comply with spec.
-    if (orig_len + len >= int32(m_size) && reserve(orig_len + len))
+    if (orig_len + len >= m_size && reserve(orig_len + len))
     {
         len = vsnprint(m_data + orig_len, m_size - orig_len, format, args);
         assert(orig_len + len < m_size);
         assert(!m_data[orig_len + len]);
     }
-    len += orig_len;
+    const ptrdiff_t total = ptrdiff_t(orig_len) + len;
 
     m_data[m_size - 1] = '\0';
     m_length = 0;
     assert(str_len(m_data) < m_size);
 
-    return (!len || (uint32)len < m_size);
+    return (!total || size_t(total) < m_size);
 }
 
 //------------------------------------------------------------------------------
 template <>
 inline bool str_impl<wchar_t>::vformat_append(const wchar_t* format, va_list args)
 {
-    const uint32 orig_len = length();
+    const size_t orig_len = length();
     assert(orig_len < m_size);
     int32 len = vsnprint(m_data + orig_len, m_size - 1 - orig_len, format, args);
     if (len < 0 && is_growable())
@@ -490,18 +494,18 @@ inline bool str_impl<wchar_t>::vformat_append(const wchar_t* format, va_list arg
             assert(!m_data[orig_len + len]);
         }
     }
-    len += orig_len;
+    const ptrdiff_t total = ptrdiff_t(orig_len) + len;
 
     m_data[m_size - 1] = '\0';
     m_length = 0;
     assert(str_len(m_data) < m_size);
 
-    return (!len || (uint32)len < m_size);
+    return (!total || size_t(total) < m_size);
 }
 
 //------------------------------------------------------------------------------
 template <typename TYPE>
-TYPE str_impl<TYPE>::operator [] (uint32 i) const
+TYPE str_impl<TYPE>::operator [] (size_t i) const
 {
     return (i < length()) ? c_str()[i] : 0;
 }
@@ -559,7 +563,7 @@ bool str_impl<TYPE>::owns_ptr() const
 
 //------------------------------------------------------------------------------
 template <typename TYPE>
-void str_impl<TYPE>::reset_not_owned(TYPE* data, uint32 size)
+void str_impl<TYPE>::reset_not_owned(TYPE* data, size_t size)
 {
     // reset_not_owned() can be used to repair this back into a reusable state
     // after invoking operator=(str_impl&&).
@@ -574,17 +578,17 @@ void str_impl<TYPE>::reset_not_owned(TYPE* data, uint32 size)
 //------------------------------------------------------------------------------
 template <typename T> class str_iter_impl;
 
-int32 to_utf8(class str_base& out, const wchar_t* utf16);
-int32 to_utf8(class str_base& out, const wchar_t* utf16, int32 len);
-int32 to_utf8(class str_base& out, str_iter_impl<wchar_t>& iter);
-int32 to_utf8(char* out, int32 max_count, const wchar_t* utf16);
-int32 to_utf8(char* out, int32 max_count, str_iter_impl<wchar_t>& iter);
+size_t to_utf8(class str_base& out, const wchar_t* utf16);
+size_t to_utf8(class str_base& out, const wchar_t* utf16, size_t len);
+size_t to_utf8(class str_base& out, str_iter_impl<wchar_t>& iter);
+size_t to_utf8(char* out, size_t max_count, const wchar_t* utf16);
+size_t to_utf8(char* out, size_t max_count, str_iter_impl<wchar_t>& iter);
 
-int32 to_utf16(class wstr_base& out, const char* utf8);
-int32 to_utf16(class wstr_base& out, const char* utf8, int32 len);
-int32 to_utf16(class wstr_base& out, str_iter_impl<char>& iter);
-int32 to_utf16(wchar_t* out, int32 max_count, const char* utf8);
-int32 to_utf16(wchar_t* out, int32 max_count, str_iter_impl<char>& iter);
+size_t to_utf16(class wstr_base& out, const char* utf8);
+size_t to_utf16(class wstr_base& out, const char* utf8, size_t len);
+size_t to_utf16(class wstr_base& out, str_iter_impl<char>& iter);
+size_t to_utf16(wchar_t* out, size_t max_count, const char* utf8);
+size_t to_utf16(wchar_t* out, size_t max_count, str_iter_impl<char>& iter);
 
 
 
@@ -593,9 +597,9 @@ class str_base : public str_impl<char>
 {
 public:
     template <int32 I>  str_base(char (&data)[I]) : str_impl<char>(data, I - 1) {}
-                        str_base(char* data, int32 size) : str_impl<char>(data, size) {}
+                        str_base(char* data, size_t size) : str_impl<char>(data, size) {}
                         str_base(const str_base&)         = delete;
-    int32               from_utf16(const wchar_t* utf16)  { clear(); return to_utf8(*this, utf16); }
+    size_t              from_utf16(const wchar_t* utf16)  { clear(); return to_utf8(*this, utf16); }
     void                operator = (const char* value)    { copy(value); }
     void                operator = (const wchar_t* value) { from_utf16(value); }
     void                operator = (const str_base& rhs)  = delete;
@@ -609,9 +613,9 @@ class wstr_base : public str_impl<wchar_t>
 {
 public:
     template <int32 I>  wstr_base(wchar_t (&data)[I]) : str_impl<wchar_t>(data, I - 1) {}
-                        wstr_base(wchar_t* data, int32 size) : str_impl<wchar_t>(data, size) {}
+                        wstr_base(wchar_t* data, size_t size) : str_impl<wchar_t>(data, size) {}
                         wstr_base(const wstr_base&)       = delete;
-    int32               from_utf8(const char* utf8)       { clear(); return to_utf16(*this, utf8); }
+    size_t              from_utf8(const char* utf8)       { clear(); return to_utf16(*this, utf8); }
     using               str_impl<wchar_t>::operator =;
     void                operator = (const wchar_t* value) { copy(value); }
     void                operator = (const char* value)    { from_utf8(value); }
@@ -665,7 +669,7 @@ str<COUNT, GROWABLE>& str<COUNT, GROWABLE>::operator = (str<COUNT, GROWABLE>&& r
     assert(GROWABLE == rhs.is_growable());
     if (rhs.owns_ptr())
     {
-        const int32 len = rhs.length();
+        const size_t len = rhs.length();
         attach(rhs.data(), rhs.size());
         rhs.reset_not_owned(rhs.m_data, COUNT);
         rhs.truncate(0);
@@ -688,7 +692,7 @@ wstr<COUNT, GROWABLE>& wstr<COUNT, GROWABLE>::operator = (wstr<COUNT, GROWABLE>&
     assert(GROWABLE == rhs.is_growable());
     if (rhs.owns_ptr())
     {
-        const int32 len = rhs.length();
+        const size_t len = rhs.length();
         attach(rhs.data(), rhs.size());
         rhs.reset_not_owned(rhs.m_data, COUNT);
         rhs.truncate(0);
@@ -751,11 +755,8 @@ private:
 
 
 //------------------------------------------------------------------------------
-template <typename T> void concat_strip_quotes(str_impl<T>& out, const T* in, uint32 len=-1)
+template <typename T> void concat_strip_quotes(str_impl<T>& out, const T* in, size_t len)
 {
-    if (len == uint32(-1))
-        len = uint32(strlen(in));
-
     // Strip quotes while concatenating.  This may seem surprising, but it's a
     // technique lifted from CMD, and it works well.
     out.reserve(out.length() + len);
@@ -770,7 +771,7 @@ template <typename T> void concat_strip_quotes(str_impl<T>& out, const T* in, ui
             len--;
         }
 
-        out.concat(append, uint32(in - append));
+        out.concat(append, size_t(in - append));
 
         while (len && *in == '"')
         {
@@ -778,4 +779,9 @@ template <typename T> void concat_strip_quotes(str_impl<T>& out, const T* in, ui
             len--;
         }
     }
+}
+
+template <typename T> void concat_strip_quotes(str_impl<T>& out, const T* in)
+{
+    concat_strip_quotes(out, in, str_len(in));
 }

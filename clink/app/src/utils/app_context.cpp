@@ -89,7 +89,7 @@ bool set_installed_scripts(const char* in)
     if (status != ERROR_SUCCESS)
         return false;
 
-    status = RegSetValueExW(hkey, L"InstalledScripts", 0, REG_SZ, reinterpret_cast<const BYTE*>(out.c_str()), out.length() * sizeof(*out.c_str()));
+    status = RegSetValueExW(hkey, L"InstalledScripts", 0, REG_SZ, reinterpret_cast<const BYTE*>(out.c_str()), DWORD(out.length() * sizeof(*out.c_str())));
     RegCloseKey(hkey);
     if (status != ERROR_SUCCESS)
         return false;

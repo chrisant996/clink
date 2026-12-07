@@ -177,7 +177,13 @@ void suggestions::clear(uint32 generation_id)
 }
 
 //------------------------------------------------------------------------------
-void suggestions::set_line(const char* line, int32 length)
+void suggestions::set_line(const char* line)
+{
+    m_line.concat(line);
+}
+
+//------------------------------------------------------------------------------
+void suggestions::set_line(const char* line, size_t length)
 {
     m_line.concat(line, length);
 }

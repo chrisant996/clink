@@ -53,10 +53,8 @@ bool pack_match(char* buffer, size_t packed_size,
                 const char* display, const char* description,
                 char append_char, uint8 flags)
 {
-#ifdef DEBUG
     assert(match || display);
     const char* const orig_buffer = buffer;
-#endif
 
     // No match is ok (because display is required), but empty match is not.
     if (match && !*match)
@@ -83,6 +81,10 @@ bool pack_match(char* buffer, size_t packed_size,
 
     // Display.
     appended = append_string_into_buffer(buffer, display);
+
+    // match_extra stores the display and description offsets as 16 bits.
+    if (size_t(buffer - orig_buffer) > UINT16_MAX)
+        return false;
 
     // Description.  Must append empty string even when no description,
     // because do_popup_list expects 3 nul terminated strings.
@@ -189,8 +191,10 @@ bool matches_lookaside::add(const char* match)
     assert(is_magic);
     len += 4;
 #endif
+    const size_t description_offset = len + strlen(match + len) + 1;
+    assert(description_offset <= UINT16_MAX); // Guaranteed by pack_match().
     extra->display_offset = static_cast<unsigned short>(len);
-    extra->description_offset = static_cast<unsigned short>(len + strlen(match + len) + 1);
+    extra->description_offset = static_cast<unsigned short>(description_offset);
 
     m_map.emplace(key, extra);
     return true;

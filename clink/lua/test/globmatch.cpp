@@ -26,7 +26,7 @@ static bool run_test(lua_state& lua, const char** data, const char** expected_re
     while (*data)
     {
         tmp = *(data++);
-        for (uint32 i = tmp.length(); i--;)
+        for (size_t i = tmp.length(); i--;)
             if (tmp.c_str()[i] == '/')
                 tmp.data()[i] = '\\';
         s << "[=[" << tmp.c_str() << "]=],";

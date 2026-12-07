@@ -16,7 +16,7 @@ void set_ctrl_wakeup_mask(uint32 mask)
 }
 
 //------------------------------------------------------------------------------
-template<class T> void strip_wakeup_chars_worker(T* chars, uint32 max_chars)
+template<class T> void strip_wakeup_chars_worker(T* chars, size_t max_chars)
 {
     if (!max_chars)
         return;
@@ -53,13 +53,13 @@ void strip_wakeup_chars(wchar_t* chars, uint32 max_chars)
 //------------------------------------------------------------------------------
 void strip_wakeup_chars(str_base& out)
 {
-    uint32 max_chars = out.length();
+    const size_t max_chars = out.length();
     strip_wakeup_chars_worker(out.data(), max_chars);
 }
 
 //------------------------------------------------------------------------------
 void strip_wakeup_chars(wstr_base& out)
 {
-    uint32 max_chars = out.length();
+    const size_t max_chars = out.length();
     strip_wakeup_chars_worker(out.data(), max_chars);
 }

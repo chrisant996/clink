@@ -55,7 +55,7 @@ int32 input_echo(int32 argc, char** argv)
         if (GetConsoleMode(hout, &dummy))
         {
             keyboard_info.concat(L"\r\n");
-            WriteConsoleW(hout, keyboard_info.c_str(), keyboard_info.length(), &dummy, nullptr);
+            WriteConsoleW(hout, keyboard_info.c_str(), DWORD(keyboard_info.length()), &dummy, nullptr);
         }
         else
         {

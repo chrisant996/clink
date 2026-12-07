@@ -32,12 +32,13 @@ extern "C" uint32 cell_count(const char* in)
 }
 
 //------------------------------------------------------------------------------
-uint32 cell_count(const char* in, int32 len, int32* end_offset)
+// A len of size_t(-1) means until a NUL terminator; tib uses that convention.
+uint32 cell_count(const char* in, size_t len, size_t* end_offset)
 {
     uint32 count = 0;
 
     ecma48_state state;
-    ecma48_iter iter(in, state, len);
+    ecma48_iter iter = (len == size_t(-1)) ? ecma48_iter(in, state) : ecma48_iter(in, state, len);
     while (const ecma48_code& code = iter.next())
     {
         if (code.get_type() != ecma48_code::type_chars)
@@ -47,7 +48,7 @@ uint32 cell_count(const char* in, int32 len, int32* end_offset)
     }
 
     if (end_offset)
-        *end_offset = int32(iter.get_pointer() - in);
+        *end_offset = size_t(iter.get_pointer() - in);
 
     return count;
 }
@@ -59,9 +60,9 @@ static bool in_range(int32 value, int32 left, int32 right)
 }
 
 //------------------------------------------------------------------------------
-static void strip_code_terminator(const char*& ptr, int32& len)
+static void strip_code_terminator(const char*& ptr, size_t& len)
 {
-    if (len <= 0)
+    if (!len)
         return;
 
     if (ptr[len - 1] == 0x07)
@@ -71,7 +72,7 @@ static void strip_code_terminator(const char*& ptr, int32& len)
 }
 
 //------------------------------------------------------------------------------
-static void strip_code_quotes(const char*& ptr, int32& len)
+static void strip_code_quotes(const char*& ptr, size_t& len)
 {
     if (len < 2)
         return;
@@ -172,7 +173,7 @@ bool ecma48_code::decode_osc(osc& out) const
         {
             // Strip the terminator and optional quotes.
             const char* ptr = iter.get_pointer();
-            int32 len = iter.length();
+            size_t len = iter.length();
             strip_code_terminator(ptr, len);
             strip_code_quotes(ptr, len);
 
@@ -214,7 +215,7 @@ bool ecma48_code::decode_osc(osc& out) const
                     int32 c = iter.next();
                     if (!c || c == 0x07 || (c == 0x1b && iter.peek() == 0x5c))
                     {
-                        int32 len = int32(end - ptr);
+                        size_t len = size_t(end - ptr);
                         strip_code_quotes(ptr, len);
 
                         wstr<> name;
@@ -224,7 +225,7 @@ bool ecma48_code::decode_osc(osc& out) const
                         to_utf16(name, tmpi);
                         DWORD needed = GetEnvironmentVariableW(name.c_str(), 0, 0);
                         value.reserve(needed);
-                        needed = GetEnvironmentVariableW(name.c_str(), value.data(), value.size());
+                        needed = GetEnvironmentVariableW(name.c_str(), value.data(), DWORD(value.size()));
 
                         if (needed < value.size())
                             to_utf8(out.output, value.c_str(), needed);
@@ -272,7 +273,16 @@ bool ecma48_code::get_c1_str(str_base& out) const
 
 
 //------------------------------------------------------------------------------
-ecma48_iter::ecma48_iter(const char* s, ecma48_state& state, int32 len)
+ecma48_iter::ecma48_iter(const char* s, ecma48_state& state)
+: m_iter(s)
+, m_code(state.code)
+, m_state(state)
+, m_nested_cmd_str(0)
+{
+}
+
+//------------------------------------------------------------------------------
+ecma48_iter::ecma48_iter(const char* s, ecma48_state& state, size_t len)
 : m_iter(s, len)
 , m_code(state.code)
 , m_state(state)
@@ -337,7 +347,7 @@ const ecma48_code& ecma48_iter::next()
         m_code.m_length = m_state.buffer.length();
     }
     else
-        m_code.m_length = int32(m_iter.get_pointer() - m_code.get_pointer());
+        m_code.m_length = size_t(m_iter.get_pointer() - m_code.get_pointer());
 
     m_state.reset();
 

@@ -173,7 +173,7 @@ failed:
             goto failed;
         }
 
-        estimate = s_normaliz.NormalizeString(norm, in.c_str(), -1, tmp.data(), tmp.size());
+        estimate = s_normaliz.NormalizeString(norm, in.c_str(), -1, tmp.data(), int32(tmp.size()));
         if (estimate >= 0)
             break;
 
@@ -241,7 +241,7 @@ static int32 isnormalized(lua_State* state)
     }
 
     wstr_moveable in(text);
-    BOOL ret = s_normaliz.IsNormalizedString(norm, in.c_str(), in.length());
+    BOOL ret = s_normaliz.IsNormalizedString(norm, in.c_str(), int32(in.length()));
     DWORD err = GetLastError();
 
     lua_pushboolean(state, !!ret);
@@ -348,7 +348,7 @@ static int32 from_codepage(lua_State* state)
     wstr_moveable tmp;
     tmp.reserve(len + 32); // Add 32 for slop, just in case.
 
-    len = MultiByteToWideChar(cp, flags, s, -1, tmp.data(), tmp.size());
+    len = MultiByteToWideChar(cp, flags, s, -1, tmp.data(), int32(tmp.size()));
     if (len <= 0)
         return 0;
 
@@ -390,7 +390,7 @@ static int32 to_codepage(lua_State* state)
     str_moveable out;
     out.reserve(len + 32); // Add 32 for slop, just in case.
 
-    len = WideCharToMultiByte(cp, 0, tmp.c_str(), -1, out.data(), out.size(), nullptr, nullptr);
+    len = WideCharToMultiByte(cp, 0, tmp.c_str(), -1, out.data(), int32(out.size()), nullptr, nullptr);
     if (len <= 0)
         return 0;
 

@@ -13,22 +13,22 @@
 template <typename TYPE>
 struct builder
 {
-                builder(TYPE* data, int32 max_length);
-                ~builder()                            { if (start && start <= end) *write = '\0'; }
+                builder(TYPE* data, size_t max_length);
+                ~builder()                            { if (start && end) *write = '\0'; }
     bool        truncated() const                     { return (start && write >= end); }
-    int32       get_written() const                   { return int32(write - start); }
+    size_t      get_written() const                   { return size_t(write - start); }
     builder&    operator << (int32 value);
     TYPE*       write;
     const TYPE* start;
-    const TYPE* end;
+    const TYPE* end;                                  // nullptr when max_length is 0.
 };
 
 //------------------------------------------------------------------------------
 template <typename TYPE>
-builder<TYPE>::builder(TYPE* data, int32 max_length)
+builder<TYPE>::builder(TYPE* data, size_t max_length)
 : write(data)
 , start(data)
-, end(data + max_length - 1)
+, end((data && max_length) ? data + max_length - 1 : nullptr)
 {
 }
 
@@ -63,7 +63,7 @@ builder<char>& builder<char>::operator << (int32 value)
 
 
 //------------------------------------------------------------------------------
-int32 to_utf8(char* out, int32 max_count, wstr_iter& iter)
+size_t to_utf8(char* out, size_t max_count, wstr_iter& iter)
 {
     // See to_utf16() for explanation about the disabled WideCharToMultiByte
     // implementation below.
@@ -71,19 +71,19 @@ int32 to_utf8(char* out, int32 max_count, wstr_iter& iter)
     // First try to use the OS function because it's fast.  Leave room to
     // terminate the string.
 
-    int32 len = WideCharToMultiByte(CP_UTF8, 0, iter.get_pointer(), iter.length(), out, max<int32>(max_count - 1, 0), nullptr, nullptr);
+    const int32 len = WideCharToMultiByte(CP_UTF8, 0, iter.get_pointer(), int32(iter.length()), out, int32(max_count ? max_count - 1 : 0), nullptr, nullptr);
     if (!out || !max_count)
     {
         iter.reset_pointer(iter.get_pointer() + iter.length());
-        return len;
+        return size_t(len);
     }
 
     if (len || !iter.length())
     {
-        assert(len < max_count); // Should be guaranteed by max_count - 1 above.
+        assert(size_t(len) < max_count); // Should be guaranteed by max_count - 1 above.
         out[len] = '\0';
         iter.reset_pointer(iter.get_pointer() + iter.length());
-        return len;
+        return size_t(len);
     }
 
     // Some error occurred.  Use our own implementation because it can convert
@@ -129,21 +129,21 @@ int32 to_utf8(char* out, int32 max_count, wstr_iter& iter)
 }
 
 //------------------------------------------------------------------------------
-int32 to_utf8(char* out, int32 max_count, const wchar_t* utf16)
+size_t to_utf8(char* out, size_t max_count, const wchar_t* utf16)
 {
     wstr_iter iter(utf16);
     return to_utf8(out, max_count, iter);
 }
 
 //------------------------------------------------------------------------------
-int32 to_utf8(str_base& out, str_iter_impl<wchar_t>& utf16)
+size_t to_utf8(str_base& out, str_iter_impl<wchar_t>& utf16)
 {
-    int32 length = out.length();
+    const size_t length = out.length();
 
     if (out.is_growable())
     {
         str_iter_impl<wchar_t> calc_needed(utf16.get_pointer(), utf16.length());
-        int32 needed = to_utf8(nullptr, 0, calc_needed);
+        const size_t needed = to_utf8(nullptr, 0, calc_needed);
         out.reserve(length + needed);
     }
 
@@ -151,14 +151,14 @@ int32 to_utf8(str_base& out, str_iter_impl<wchar_t>& utf16)
 }
 
 //------------------------------------------------------------------------------
-int32 to_utf8(str_base& out, const wchar_t* utf16)
+size_t to_utf8(str_base& out, const wchar_t* utf16)
 {
     wstr_iter iter(utf16);
     return to_utf8(out, iter);
 }
 
 //------------------------------------------------------------------------------
-int32 to_utf8(str_base& out, const wchar_t* utf16, int32 len)
+size_t to_utf8(str_base& out, const wchar_t* utf16, size_t len)
 {
     wstr_iter iter(utf16, len);
     return to_utf8(out, iter);
@@ -167,7 +167,7 @@ int32 to_utf8(str_base& out, const wchar_t* utf16, int32 len)
 
 
 //------------------------------------------------------------------------------
-int32 to_utf16(wchar_t* out, int32 max_count, str_iter& iter)
+size_t to_utf16(wchar_t* out, size_t max_count, str_iter& iter)
 {
     // This function was making the test program very slow in debug builds.  But
     // that was because the match pipeline was sorting during generation even
@@ -179,19 +179,19 @@ int32 to_utf16(wchar_t* out, int32 max_count, str_iter& iter)
     // First try to use the OS function because it's faster.  Leave room to
     // terminate the string.
 
-    int32 len = MultiByteToWideChar(CP_UTF8, 0, iter.get_pointer(), iter.length(), out, max<int32>(max_count - 1, 0));
+    const int32 len = MultiByteToWideChar(CP_UTF8, 0, iter.get_pointer(), int32(iter.length()), out, int32(max_count ? max_count - 1 : 0));
     if (!out || !max_count)
     {
         iter.reset_pointer(iter.get_pointer() + iter.length());
-        return len;
+        return size_t(len);
     }
 
     if (len || !iter.length())
     {
-        assert(len < max_count); // Should be guaranteed by max_count - 1 above.
+        assert(size_t(len) < max_count); // Should be guaranteed by max_count - 1 above.
         out[len] = '\0';
         iter.reset_pointer(iter.get_pointer() + iter.length());
-        return len;
+        return size_t(len);
     }
 
     // Some error occurred.  Use our own implementation because it can convert
@@ -213,21 +213,21 @@ int32 to_utf16(wchar_t* out, int32 max_count, str_iter& iter)
 }
 
 //------------------------------------------------------------------------------
-int32 to_utf16(wchar_t* out, int32 max_count, const char* utf8)
+size_t to_utf16(wchar_t* out, size_t max_count, const char* utf8)
 {
     str_iter iter(utf8);
     return to_utf16(out, max_count, iter);
 }
 
 //------------------------------------------------------------------------------
-int32 to_utf16(wstr_base& out, str_iter_impl<char>& utf8)
+size_t to_utf16(wstr_base& out, str_iter_impl<char>& utf8)
 {
-    int32 length = out.length();
+    const size_t length = out.length();
 
     if (out.is_growable())
     {
         str_iter_impl<char> calc_needed(utf8.get_pointer(), utf8.length());
-        int32 needed = to_utf16(nullptr, 0, calc_needed);
+        const size_t needed = to_utf16(nullptr, 0, calc_needed);
         out.reserve(length + needed);
     }
 
@@ -235,14 +235,14 @@ int32 to_utf16(wstr_base& out, str_iter_impl<char>& utf8)
 }
 
 //------------------------------------------------------------------------------
-int32 to_utf16(wstr_base& out, const char* utf8)
+size_t to_utf16(wstr_base& out, const char* utf8)
 {
     str_iter iter(utf8);
     return to_utf16(out, iter);
 }
 
 //------------------------------------------------------------------------------
-int32 to_utf16(wstr_base& out, const char* utf8, int32 len)
+size_t to_utf16(wstr_base& out, const char* utf8, size_t len)
 {
     str_iter iter(utf8, len);
     return to_utf16(out, iter);

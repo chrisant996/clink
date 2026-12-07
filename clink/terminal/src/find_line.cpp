@@ -89,7 +89,7 @@ int32 find_line(HANDLE h, const CONSOLE_SCREEN_BUFFER_INFO& csbi,
             {
                 str_transform(chars_buffer, len, tmp, transform_mode::lower);
                 line_text = tmp.c_str();
-                len = tmp.length();
+                len = DWORD(tmp.length());
             }
 
             if (regex)
@@ -118,7 +118,7 @@ int32 find_line(HANDLE h, const CONSOLE_SCREEN_BUFFER_INFO& csbi,
                 const wchar_t* found = wcsstr(chars_buffer, find.c_str());
                 found_text = !!found;
                 start_found = int32(found - chars_buffer);
-                len_found = find.length();
+                len_found = int32(find.length());
             }
         }
 

@@ -144,7 +144,7 @@ void list_installed_scripts()
     str_tokeniser tokens(list.c_str(), ";");
     str_iter token;
     while (tokens.next(token))
-        printf("%.*s\n", token.length(), token.get_pointer());
+        printf("%.*s\n", int32(token.length()), token.get_pointer());
 }
 
 //------------------------------------------------------------------------------
@@ -230,7 +230,7 @@ int32 uninstallscripts(int32 argc, char** argv)
         str_tokeniser tokens(list.c_str(), ";");
         str_iter token;
         while (tokens.next(token))
-            printf("Script path '%.*s' uninstalled.\n", token.length(), token.get_pointer());
+            printf("Script path '%.*s' uninstalled.\n", int32(token.length()), token.get_pointer());
         return 0;
     }
 

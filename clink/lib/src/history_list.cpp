@@ -258,7 +258,7 @@ failed:
         if (substring)
         {
             const char* begin = line;
-            size_t length = -1;
+            const char* end = nullptr;
             if (first)
             {
                 str_iter caret(line + min<int32>(m_caret, str_len(line)));
@@ -266,7 +266,7 @@ failed:
                 {
                     if (!next)
                         caret.next();
-                    length = caret.get_pointer() - line;
+                    end = caret.get_pointer();
                 }
                 else
                 {
@@ -276,7 +276,7 @@ failed:
                 }
             }
 
-            for (str_iter iter(begin, length); iter.more(); iter.next())
+            for (str_iter iter = end ? str_iter(begin, end - begin) : str_iter(begin); iter.more(); iter.next())
             {
                 const auto pos = int32(iter.get_pointer() - line);
                 // Bound candidate starts, but let matches extend past the bound.

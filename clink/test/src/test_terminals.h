@@ -28,8 +28,10 @@ public:
     virtual bool    send_terminal_request(const char* request, const char* prefix, const char* final, str_base& out, uint32 timeout1, uint32 timeout2) override;
     virtual key_tester* set_key_tester(key_tester* keys) override;
 
-    void            set_input(const char* input, int32 length=-1);
-    void            push_input(const char* input, int32 length=-1);
+    void            set_input(const char* input);
+    void            set_input(const char* input, size_t length);
+    void            push_input(const char* input);
+    void            push_input(const char* input, size_t length);
 
 private:
     int32           m_began = 0;
@@ -45,7 +47,7 @@ class test_terminal_out
 public:
     virtual void    begin() override {}
     virtual void    end() override {}
-    virtual void    write(const char* chars, int32 length) override;
+    virtual void    write(const char* chars, size_t length) override;
     virtual void    flush() override {}
     virtual int32   get_columns() const override { return 80; }
     virtual int32   get_rows() const override { return max<int32>(25, uint32(m_lines.size())); }

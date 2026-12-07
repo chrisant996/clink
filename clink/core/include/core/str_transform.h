@@ -19,5 +19,7 @@ enum transform_mode : int32
 };
 
 //------------------------------------------------------------------------------
-void str_transform(const char* in, uint32 len, str_base& out, transform_mode mode);
-void str_transform(const wchar_t* in, uint32 len, wstr_base& out, transform_mode mode);
+void str_transform(const char* in, str_base& out, transform_mode mode);
+void str_transform(const char* in, size_t len, str_base& out, transform_mode mode);
+void str_transform(const wchar_t* in, wstr_base& out, transform_mode mode);
+void str_transform(const wchar_t* in, size_t len, wstr_base& out, transform_mode mode);

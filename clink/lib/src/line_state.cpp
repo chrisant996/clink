@@ -16,8 +16,8 @@ static bool s_can_strip_quotes = false;
 
 //------------------------------------------------------------------------------
 word::word(uint32 _offset, uint32 _length, bool _command_word, bool _is_cmd_command, bool _is_alias, bool _is_redir_arg, bool _quoted, uint8 _delim)
-: offset(_offset)
-, length(_length)
+: offset(word_length_t(_offset))
+, length(word_length_t(_length))
 , command_word(_command_word)
 , is_cmd_command(_is_cmd_command)
 , is_alias(_is_alias)
@@ -26,12 +26,14 @@ word::word(uint32 _offset, uint32 _length, bool _command_word, bool _is_cmd_comm
 , quoted(_quoted)
 , delim(_delim)
 {
+    assert(offset == _offset);
+    assert(length == _length);
 }
 
 //------------------------------------------------------------------------------
 line_state::line_state(
     const char* line,
-    uint32 length,
+    size_t length,
     uint32 cursor,
     uint32 words_limit,
     uint32 command_offset,
@@ -67,7 +69,7 @@ const char* line_state::get_line() const
 }
 
 //------------------------------------------------------------------------------
-uint32 line_state::get_length() const
+size_t line_state::get_length() const
 {
     return m_length;
 }

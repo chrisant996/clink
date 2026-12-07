@@ -4,7 +4,7 @@
 #pragma once
 
 //------------------------------------------------------------------------------
-template <typename T> uint32 str_hash_impl(const T* in, uint32 length)
+template <typename T> uint32 str_hash_impl(const T* in, size_t length)
 {
     uint32 hash = 5381;
 
@@ -19,13 +19,25 @@ template <typename T> uint32 str_hash_impl(const T* in, uint32 length)
 }
 
 //------------------------------------------------------------------------------
-inline uint32 str_hash(const char* in, int32 length=-1)
+inline uint32 str_hash(const char* in)
+{
+    return str_hash_impl<char>(in, SIZE_MAX);
+}
+
+//------------------------------------------------------------------------------
+inline uint32 str_hash(const char* in, size_t length)
 {
     return str_hash_impl<char>(in, length);
 }
 
 //------------------------------------------------------------------------------
-inline uint32 wstr_hash(const wchar_t* in, int32 length=-1)
+inline uint32 wstr_hash(const wchar_t* in)
+{
+    return str_hash_impl<wchar_t>(in, SIZE_MAX);
+}
+
+//------------------------------------------------------------------------------
+inline uint32 wstr_hash(const wchar_t* in, size_t length)
 {
     return str_hash_impl<wchar_t>(in, length);
 }

@@ -12,7 +12,7 @@ static void strip_line_endings(str_base& line)
 {
     while (line.length() > 0)
     {
-        const uint32 len_minus_one = (line.length() - 1);
+        const size_t len_minus_one = (line.length() - 1);
         const char c = line.c_str()[len_minus_one];
         if (c != '\r' && c != '\n')
             break;

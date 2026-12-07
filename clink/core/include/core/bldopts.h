@@ -49,6 +49,11 @@
 //#define WIDE_HORZ_SCROLL_MARKERS
 
 //------------------------------------------------------------------------------
+// Define to store word offsets and lengths as 32 bits instead of 16 bits (see
+// word_length_t in line_state.h).
+#define USE_32BIT_WORD_LENGTHS
+
+//------------------------------------------------------------------------------
 // Debugging options.
 #ifdef DEBUG
 //#define TRACE_ASSERT_STACK

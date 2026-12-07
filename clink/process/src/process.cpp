@@ -145,7 +145,7 @@ bool process::get_file_name(str_base& out, HMODULE module) const
     if (func != nullptr)
     {
         wstr<280> tmp;
-        DWORD len = func(handle, module, tmp.data(), tmp.size());
+        DWORD len = func(handle, module, tmp.data(), DWORD(tmp.size()));
         if (len && len < tmp.size())
         {
             tmp.truncate(len);
@@ -342,7 +342,7 @@ remote_result process::inject_module(const char* dll_path, process_wait_callback
     pe_info::funcptr_t func = kernel32.get_export("LoadLibraryW");
 
     wstr<280> wpath(dll_path);
-    return remote_call_internal(func, callback, remote_call_default, wpath.data(), wpath.length() * sizeof(wchar_t));
+    return remote_call_internal(func, callback, remote_call_default, wpath.data(), int32(wpath.length() * sizeof(wchar_t)));
 }
 
 //------------------------------------------------------------------------------

@@ -292,11 +292,11 @@ static bool search_path(wstr_base& out, const wchar_t* file)
 
     wstr_moveable wpath;
     {
-        int32 len = GetEnvironmentVariableW(L"PATH", nullptr, 0);
+        DWORD len = GetEnvironmentVariableW(L"PATH", nullptr, 0);
         if (len)
         {
             wpath.reserve(len);
-            len = GetEnvironmentVariableW(L"PATH", wpath.data(), wpath.size());
+            len = GetEnvironmentVariableW(L"PATH", wpath.data(), DWORD(wpath.size()));
         }
     }
 
@@ -309,7 +309,7 @@ static bool search_path(wstr_base& out, const wchar_t* file)
     const wchar_t* current = wpath.c_str();
     while ((current = __acrt_wgetpath(current, buffer.data(), buffer.size() - 1)) != 0)
     {
-        uint32 len = buffer.length();
+        const size_t len = buffer.length();
         if (len && !path::is_separator(buffer.c_str()[len - 1]))
         {
             if (!buffer.concat(L"\\"))
@@ -552,10 +552,9 @@ int32 get_path_type(const char* path)
 }
 
 //------------------------------------------------------------------------------
-int32 get_drive_type(const char* _path, uint32 len)
+static int32 get_drive_type(str_iter& path)
 {
     wstr<280> wpath;
-    str_iter path(_path, len);
     to_utf16(wpath, path);
     UINT type = GetDriveTypeW(wpath.c_str());
     switch (type)
@@ -568,6 +567,20 @@ int32 get_drive_type(const char* _path, uint32 len)
     case DRIVE_RAMDISK:         return drive_type_ramdisk;
     default:                    return drive_type_unknown;
     }
+}
+
+//------------------------------------------------------------------------------
+int32 get_drive_type(const char* _path)
+{
+    str_iter path(_path);
+    return get_drive_type(path);
+}
+
+//------------------------------------------------------------------------------
+int32 get_drive_type(const char* _path, size_t len)
+{
+    str_iter path(_path, len);
+    return get_drive_type(path);
 }
 
 //------------------------------------------------------------------------------
@@ -617,7 +630,7 @@ nomem:
         goto clear_out;
     }
 
-    const DWORD dwUsed = GetCurrentDirectoryW(wdir.size(), wdir.data());
+    const DWORD dwUsed = GetCurrentDirectoryW(DWORD(wdir.size()), wdir.data());
     if (!dwUsed)
         goto error;
     if (dwUsed >= dwNeeded)
@@ -713,7 +726,7 @@ bool copy(const char* src_path, const char* dest_path)
 bool get_temp_dir(str_base& out)
 {
     wstr<280> wout;
-    uint32 size = GetTempPathW(wout.size(), wout.data());
+    const DWORD size = GetTempPathW(DWORD(wout.size()), wout.data());
     if (!size)
     {
 error:
@@ -724,7 +737,7 @@ error:
     if (size >= wout.size())
     {
         wout.reserve(size);
-        if (!GetTempPathW(wout.size(), wout.data()))
+        if (!GetTempPathW(DWORD(wout.size()), wout.data()))
             goto error;
     }
 
@@ -758,7 +771,7 @@ FILE* create_temp_file(str_base* out, const char* _prefix, const char* _ext, tem
 
     // Remember the base path and prefix length.
     wstr<> wpath(path.c_str());
-    uint32 base_len = wpath.length();
+    const size_t base_len = wpath.length();
 
     // Open mode.
     str<16> mode("w+");
@@ -825,13 +838,12 @@ FILE* create_temp_file(str_base* out, const char* _prefix, const char* _ext, tem
 }
 
 //------------------------------------------------------------------------------
-bool expand_env(const char* in, uint32 in_len, str_base& out, int32* point)
+static bool expand_env(const char* in, str_iter& iter, str_base& out, int32* point)
 {
     bool expanded = false;
 
     out.clear();
 
-    str_iter iter(in, in_len);
     while (iter.more())
     {
         const char* start = iter.get_pointer();
@@ -873,9 +885,9 @@ bool expand_env(const char* in, uint32 in_len, str_base& out, int32* point)
                 {
                     const int32 replaced_end = int32(iter.get_pointer() - in);
                     if (*point <= replaced_end)
-                        *point = offset + value.length();
+                        *point = offset + int32(value.length());
                     else
-                        *point += value.length() - (replaced_end - offset);
+                        *point += int32(value.length()) - (replaced_end - offset);
                 }
             }
             else
@@ -887,6 +899,20 @@ LLiteral:
     }
 
     return expanded;
+}
+
+//------------------------------------------------------------------------------
+bool expand_env(const char* in, str_base& out, int32* point)
+{
+    str_iter iter(in);
+    return expand_env(in, iter, out, point);
+}
+
+//------------------------------------------------------------------------------
+bool expand_env(const char* in, size_t in_len, str_base& out, int32* point)
+{
+    str_iter iter(in, in_len);
+    return expand_env(in, iter, out, point);
 }
 
 //------------------------------------------------------------------------------
@@ -941,7 +967,7 @@ bool get_env(const char* name, str_base& out)
 
     wstr<> wvalue;
     wvalue.reserve(len);
-    len = GetEnvironmentVariableW(wname.c_str(), wvalue.data(), wvalue.size());
+    len = GetEnvironmentVariableW(wname.c_str(), wvalue.data(), DWORD(wvalue.size()));
 
     out.reserve(len);
     out = wvalue.c_str();
@@ -988,7 +1014,7 @@ bool get_alias(const char* name, str_base& out)
     // Get the alias (aka. doskey macro).
     wstr<32> buffer;
     buffer.reserve(8191);
-    if (GetConsoleAliasW(alias_name.data(), buffer.data(), buffer.size(), const_cast<wchar_t*>(s_shell_name)) == 0)
+    if (GetConsoleAliasW(alias_name.data(), buffer.data(), DWORD(buffer.size()), const_cast<wchar_t*>(s_shell_name)) == 0)
     {
         map_errno();
         return false;
@@ -1029,12 +1055,12 @@ bool get_short_path_name(const char* path, str_base& out)
 
     out.clear();
 
-    uint32 len = GetShortPathNameW(wpath.c_str(), nullptr, 0);
+    DWORD len = GetShortPathNameW(wpath.c_str(), nullptr, 0);
     if (len)
     {
         wstr<> wout;
         wout.reserve(len);
-        len = GetShortPathNameW(wpath.c_str(), wout.data(), wout.size() - 1);
+        len = GetShortPathNameW(wpath.c_str(), wout.data(), DWORD(wout.size() - 1));
         if (len)
             to_utf8(out, wout.c_str(), wout.length());
     }
@@ -1055,12 +1081,12 @@ bool get_long_path_name(const char* path, str_base& out)
 
     out.clear();
 
-    uint32 len = GetLongPathNameW(wpath.c_str(), nullptr, 0);
+    DWORD len = GetLongPathNameW(wpath.c_str(), nullptr, 0);
     if (len)
     {
         wstr<> wout;
         wout.reserve(len);
-        len = GetLongPathNameW(wpath.c_str(), wout.data(), wout.size() - 1);
+        len = GetLongPathNameW(wpath.c_str(), wout.data(), DWORD(wout.size() - 1));
         if (len)
             to_utf8(out, wout.c_str(), wout.length());
     }
@@ -1075,20 +1101,19 @@ bool get_long_path_name(const char* path, str_base& out)
 }
 
 //------------------------------------------------------------------------------
-bool get_full_path_name(const char* _path, str_base& out, uint32 len)
+static bool get_full_path_name(str_iter& path, str_base& out)
 {
     wstr<> wpath;
-    str_iter path(_path, len);
     to_utf16(wpath, path);
 
     out.clear();
 
-    len = GetFullPathNameW(wpath.c_str(), 0, nullptr, nullptr);
+    DWORD len = GetFullPathNameW(wpath.c_str(), 0, nullptr, nullptr);
     if (len)
     {
         wstr<> wout;
         wout.reserve(len);
-        len = GetFullPathNameW(wpath.c_str(), wout.size() - 1, wout.data(), nullptr);
+        len = GetFullPathNameW(wpath.c_str(), DWORD(wout.size() - 1), wout.data(), nullptr);
         if (len)
             to_utf8(out, wout.c_str(), wout.length());
     }
@@ -1103,6 +1128,20 @@ bool get_full_path_name(const char* _path, str_base& out, uint32 len)
     }
 
     return true;
+}
+
+//------------------------------------------------------------------------------
+bool get_full_path_name(const char* _path, str_base& out)
+{
+    str_iter path(_path);
+    return get_full_path_name(path, out);
+}
+
+//------------------------------------------------------------------------------
+bool get_full_path_name(const char* _path, str_base& out, size_t len)
+{
+    str_iter path(_path, len);
+    return get_full_path_name(path, out);
 }
 
 //------------------------------------------------------------------------------
@@ -1350,7 +1389,7 @@ HANDLE spawn_internal(const char* command, const char* cwd, HANDLE hStdin, HANDL
         if (len)
         {
             comspec.reserve(len);
-            len = GetEnvironmentVariableW(L"COMSPEC", comspec.data(), comspec.size());
+            len = GetEnvironmentVariableW(L"COMSPEC", comspec.data(), DWORD(comspec.size()));
             if (len)
                 cmd_exe = comspec.c_str();
         }
@@ -1731,7 +1770,7 @@ bool disambiguate_abbreviated_path(const char*& in, str_base& out)
         }
 
         // Append star to check for ambiguous matches.
-        const uint32 committed = disambiguated.length();
+        const size_t committed = disambiguated.length();
         disambiguated << wnext << L"*";
 
         // Lookup in file system.

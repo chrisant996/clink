@@ -130,7 +130,7 @@ extern setting_bool g_debug_log_output_callstacks;
 #endif
 
 //------------------------------------------------------------------------------
-static bool has_erase_in_line(const char* text, uint32 len)
+static bool has_erase_in_line(const char* text, size_t len)
 {
     ecma48_state state;
     ecma48_iter iter(text, state, len);
@@ -165,9 +165,8 @@ static void tputs(const char* s)
 }
 
 //------------------------------------------------------------------------------
-static void append_expand_ctrl(tib::cstring& out, const char* in, uint32 len=-1)
+static void append_expand_ctrl(tib::cstring& out, wcwidth_iter& iter)
 {
-    wcwidth_iter iter(in, len);
     while (const uint32 c = iter.next())
     {
         if (iter.character_wcwidth_signed() < 0)
@@ -182,6 +181,20 @@ static void append_expand_ctrl(tib::cstring& out, const char* in, uint32 len=-1)
             out.append(iter.character_pointer(), iter.character_length());
         }
     }
+}
+
+//------------------------------------------------------------------------------
+static void append_expand_ctrl(tib::cstring& out, const char* in)
+{
+    wcwidth_iter iter(in);
+    append_expand_ctrl(out, iter);
+}
+
+//------------------------------------------------------------------------------
+static void append_expand_ctrl(tib::cstring& out, const char* in, size_t len)
+{
+    wcwidth_iter iter(in, len);
+    append_expand_ctrl(out, iter);
 }
 
 //------------------------------------------------------------------------------
@@ -294,7 +307,7 @@ class measure_columns
 public:
     enum measure_mode { print, resize };
                     measure_columns(measure_mode mode, uint32 width=0);
-    void            measure(const char* text, uint32 len, bool is_prompt);
+    void            measure(const char* text, size_t len, bool is_prompt);
     void            measure(const char* text, bool is_prompt);
     void            apply_join_count(const measure_columns& mc);
     void            reset_column() { m_col = 0; }
@@ -303,6 +316,7 @@ public:
     bool            get_force_wrap() const { return m_force_wrap; }
     bool            has_autowrap_at_end() const { return m_has_autowrap_at_end; }
 private:
+    void            measure(ecma48_iter& iter, bool is_prompt);
     const measure_mode m_mode;
     const uint32    m_width;
     int32           m_col = 0;
@@ -320,10 +334,24 @@ measure_columns::measure_columns(measure_mode mode, uint32 width)
 }
 
 //------------------------------------------------------------------------------
-void measure_columns::measure(const char* text, uint32 length, bool is_prompt)
+void measure_columns::measure(const char* text, size_t length, bool is_prompt)
 {
     ecma48_state state;
     ecma48_iter iter(text, state, length);
+    measure(iter, is_prompt);
+}
+
+//------------------------------------------------------------------------------
+void measure_columns::measure(const char* text, bool is_prompt)
+{
+    ecma48_state state;
+    ecma48_iter iter(text, state);
+    measure(iter, is_prompt);
+}
+
+//------------------------------------------------------------------------------
+void measure_columns::measure(ecma48_iter& iter, bool is_prompt)
+{
     const char* last_lf = nullptr;
     bool wrapped = false;
     m_has_autowrap_at_end = false;
@@ -436,31 +464,42 @@ ctrl_char:
 }
 
 //------------------------------------------------------------------------------
-void measure_columns::measure(const char* text, bool is_prompt)
-{
-    return measure(text, -1, is_prompt);
-}
-
-//------------------------------------------------------------------------------
 void measure_columns::apply_join_count(const measure_columns& mc)
 {
     m_join_count = mc.m_join_count;
 }
 
 //------------------------------------------------------------------------------
-COORD measure_readline_display(const char* prompt, const char* buffer, uint32 len)
+static COORD measure_readline_display(const char* prompt, const char* buffer, const size_t* len)
 {
     measure_columns mc(measure_columns::print);
 
     if (prompt)
         mc.measure(prompt, true);
     if (buffer)
-        mc.measure(buffer, len, false);
+    {
+        if (len)
+            mc.measure(buffer, *len, false);
+        else
+            mc.measure(buffer, false);
+    }
 
     COORD ret;
     ret.X = mc.get_column();
     ret.Y = mc.get_line_count();
     return ret;
+}
+
+//------------------------------------------------------------------------------
+COORD measure_readline_display(const char* prompt, const char* buffer)
+{
+    return measure_readline_display(prompt, buffer, nullptr);
+}
+
+//------------------------------------------------------------------------------
+COORD measure_readline_display(const char* prompt, const char* buffer, size_t len)
+{
+    return measure_readline_display(prompt, buffer, &len);
 }
 
 //------------------------------------------------------------------------------

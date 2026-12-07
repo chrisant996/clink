@@ -77,9 +77,9 @@ const char *_rl_selected_color = nullptr;
 //------------------------------------------------------------------------------
 static char* tmpbuf_allocated = nullptr;
 static char* tmpbuf_ptr = nullptr;
-static int32 tmpbuf_length = 0;
-static int32 tmpbuf_capacity = 0;
-static int32 tmpbuf_rollback_length = 0;
+static size_t tmpbuf_length = 0;
+static size_t tmpbuf_capacity = 0;
+static size_t tmpbuf_rollback_length = 0;
 static const char* const _normal_color = "\x1b[m";
 static const int32 _normal_color_len = 3;
 
@@ -105,14 +105,14 @@ void rollback_tmpbuf (void)
 }
 
 //------------------------------------------------------------------------------
-static void grow_tmpbuf (int32 growby)
+static void grow_tmpbuf (size_t growby)
 {
-    int32 needsize = tmpbuf_length + growby + 1;
+    const size_t needsize = tmpbuf_length + growby + 1;
     if (needsize <= tmpbuf_capacity)
         return;
 
-    int32 oldsize = tmpbuf_capacity;
-    int32 newsize;
+    size_t oldsize = tmpbuf_capacity;
+    size_t newsize;
     char* newbuf;
 
     if (!oldsize)
@@ -137,11 +137,14 @@ void append_tmpbuf_char(char c)
 }
 
 //------------------------------------------------------------------------------
-void append_tmpbuf_string(const char* s, int32 len)
+void append_tmpbuf_string(const char* s)
 {
-    if (len < 0)
-        len = strlen(s);
+    append_tmpbuf_string(s, strlen(s));
+}
 
+//------------------------------------------------------------------------------
+void append_tmpbuf_string(const char* s, size_t len)
+{
     grow_tmpbuf(len);
 
     memcpy(tmpbuf_ptr, s, len);
@@ -150,7 +153,7 @@ void append_tmpbuf_string(const char* s, int32 len)
 }
 
 //------------------------------------------------------------------------------
-void append_tmpbuf_string_colorless(const char* s, int32 len)
+void append_tmpbuf_string_colorless(const char* s, size_t len)
 {
     str<> tmp;
     ecma48_processor(s, &tmp, nullptr, ecma48_processor_flags::colorless);
@@ -201,7 +204,7 @@ static void append_color_indicator(enum indicator_no colored_filetype)
 {
     const char* s = get_indicator_color(colored_filetype);
     if (s)
-        append_tmpbuf_string(s, -1);
+        append_tmpbuf_string(s);
 }
 
 static void append_default_color(void)
@@ -228,7 +231,7 @@ static void append_prefix_color(void)
         if (is_colored(C_NORM))
             append_default_color();
         append_color_indicator(C_LEFT);
-        append_tmpbuf_string(s, -1);
+        append_tmpbuf_string(s);
         append_color_indicator(C_RIGHT);
     }
 }
@@ -279,7 +282,7 @@ static void append_selection_color(void)
     if (is_colored(C_NORM))
         append_default_color();
     append_color_indicator(C_LEFT);
-    append_tmpbuf_string(_rl_selected_color ? _rl_selected_color : "7", -1);
+    append_tmpbuf_string(_rl_selected_color ? _rl_selected_color : "7");
     append_color_indicator(C_RIGHT);
 }
 #endif
@@ -431,11 +434,11 @@ void append_display(const char* to_print, int32 selected, const char* color)
         if (color)
         {
             handle_leading_display_space(to_print, selected);
-            append_tmpbuf_string(color, -1);
+            append_tmpbuf_string(color);
         }
     }
 
-    append_tmpbuf_string(to_print, -1);
+    append_tmpbuf_string(to_print);
 
     if (selected)
         append_tmpbuf_string("\x1b[23;24;29m", 11);
@@ -726,7 +729,7 @@ static int32 calc_prefix_or_suffix(const char* match, const char* display)
 }
 
 //------------------------------------------------------------------------------
-int32 append_tmpbuf_with_visible_len(const char* s, int32 len)
+int32 append_tmpbuf_with_visible_len(const char* s, size_t len)
 {
     append_tmpbuf_string(s, len);
 
@@ -765,8 +768,8 @@ static int32 append_prefix_complex(const char* text, int32 len, const char* lead
     // Restore color.
     append_default_color();
     if (_rl_filtered_color)
-        append_tmpbuf_string(_rl_filtered_color, -1);
-    append_tmpbuf_string(leading, -1);
+        append_tmpbuf_string(_rl_filtered_color);
+    append_tmpbuf_string(leading);
 
     // Rest of text.
     visible_len += append_tmpbuf_with_visible_len(text + prefix_bytes, len - prefix_bytes);

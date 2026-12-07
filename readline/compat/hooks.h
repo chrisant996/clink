@@ -65,8 +65,8 @@ extern unsigned char lookup_match_flags(const char* match);
 extern const char* lookup_match_display(const char* match);
 extern const char* lookup_match_description(const char* match);
 
-// These are implemented in ecma48_iter.cpp.
-extern unsigned int clink_wcswidth(const char* str, unsigned int len);
+// These are implemented in wcwidth_iter.cpp.
+extern unsigned int clink_wcswidth(const char* str, size_t len);
 
 // Use this in a function to prevent it from being COMDAT-folded with another
 // identical function.  E.g. rl_undo_command() versus vi_undo().

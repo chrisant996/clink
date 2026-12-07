@@ -36,7 +36,7 @@ private:
     virtual void        initialise_editor_desc(line_editor::desc& desc) override;
     void                make_aliases(str_base& clink, str_base& history);
     void                add_aliases(bool force);
-    void                edit_line(wchar_t* chars, int32 max_chars, bool edit=true);
+    void                edit_line(wchar_t* chars, size_t max_chars, bool edit=true);
     bool                capture_prompt(const wchar_t* chars, int32 char_count);
     bool                is_interactive() const;
     tagged_prompt       m_prompt;

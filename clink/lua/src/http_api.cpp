@@ -335,7 +335,7 @@ public:
                 wstr_moveable wmsg;
                 wmsg.reserve(4096);
                 const DWORD FMW_flags = FORMAT_MESSAGE_FROM_HMODULE|FORMAT_MESSAGE_IGNORE_INSERTS;
-                const DWORD cch = FormatMessageW(FMW_flags, s_winhttp.module(), info.win32_error, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), wmsg.data(), wmsg.size(), nullptr);
+                const DWORD cch = FormatMessageW(FMW_flags, s_winhttp.module(), info.win32_error, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), wmsg.data(), DWORD(wmsg.size()), nullptr);
                 lua_pushliteral(state, "win32_error_text");
                 if (cch && cch < wmsg.size())
                 {
@@ -423,11 +423,11 @@ void httprequest_async_lua_task::do_work()
     URL_COMPONENTSW comp = { sizeof(comp) };
     comp.lpszHostName = host_buffer.data();
     comp.lpszUrlPath = url_path.data();
-    comp.dwHostNameLength = host_buffer.size();
-    comp.dwUrlPathLength = url_path.size();
+    comp.dwHostNameLength = DWORD(host_buffer.size());
+    comp.dwUrlPathLength = DWORD(url_path.size());
 
     wstr_moveable wurl(m_url.c_str());
-    if (!s_winhttp.WinHttpCrackUrl(wurl.c_str(), wurl.length(), ICU_DECODE, &comp))
+    if (!s_winhttp.WinHttpCrackUrl(wurl.c_str(), DWORD(wurl.length()), ICU_DECODE, &comp))
     {
         m_response_info.win32_error = GetLastError();
 final_ret:
@@ -491,7 +491,7 @@ close_connect:
     }
 
     const WCHAR* send_headers = headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str();
-    BOOL bResults = s_winhttp.WinHttpSendRequest(hRequest, send_headers, headers.length(), m_body, m_body_len, 0, 0);
+    BOOL bResults = s_winhttp.WinHttpSendRequest(hRequest, send_headers, DWORD(headers.length()), m_body, m_body_len, 0, 0);
     if (!bResults)
     {
         m_response_info.win32_error = GetLastError();

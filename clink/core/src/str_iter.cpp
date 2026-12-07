@@ -202,14 +202,14 @@ int32 str_iter_impl<wchar_t>::next()
 
 //------------------------------------------------------------------------------
 template <>
-uint32 str_iter_impl<char>::length() const
+size_t str_iter_impl<char>::length() const
 {
-    return (uint32)((m_ptr <= m_end) ? m_end - m_ptr : strlen(m_ptr));
+    return (m_end && m_ptr <= m_end) ? size_t(m_end - m_ptr) : strlen(m_ptr);
 }
 
 //------------------------------------------------------------------------------
 template <>
-uint32 str_iter_impl<wchar_t>::length() const
+size_t str_iter_impl<wchar_t>::length() const
 {
-    return (uint32)((m_ptr <= m_end) ? m_end - m_ptr : wcslen(m_ptr));
+    return (m_end && m_ptr <= m_end) ? size_t(m_end - m_ptr) : wcslen(m_ptr);
 }

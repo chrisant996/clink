@@ -296,7 +296,7 @@ constexpr DWORD ADMINISTRATOR_TITLE_PREFIX = 0x40002748;
 static bool get_mui_string(int32 id, wstr_base& out)
 {
     DWORD flags = FORMAT_MESSAGE_FROM_HMODULE|FORMAT_MESSAGE_IGNORE_INSERTS;
-    return !!FormatMessageW(flags, nullptr, id, 0, out.data(), out.size(), nullptr);
+    return !!FormatMessageW(flags, nullptr, id, 0, out.data(), DWORD(out.size()), nullptr);
 }
 
 //------------------------------------------------------------------------------
@@ -307,7 +307,7 @@ static const wchar_t* get_input_title(const wchar_t* title, wstr_base& storage)
         wstr<16> current;
         current.reserve(4096);
 
-        const DWORD len = GetConsoleTitleW(current.data(), current.size());
+        const DWORD len = GetConsoleTitleW(current.data(), DWORD(current.size()));
         if (len || GetLastError() == ERROR_SUCCESS)
         {
             // GetConsoleTitleW doesn't necessarily NUL terminate the buffer.
@@ -365,7 +365,7 @@ bool adjust_console_title(const wchar_t* const _title, wstr_base& out)
     // Remember prefix.
     if (clink_prefix.length() && s_old_prefixes.find(clink_prefix.c_str()) == s_old_prefixes.end())
     {
-        const uint32 cb = (clink_prefix.length() + 1) * sizeof(*clink_prefix.c_str());
+        const uint32 cb = uint32((clink_prefix.length() + 1) * sizeof(*clink_prefix.c_str()));
         wchar_t* ptr = (wchar_t*)s_old_prefix_store.alloc(cb);
         memcpy(ptr, clink_prefix.c_str(), cb);
         s_old_prefixes.emplace(ptr);

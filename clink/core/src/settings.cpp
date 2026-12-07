@@ -840,7 +840,7 @@ static int32 parsehex(const str<16>& a)
     if (*a.c_str() != '#')
         return -1;
 
-    const uint32 len = a.length();
+    const size_t len = a.length();
     if (len != 4 && len != 7)
         return -1;
 
@@ -1074,7 +1074,7 @@ bool parse_color(const char* value, str_base& out)
 static int32 int_from_str_iter(const str_iter& iter)
 {
     int32 x = 0;
-    int32 c = iter.length();
+    size_t c = iter.length();
     for (const char* p = iter.get_pointer(); c--; p++)
     {
         if (*p < '0' || *p > '9')

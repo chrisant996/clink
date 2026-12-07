@@ -352,10 +352,10 @@ static void add_keyseq_to_name(const char* keyseq, const char* name, str<32>& bu
     if (!keyseq || !*keyseq)
         return;
 
-    int32 old_len = builder.length();
+    const size_t old_len = builder.length();
     builder.concat(name);
 
-    int32 alloc = builder.length() + 1;
+    const size_t alloc = builder.length() + 1;
     keyseq_name second((char*)malloc(alloc), modifier, (int16)map_keyseq_to_name.size());
     if (second.s)
     {
@@ -888,7 +888,7 @@ bool win_terminal_in::send_terminal_request(const char* request, const char* pre
     // Print the request.
     DWORD written;
     wstr<16> tmp(request);
-    WriteConsoleW(m_stdout, tmp.c_str(), tmp.length(), &written, nullptr);
+    WriteConsoleW(m_stdout, tmp.c_str(), DWORD(tmp.length()), &written, nullptr);
 
     // Maybe override the timeouts.
     {
@@ -921,7 +921,7 @@ bool win_terminal_in::send_terminal_request(const char* request, const char* pre
             correlations.emplace_back();
             auto& correlation = correlations.back();
             correlation.record_index = m_processed_records.size();
-            correlation.stream_index = input.length();
+            correlation.stream_index = uint16(input.length());
 
             read_console(nullptr, 0, false);
 
@@ -935,7 +935,7 @@ bool win_terminal_in::send_terminal_request(const char* request, const char* pre
                 }
             }
 
-            correlation.char_count = input.length() - correlation.stream_index;
+            correlation.char_count = uint16(input.length() - correlation.stream_index);
 
             if (input.length() && is_final_byte(final, input.c_str() + input.length() - 1))
             {
@@ -1154,7 +1154,7 @@ bool win_terminal_in::process_record(const INPUT_RECORD& record)
 
             char* key_name = nullptr;
             int32 sort = 0;
-            extern bool translate_keyseq(const char* keyseq, uint32 len, char** key_name, bool friendly, int32& sort);
+            extern bool translate_keyseq(const char* keyseq, size_t len, char** key_name, bool friendly, int32& sort);
             translate_keyseq(keyseq.c_str(), keyseq.length(), &key_name, true/*friendly*/, sort);
             if (key_name)
             {
@@ -2094,7 +2094,7 @@ void win_terminal_in::push(uint32 value)
     wc[len] = 0;
 
     char utf8[mask + 1];
-    uint32 n = to_utf8(utf8, sizeof_array(utf8), wc);
+    size_t n = to_utf8(utf8, sizeof_array(utf8), wc);
     for (uint32 i = 0; i < n; ++i, ++index)
     {
         assert(m_buffer_count < sizeof_array(m_buffer));

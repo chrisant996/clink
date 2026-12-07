@@ -285,8 +285,8 @@ static bool find_clink_entry(const char* value, int32* left, int32* right, const
 
         str<> lower_entry;
         str<> lower_clink_path;
-        str_transform(c, uint32(tag - c), lower_entry, transform_mode::lower);
-        str_transform(clink_path, -1, lower_clink_path, transform_mode::lower);
+        str_transform(c, tag - c, lower_entry, transform_mode::lower);
+        str_transform(clink_path, lower_clink_path, transform_mode::lower);
         path::normalise_separators(lower_entry);
         path::normalise_separators(lower_clink_path);
         path::maybe_strip_last_separator(lower_entry);

@@ -10,13 +10,8 @@ constexpr wchar_t c_wguard = 0xeeee;
 static_assert(uint32(uint8(c_guard)) == uint32(0xee), "guard value truncated");
 
 #ifndef DEBUG
-#ifdef _WIN64
-static_assert(sizeof(str_moveable) <= sizeof(void*) * 2, "unexpected str_moveable size");
-static_assert(sizeof(wstr_moveable) <= sizeof(void*) * 2, "unexpected wstr_moveable size");
-#else
-static_assert(sizeof(str_moveable) <= sizeof(void*) * 3, "unexpected str_moveable size");
-static_assert(sizeof(wstr_moveable) <= sizeof(void*) * 3, "unexpected wstr_moveable size");
-#endif
+static_assert(sizeof(str_moveable) <= sizeof(void*) * 4, "unexpected str_moveable size");
+static_assert(sizeof(wstr_moveable) <= sizeof(void*) * 4, "unexpected wstr_moveable size");
 #endif
 
 //------------------------------------------------------------------------------
@@ -140,9 +135,9 @@ void wstr_moveable::reset_empty()
 
 
 //------------------------------------------------------------------------------
-uint32 char_count(const char* ptr)
+size_t char_count(const char* ptr)
 {
-    uint32 count = 0;
+    size_t count = 0;
     while (int32 c = *ptr++)
         // 'count' is increased if the top two MSBs of c are not 10xxxxxx
         count += (c & 0xc0) != 0x80;
@@ -150,9 +145,9 @@ uint32 char_count(const char* ptr)
     return count;
 }
 
-uint32 char_count(const wchar_t* ptr)
+size_t char_count(const wchar_t* ptr)
 {
-    uint32 count = 0;
+    size_t count = 0;
     while (unsigned short c = *ptr++)
     {
         ++count;
@@ -166,20 +161,20 @@ uint32 char_count(const wchar_t* ptr)
 }
 
 //------------------------------------------------------------------------------
-void make_spaces(uint32 num, str_base& out)
+void make_spaces(size_t num, str_base& out)
 {
     out.clear();
     concat_spaces(out, num);
 }
 
 //------------------------------------------------------------------------------
-void concat_spaces(str_base& str, uint32 num)
+void concat_spaces(str_base& str, size_t num)
 {
     static const char spaces[] = "                                ";
-    const uint32 available_spaces = sizeof_array(spaces) - 1;
+    const size_t available_spaces = sizeof_array(spaces) - 1;
     while (num)
     {
-        const uint32 chunk = min(num, available_spaces);
+        const size_t chunk = min(num, available_spaces);
         str.concat(spaces, chunk);
         num -= chunk;
     }

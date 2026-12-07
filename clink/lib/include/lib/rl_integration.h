@@ -54,7 +54,8 @@ const char* get_last_prompt();
 void init_prompt(const str_base& prompt, const str_base& rprompt);
 
 //------------------------------------------------------------------------------
-void    set_prev_inputline(const char* line, uint32 length=-1);
+void    set_prev_inputline(const char* line);
+void    set_prev_inputline(const char* line, size_t length);
 void    set_pending_luafunc(const char* macro);
 void    override_last_command(const char* name, tib::editor_command_func_t func, bool force_when_null=false);
 const char* get_last_luafunc();
@@ -70,7 +71,7 @@ void    clear_pending_lastfunc();
 //------------------------------------------------------------------------------
 void    add_macro_description(const char* macro, const char* desc);
 void    clear_macro_descriptions();
-bool    translate_keyseq(const char* keyseq, uint32 len, char** key_name, bool friendly, int32& sort);
+bool    translate_keyseq(const char* keyseq, size_t len, char** key_name, bool friendly, int32& sort);
 
 //------------------------------------------------------------------------------
 bool    rl_has_queued_input();
