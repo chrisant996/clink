@@ -13,8 +13,6 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 
 ### Soon
 - Undo stacks in history list.
-- Signed/unsigned 32/64-bit length widening in `clink_wcwidth` when calling `wcwidth_iter` ctor; and broader general risk.
-- Claude Code said clink-select-complete "refuses to active" in the test harness.  Why not?  Can that be enabled, to allow writing unit tests?
 
 ## TIB
 
