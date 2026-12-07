@@ -32,6 +32,7 @@
 #include <rl/rl_commands.h>
 #include <terminal/ecma48_iter.h>
 #include <terminal/key_tester.h>
+#include <terminal/terminal_helpers.h>
 
 extern "C" {
 #include <compat/config.h>
@@ -911,6 +912,7 @@ arrow_next:
             uint32 p0, p1;
             p0 = get_param(params, 0);
             p1 = get_param(params, 1);
+            mouse_to_screen_buffer_pos(p0, p1);
             p1 -= m_mouse_offset;
             const uint32 rows = m_displayed_rows;
 

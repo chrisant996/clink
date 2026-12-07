@@ -1934,7 +1934,16 @@ void win_terminal_in::process_input(MOUSE_EVENT_RECORD const& record, bool peek)
         const char code = (drag ? 'M' :
                         right_click ? 'R' :
                         record.dwEventFlags & DOUBLE_CLICK ? 'D' : 'L');
-        tmp.format("\x1b[$%u;%u%c", record.dwMousePosition.X, record.dwMousePosition.Y, code);
+        int32 x = record.dwMousePosition.X + 1;
+        int32 y = record.dwMousePosition.Y + 1;
+#ifndef TIB_USE_MOUSE_BUFFER_COORDS
+        CONSOLE_SCREEN_BUFFER_INFO csbi;
+        if (!GetConsoleScreenBufferInfo(m_stdout, &csbi))
+            return;
+        x -= csbi.srWindow.Left;
+        y -= csbi.srWindow.Top;
+#endif
+        tmp.format("\x1b[$%u;%u%c", x, y, code);
         push(tmp.c_str());
         return;
     }

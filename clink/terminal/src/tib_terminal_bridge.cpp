@@ -265,7 +265,6 @@ void tib_terminal_bridge::end(bool can_show_cursor)
     {
         reset_dispatch();
         m_only_simple = false;
-        set_chord(nullptr, 0);
 
         tib::hook_new_terminal_in = m_old_input_hook;
         tib::hook_new_terminal_out = m_old_output_hook;
@@ -427,36 +426,15 @@ void tib_terminal_bridge::reset_dispatch()
     m_timeout_pending = false;
 }
 
-void tib_terminal_bridge::set_chord(const char* keys, uint32 len)
-{
-    assert(m_in);
-    if (!m_in)
-        return;
-
-    if (g_debug_log_input_pipeline)
-    {
-        str<80> bytes;
-        if (keys && len)
-            format_input_bytes(bytes, keys, len);
-        LOG("INPUT bridge.set_chord bytes=(%s) len=%u old_remaining=%u",
-            bytes.c_str(), len, m_chord_len);
-    }
-
-// TODO-TIB: this borrows the keys pointer; is that safe?
-    m_chord = keys;
-    m_chord_len = len;
-}
-
 void tib_terminal_bridge::select(input_idle* idle)
 {
     assert(m_began);
     assert(!m_timeout_pending);
 
     if (g_debug_log_input_pipeline)
-        LOG("INPUT bridge.wait begin pending=%d ambiguous=%d chord=%u", m_resolver.pending(), m_ambiguous, m_chord_len);
+        LOG("INPUT bridge.wait begin pending=%d ambiguous=%d", m_resolver.pending(), m_ambiguous);
 
     // Must go through tib::term_in_avail because of pushed input.
-// TODO-TIB: is this correctly integrated with m_chord_len?
     if (tib::term_in_avail(0))
     {
         if (g_debug_log_input_pipeline)
@@ -484,34 +462,17 @@ void tib_terminal_bridge::select(input_idle* idle)
 
 int32 tib_terminal_bridge::read()
 {
-    if (m_chord_len)
-    {
-        --m_chord_len;
-        const int32 value = uint8(*m_chord++);
-        if (g_debug_log_input_pipeline)
-            LOG("INPUT bridge.read source=chord value=%d (0x%02x '%c') remaining=%u", value, value, value, m_chord_len);
-        return value;
-    }
-
     const int32 value = m_in ? m_in->read() : terminal_in::input_none;
     if (g_debug_log_input_pipeline)
-        LOG("INPUT bridge.read source=driver value=%d (0x%02x '%c')", value, value, value);
+        LOG("INPUT bridge.read value=%d (0x%02x '%c')", value, value, value);
     return value;
 }
 
 int32 tib_terminal_bridge::peek()
 {
-    if (m_chord_len)
-    {
-        const int32 value = uint8(*m_chord);
-        if (g_debug_log_input_pipeline)
-            LOG("INPUT bridge.peek source=chord value=%d (0x%02x '%c') remaining=%u", value, value, value, m_chord_len);
-        return value;
-    }
-
     const int32 value = m_in ? m_in->peek() : terminal_in::input_none;
     if (g_debug_log_input_pipeline)
-        LOG("INPUT bridge.peek source=driver value=%d (0x%02x '%c')", value, value, value);
+        LOG("INPUT bridge.peek value=%d (0x%02x '%c')", value, value, value);
     return value;
 }
 
@@ -520,9 +481,9 @@ bool tib_terminal_bridge::available(uint32 timeout)
     if (!m_in)
         return false;
 
-    const bool result = (m_chord_len || m_in->available(timeout));
+    const bool result = m_in->available(timeout);
     if (g_debug_log_input_pipeline)
-        LOG("INPUT bridge.available timeout=%u result=%d chord=%u", timeout, result, m_chord_len);
+        LOG("INPUT bridge.available timeout=%u result=%d", timeout, result);
     return result;
 }
 

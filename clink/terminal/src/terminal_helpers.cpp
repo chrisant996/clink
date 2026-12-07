@@ -575,6 +575,21 @@ extern "C" HANDLE get_std_handle(DWORD n)
     return GetStdHandle(n);
 }
 
+//------------------------------------------------------------------------------
+void mouse_to_screen_buffer_pos(uint32& x, uint32& y)
+{
+#ifndef TIB_USE_MOUSE_BUFFER_COORDS
+    CONSOLE_SCREEN_BUFFER_INFO csbi;
+    if (GetConsoleScreenBufferInfo(get_std_handle(STD_OUTPUT_HANDLE), &csbi))
+    {
+        x += csbi.srWindow.Left;
+        y += csbi.srWindow.Top;
+    }
+#endif
+    --x;
+    --y;
+}
+
 
 
 //------------------------------------------------------------------------------

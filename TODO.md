@@ -8,11 +8,19 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 - [x] Convert suggestionlist_impl to use a binding overlay table.
 - [x] Convert pager_impl to use a binding overlay table.
 - [x] Convert textlist_impl to use a binding overlay table.
-- [ ] Convert rl_module to use a binding overlay table.
+- [x] Convert rl_module to use a binding overlay table.
+- [ ] `pager_impl` can be greatly simplified to simply use `clink_get_y_or_n()`.
 - [ ] Convert tests to use binding overlay tables instead of `bind_input`.
+- [ ] Examine the `editor_module::result` stuff; it stands out as janky given
+  other recent enhancements and cleanup work.
+- [ ] tib needs to support triple mouse click to select all text.
 
 ### Soon
 - Undo stacks in history list.
+
+### Scenarios
+- Make sure it's possible to consistently use a different background color for all Clink output, versus command output.  It's another way to "frame" command output.
+- Make sure it's possible to easily apply different kinds of borders around the Clink input line.
 
 ## TIB
 

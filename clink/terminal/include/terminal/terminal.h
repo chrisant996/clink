@@ -89,9 +89,6 @@ public:
     void                reset_dispatch();
     std::shared_ptr<tib::macro_recorder> get_macro_recorder_if_recording() const { return m_resolver.get_macro_recorder_if_recording(); }
 
-    void                set_chord(const char* keys, uint32 len);
-    bool                has_chord() const { return m_chord_len != 0; }
-
     // Waits for input or an ambiguous binding timeout; never dispatches.
     // The caller must dispatch a timeout before waiting or reading again.
     void                select(input_idle* idle=nullptr);
@@ -131,8 +128,6 @@ private:
     bool                m_ambiguous = false;
     bool                m_timeout_pending = false;
     bool                m_only_simple = false;
-    const char*         m_chord = nullptr;
-    uint32              m_chord_len = 0;
     int32               m_began = 0;
     tib::hook_new_terminal_in_func_t m_old_input_hook = nullptr;
     tib::hook_new_terminal_out_func_t m_old_output_hook = nullptr;

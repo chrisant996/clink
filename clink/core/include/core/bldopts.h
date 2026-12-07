@@ -54,6 +54,12 @@
 #define USE_32BIT_WORD_LENGTHS
 
 //------------------------------------------------------------------------------
+// Define to make mouse input coordinates be 1-based positions in the console
+// screen buffer.  Otherwise they're 1-based positions in the console window,
+// as in the VT mouse protocols.  This affects both Clink and tib.
+#define TIB_USE_MOUSE_BUFFER_COORDS
+
+//------------------------------------------------------------------------------
 // Debugging options.
 #ifdef DEBUG
 //#define TRACE_ASSERT_STACK

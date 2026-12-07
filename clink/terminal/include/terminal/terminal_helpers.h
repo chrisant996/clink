@@ -37,6 +37,10 @@ extern void debug_show_console_mode(const DWORD* prev_mode=nullptr, const char* 
 extern void override_stdio_handles(HANDLE hin, HANDLE hout);
 extern "C" HANDLE get_std_handle(DWORD n);
 
+// Converts 1-based mouse input coordinates to 0-based console screen buffer
+// coordinates.  See TIB_USE_MOUSE_BUFFER_COORDS in bldopts.h.
+extern void mouse_to_screen_buffer_pos(uint32& x, uint32& y);
+
 //------------------------------------------------------------------------------
 // Scoped configuration of console mode.
 //

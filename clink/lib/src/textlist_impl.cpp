@@ -1184,6 +1184,7 @@ do_insert:
             uint32 p0, p1;
             p0 = get_param(params, 0);
             p1 = get_param(params, 1);
+            mouse_to_screen_buffer_pos(p0, p1);
             const uint32 rows = min<int32>(m_count, m_visible_rows);
 
 #ifdef SHOW_VERT_SCROLLBARS

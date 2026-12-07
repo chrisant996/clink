@@ -1,4 +1,4 @@
-﻿// Copyright (c) 2016 Martin Ridgers
+// Copyright (c) 2016 Martin Ridgers
 // License: http://opensource.org/licenses/MIT
 
 #include "pch.h"
@@ -14,6 +14,7 @@
 #include "word_classifications.h"
 #include "popup.h"
 #include "textlist_impl.h"
+#include "char_reader_impl.h"
 #include "match_colors.h"
 #include "display_matches.h"
 #include "display_readline.h"
@@ -121,6 +122,9 @@ static suggestion_manager s_suggestion;
 static tib::binding_handle s_main_bindings_handle;
 static std::shared_ptr<tib::key_table_list> s_main_bindings;
 static std::shared_ptr<tib::key_table> s_emacs_standard_bindings;
+
+//------------------------------------------------------------------------------
+static std::shared_ptr<tib::key_table> get_mouse_bindings();
 
 //------------------------------------------------------------------------------
 setting_bool g_classify_words(
@@ -418,7 +422,6 @@ public:
 };
 
 //------------------------------------------------------------------------------
-static bool s_input_more = false;
 extern "C" int32 input_available_hook(void)
 {
     assert(s_direct_input);
@@ -428,11 +431,6 @@ extern "C" int32 input_available_hook(void)
 
         // Any remaining read-but-not-processed bytes in input chord?
         if (rl_has_clink_input())
-            return true;
-
-        // Any read-but-not-processed bytes not yet in input chord?  The binding
-        // resolver may have more bytes pending.
-        if (s_input_more)
             return true;
 
         // Any pending input from Readline?
@@ -556,7 +554,6 @@ int32 terminal_getc_thunk(FILE* stream)
         }
         else
         {
-            assert(!s_input_more);
             assert(!rl_has_queued_input());
             assertimplies(_rl_reading_for_typeahead, s_direct_input->available(0));
             s_direct_input->select();
@@ -1556,6 +1553,7 @@ extern "C" void set_key_table(int table)
 
     s_main_bindings->clear();
     s_main_bindings->emplace_back(std::move(t));
+    s_main_bindings->emplace_back(get_mouse_bindings());
 }
 
 //------------------------------------------------------------------------------
@@ -2462,83 +2460,59 @@ void initialise_readline(bool no_user)
 
 
 //------------------------------------------------------------------------------
-enum {
-    bind_id_input,
-    bind_id_left_click,
-    bind_id_double_click,
-    bind_id_drag,
-    bind_id_more_input,
-};
-
-
-
-//------------------------------------------------------------------------------
-void mouse_info::clear()
+// Clink's private mouse input encoding reports (x, y).  tib::mouse_input()
+// expects SGR mouse parameters (button, x, y).  Both use the coordinate system
+// selected by TIB_USE_MOUSE_BUFFER_COORDS.
+static int32_t forward_mouse_input(tib::editor_context& ctx, uint32 button, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    m_x = m_y = -1;
-    m_tick = GetTickCount() - 0xffff;
-    m_clicks = 0;
-    m_anchor1 = m_anchor2 = 0;
+    if (!resolved || resolved->params.size() < 2)
+        return -1;
+
+    tib::cstring param;
+    param.printf("%u", button);
+
+    tib::resolved_binding translated(*resolved);
+    translated.params.insert(translated.params.begin(), std::move(param));
+    return tib::mouse_input(ctx, 'M', name, &translated);
 }
 
 //------------------------------------------------------------------------------
-int32 mouse_info::on_click(const uint32 x, const uint32 y, const bool dblclk)
+int32_t rl_module::cmd_mouse_left_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    const DWORD now = GetTickCount();
-
-    if (dblclk)
-        m_clicks = 2;
-    else if (m_clicks == 2 && x == m_x && y == m_y && now - m_tick <= GetDoubleClickTime())
-        m_clicks = 3;
-    else
-        m_clicks = 1;
-
-    m_x = static_cast<unsigned short>(x);
-    m_y = static_cast<unsigned short>(y);
-    m_tick = now;
-
-    return m_clicks;
+    return forward_mouse_input(ctx, 0, name, resolved);
+}
+int32_t rl_module::cmd_mouse_double_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    // tib::mouse_input() detects double clicks itself, from the timing and
+    // position of consecutive left button presses.
+    return forward_mouse_input(ctx, 0, name, resolved);
+}
+int32_t rl_module::cmd_mouse_drag(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return forward_mouse_input(ctx, 32, name, resolved);
 }
 
 //------------------------------------------------------------------------------
-int32 mouse_info::clicked() const
+// This table follows the edit mode's table in the root bindings, so these
+// bindings take priority over it.
+static std::shared_ptr<tib::key_table> get_mouse_bindings()
 {
-    return m_clicks;
-}
-
-//------------------------------------------------------------------------------
-void mouse_info::set_anchor(int32 anchor1, int32 anchor2)
-{
-    m_anchor1 = anchor1;
-    m_anchor2 = anchor2;
-}
-
-//------------------------------------------------------------------------------
-bool mouse_info::get_anchor(int32 point, int32& anchor, int32& pos) const
-{
-    if (point < m_anchor1)
+    static std::shared_ptr<tib::key_table> s_mouse_bindings;
+    if (!s_mouse_bindings)
     {
-        anchor = m_anchor2;
-        pos = point;
-        return true;
+        s_mouse_bindings = std::make_shared<tib::key_table>();
+        s_mouse_bindings->add("[$%#;%#L", tib::binding_target_func("clink-mouse-left-click"), true);
+        s_mouse_bindings->add("[$%#;%#D", tib::binding_target_func("clink-mouse-double-click"), true);
+        s_mouse_bindings->add("[$%#;%#M", tib::binding_target_func("clink-mouse-drag"), true);
     }
-    if (point >= m_anchor2)
-    {
-        anchor = m_anchor1;
-        pos = point;
-        return true;
-    }
-    anchor = m_anchor1;
-    pos = m_anchor2;
-    return false;
+    return s_mouse_bindings;
 }
 
 
 
 //------------------------------------------------------------------------------
 rl_module::rl_module()
-: m_catch_group(-1)
-, m_done(false)
+: m_done(false)
 , m_eof(false)
 , m_has_pending_line(false)
 , m_old_int(SIG_DFL)
@@ -2592,12 +2566,10 @@ bool rl_module::is_bound(const char* seq, int32 len)
 }
 
 //------------------------------------------------------------------------------
-bool rl_module::accepts_mouse_input(mouse_input_type)
+bool rl_module::accepts_mouse_input(mouse_input_type type)
 {
-// TODO-TIB: Clink's private mouse encoding still needs an adapter to tib.
-#ifdef TIB_TODO
     // `quoted-insert` only accepts keyboard input.
-    if (rl_is_insert_next_callback_pending())
+    if (is_quoted_insert_pending())
         return false;
 
     // The F2, F4, and F9 console compatibility implementations only accept
@@ -2605,12 +2577,16 @@ bool rl_module::accepts_mouse_input(mouse_input_type)
     if (is_char_reader_active())
         return false;
 
-    // Various states should only accept "simple" input.
-    if (RL_ISSTATE(RL_SIMPLE_INPUT_STATES))
+    // Reading a parameter or a numeric argument only accepts keyboard input.
+    if (g_tib->is_read_parameter() || g_tib->is_numeric_argument_mode())
+        return false;
+
+    // Incremental search only accepts keyboard input.
+    if (is_inc_search_history_active())
         return false;
 
     // Multi-key chords only accept keyboard input.
-    if (RL_ISSTATE(RL_STATE_MULTIKEY))
+    if (m_terminal && m_terminal->pending_input())
         return false;
 
     switch (type)
@@ -2620,7 +2596,6 @@ bool rl_module::accepts_mouse_input(mouse_input_type)
     case mouse_input_type::drag:
         return true;
     }
-#endif
 
     return false;
 }
@@ -2834,20 +2809,6 @@ bool rl_module::is_showing_argmatchers()
 void rl_module::bind_input(binder& binder)
 {
     init_emacs_standard_binds();
-
-#ifdef TIB_TODO
-    const int32 default_group = binder.get_group();
-    assert(default_group == 1);
-    binder.bind(default_group, "\x1b[$*;*L", bind_id_left_click, true/*has_params*/);
-    binder.bind(default_group, "\x1b[$*;*D", bind_id_double_click, true/*has_params*/);
-    binder.bind(default_group, "\x1b[$*;*M", bind_id_drag, true/*has_params*/);
-    binder.bind(default_group, "", bind_id_input);
-#else
-    binder.bind(binder.get_group(), "", bind_id_input);
-#endif
-
-    m_catch_group = binder.create_group("tib");
-    binder.bind(m_catch_group, "", bind_id_more_input);
 }
 
 //------------------------------------------------------------------------------
@@ -2994,9 +2955,7 @@ void rl_module::on_begin_line(const context& context)
     m_done = m_has_pending_line;
     m_eof = false;
 
-#ifdef TIB_TODO
-    m_mouse.clear();
-#else
+#ifndef TIB_TODO
     g_tib->initialize();
     set_key_table(emacs_table);
     g_tib->set_border(nullptr);
@@ -3135,179 +3094,83 @@ void rl_module::on_need_input(int32& bind_group)
 //------------------------------------------------------------------------------
 void rl_module::on_input(const input& input, result& result, const context& context)
 {
+    // rl_module has no bindings in Clink's binder; line_editor_impl sends
+    // input to dispatch_key() instead.
+    assert(false);
+}
+
+//------------------------------------------------------------------------------
+void rl_module::dispatch_key(uint8 key, result& result, const context& context)
+{
     assert(!g_result);
 
-#ifdef TIB_TODO
-    switch (input.id)
+    if (m_done)
     {
-    case bind_id_left_click:
-    case bind_id_double_click:
-    case bind_id_drag:
-        {
-            uint32 p0, p1;
-            input.params.get(0, p0);
-            input.params.get(1, p1);
-            int32 pos;
-            const bool drag = (input.id == bind_id_drag);
-            if (translate_xy_to_readline(p0, p1, pos, drag && m_mouse.clicked()))
-            {
-                const int32 clicks = drag ? m_mouse.clicked() : m_mouse.on_click(p0, p1, input.id == bind_id_double_click);
-                if (clicks == 3)
-                {
-                    cua_select_all(0, 0);
-                }
-                else if (clicks)
-                {
-                    if (drag)
-                    {
-                        int32 anchor;
-                        if (m_mouse.get_anchor(pos, anchor, pos) && clicks == 2)
-                        {
-                            rollback<int32> rb(rl_point, pos);
-                            if (pos < anchor)
-                            {
-                                rl_forward_word(1, 0);
-                                rl_backward_word(1, 0);
-                                if (rl_point > pos)
-                                {
-                                    rl_point = pos;
-                                    rl_backward_word(1, 0);
-                                }
-                            }
-                            else
-                            {
-                                rl_backward_word(1, 0);
-                                rl_forward_word(1, 0);
-                                if (rl_point <= pos)
-                                {
-                                    rl_point = pos;
-                                    rl_forward_word(1, 0);
-                                }
-                            }
-                            pos = rl_point;
-                        }
-                        g_rl_buffer->set_selection(anchor, pos);
-                    }
-                    else
-                    {
-                        const bool moved = (pos != rl_point);
-                        g_rl_buffer->set_cursor(pos);
-                        m_mouse.set_anchor(pos, pos);
-                        if (moved)
-                            g_rl_buffer->set_need_draw();
-                        if (clicks == 2)
-                        {
-                            cua_select_word(0, 0);
-                            m_mouse.set_anchor(g_rl_buffer->get_anchor(), g_rl_buffer->get_cursor());
-                        }
-                    }
-                }
-            }
-            else
-            {
-                m_mouse.clear();
-            }
-            add_to_rl_macro(input);
-            return;
-        }
+        result.done(m_eof);
+        return;
     }
-#endif
 
     g_result = &result;
     s_matches = &context.matches;
 
-// TODO-TIB: something is goofy here -- for both Readline and tib, the input
-// length here seems to always be 1.  Is there any way to actually get a chord
-// here?  What purpose is the loop and the m_terminal->read() actually
-// serving?  Can it become simply m_terminal->dispatch(uint8(input.keys[0]))?
-    // Tell Readline about the input chord, and whether the binding resolver
-    // has more bytes pending.
-    struct shim_in
+    // Reset the scroll mode right before handling input so that "scroll
+    // mode" can be deduced based on whether the most recently invoked
+    // command called `console.scroll()` or `ScrollConsoleRelative()`.
+    reset_scroll_mode();
+
+    clear_pending_lastfunc();
+    reset_command_states();
+
+    // The history search position gets invalidated as soon as a non-
+    // history search command is used.  So to make sticky search work
+    // properly for history searches it's necessary to capture it on each
+    // input, so that by the time rl_newline() is invoked the most recent
+    // history search position has been cached.
+    capture_sticky_search_position();
+
+    if (g_debug_log_input_pipeline)
+        LOG("INPUT rl.dispatch_key key=%d (0x%02x '%c')", key, key, key);
+    m_terminal->dispatch(key);
+
+    if (g_tib->count_error_messages())
     {
-#ifdef TIB_TODO
-        shim_in(const char* input, int32 len) { rl_set_clink_input(input, len); }
-        ~shim_in() { rl_set_clink_input(nullptr, 0); }
-#else
-        shim_in(tib_terminal_bridge* terminal, const char* input, int32 len)
-                : m_terminal(terminal) { m_terminal->set_chord(input, len); }
-        ~shim_in() { m_terminal->set_chord(nullptr, 0); }
-    private:
-        tib_terminal_bridge* m_terminal;
-#endif
-    } rl_in(m_terminal, input.keys, input.len);
+        end_prompt(true/*crlf*/);
+        puts("");
+        for (int32 i = 0; const char* msg = g_tib->get_error_message(i); ++i)
+            puts(msg);
+        puts("");
+        g_tib->clear_error_messages();
+    }
 
-    // Call Readline's until there's no characters left.
-    rollback<bool> rb_input_more(s_input_more, input.more);
-    while (m_terminal->has_chord() && !m_done)
-    {
-        // Reset the scroll mode right before handling input so that "scroll
-        // mode" can be deduced based on whether the most recently invoked
-        // command called `console.scroll()` or `ScrollConsoleRelative()`.
-        reset_scroll_mode();
-
-        clear_pending_lastfunc();
-        reset_command_states();
-
-        // The history search position gets invalidated as soon as a non-
-        // history search command is used.  So to make sticky search work
-        // properly for history searches it's necessary to capture it on each
-        // input, so that by the time rl_newline() is invoked the most recent
-        // history search position has been cached.
-        capture_sticky_search_position();
-
-#ifdef TIB_TODO
-        // Let Readline handle the next input char.
-        rl_callback_read_char();
-#else
-        const int32 key = m_terminal->read();
-        if (g_debug_log_input_pipeline)
-        {
-            LOG("INPUT rl.on_input key=%d (0x%02x '%c') has_chord=%d",
-                key, key, key, m_terminal->has_chord());
-        }
-        m_terminal->dispatch(uint8(key));
-
-        if (g_tib->count_error_messages())
-        {
-            end_prompt(true/*crlf*/);
-            puts("");
-            for (int32 i = 0; const char* msg = g_tib->get_error_message(i); ++i)
-                puts(msg);
-            puts("");
-            g_tib->clear_error_messages();
-        }
-
-        if (g_tib->is_done())
-            done(g_tib->get_text().c_str());
-#endif
+    if (g_tib->is_done())
+        done(g_tib->get_text().c_str());
 
 #if 0
-        // Readline allows rl_undo_list to be identical to a HISTENTRY's data.
-        // In certain places Readline has some special case logic to
-        // compensate and avoid falling into cross-linking.  I don't
-        // understand quite how/why the state doesn't cause more widespread
-        // problems.  But in any case, this assertion fails in many general
-        // case scenarios, so it can't be enabled.
+    // Readline allows rl_undo_list to be identical to a HISTENTRY's data.
+    // In certain places Readline has some special case logic to
+    // compensate and avoid falling into cross-linking.  I don't
+    // understand quite how/why the state doesn't cause more widespread
+    // problems.  But in any case, this assertion fails in many general
+    // case scenarios, so it can't be enabled.
 #ifdef DEBUG
-        if (rl_undo_list)
+    if (rl_undo_list)
+    {
+        for (int32 i = 0; i <= history_length; ++i)
         {
-            for (int32 i = 0; i <= history_length; ++i)
-            {
-                HIST_ENTRY* const h = history_get(i);
-                if (i)
-                    assert(rl_undo_list != h->data);
-            }
+            HIST_ENTRY* const h = history_get(i);
+            if (i)
+                assert(rl_undo_list != h->data);
         }
+    }
 #endif
 #endif
 
-        // Using `rl.invokecommand()` inside a "luafunc:" key binding should
-        // set rl_last_func to reflect the last function that was invoked.
-        // However, since Readline doesn't set rl_last_func until AFTER the
-        // invoked function or macro returns, setting rl_last_func won't
-        // "stick" unless it's set after rl_callback_read_char() returns.
-        apply_pending_lastfunc();
-    }
+    // Using `rl.invokecommand()` inside a "luafunc:" key binding should
+    // set rl_last_func to reflect the last function that was invoked.
+    // However, since Readline doesn't set rl_last_func until AFTER the
+    // invoked function or macro returns, setting rl_last_func won't
+    // "stick" unless it's set after rl_callback_read_char() returns.
+    apply_pending_lastfunc();
 
     g_result = nullptr;
     s_matches = nullptr;
@@ -3320,10 +3183,7 @@ void rl_module::on_input(const input& input, result& result, const context& cont
     }
 
     if (m_done)
-    {
         result.done(m_eof);
-        return;
-    }
 }
 
 //------------------------------------------------------------------------------

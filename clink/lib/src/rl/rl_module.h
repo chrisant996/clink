@@ -24,24 +24,6 @@ class input_box;
 extern line_buffer& buffer;
 
 //------------------------------------------------------------------------------
-class mouse_info
-{
-public:
-    void            clear();
-    int32           on_click(uint32 x, uint32 y, bool dblclk);
-    int32           clicked() const;
-    void            set_anchor(int32 anchor1, int32 anchor2);
-    bool            get_anchor(int32 point, int32& anchor, int32& pos) const;
-private:
-    unsigned short  m_x;
-    unsigned short  m_y;
-    uint32          m_tick;
-    uint8           m_clicks;
-    int32           m_anchor1;
-    int32           m_anchor2;
-};
-
-//------------------------------------------------------------------------------
 class rl_module
     : public editor_module
     , public singleton<rl_module>
@@ -62,6 +44,12 @@ public:
     bool            is_quoted_insert_pending() const;
     bool            pending_input() const;
     void            accept_line();
+    void            dispatch_key(uint8 key, result& result, const context& context);
+
+    // Commands bound in the root bindings.
+    static int32_t  cmd_mouse_left_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_mouse_double_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_mouse_drag(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
 
 #ifdef DEBUG
     bool            is_done() const { return m_done; }
@@ -82,10 +70,8 @@ private:
     tib_terminal_bridge* m_terminal = nullptr;
     int32           m_previous_group = -1;
     bool            m_active = false;
-    int32           m_catch_group;
     bool            m_done;
     bool            m_eof;
-    mouse_info      m_mouse;
     bool            m_has_pending_line;
     str_moveable    m_pending_line;
     str_moveable    m_rl_prompt;

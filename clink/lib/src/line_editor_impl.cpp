@@ -1091,6 +1091,37 @@ bool line_editor_impl::update_input()
         uint8           flags;  // = 0;   <! issues about C2905
     };
 
+    // Process what a result_impl has collected.  Returns false if the line
+    // is no longer being edited.
+    const auto apply_result = [this](const result_impl& result) -> bool
+    {
+        m_bind_resolver.set_group(result.group);
+
+        if (m_dispatching)
+        {
+            if (result.flags & result_impl::flag_invalid)
+                m_invalid_dispatch = true;
+        }
+        else
+        {
+            if (result.flags & result_impl::flag_done)
+            {
+                end_line();
+
+                if (result.flags & result_impl::flag_eof)
+                    set_flag(flag_eof);
+            }
+
+            if (!check_flag(flag_editing))
+                return false;
+        }
+
+        if (result.flags & result_impl::flag_redraw)
+            m_buffer.redraw();
+        return true;
+    };
+
+    bool claimed = false;
     while (auto binding = m_bind_resolver.next())
     {
         // Binding found, dispatch it off to the module.
@@ -1121,14 +1152,12 @@ bool line_editor_impl::update_input()
                 return true;
         }
 
-        m_bind_resolver.set_group(result.group);
-
-        // Process what result_impl has collected.
-
         if (binding) // May have been claimed already by dispatch() inside on_input().
         {
             if (result.flags & result_impl::flag_pass)
             {
+                m_bind_resolver.set_group(result.group);
+
                 // win_terminal_in avoids producing input that won't be handled.
                 // But it can't predict when result.pass() might be used, so the
                 // onus is on the pass() caller to make sure passing the binding
@@ -1141,28 +1170,30 @@ bool line_editor_impl::update_input()
             }
             binding.claim();
         }
+        claimed = true;
 
-        if (m_dispatching)
+        if (!apply_result(result))
+            return true;
+    }
+
+    // Input that isn't claimed by a binding in the default group goes to tib,
+    // via the rl_module.
+    if (!claimed && m_bind_resolver.get_group() == m_binder.get_group())
+    {
+        result_impl result;
+        result.flags = 0;
+        result.group = m_bind_resolver.get_group();
+
         {
-            if (result.flags & result_impl::flag_invalid)
-                m_invalid_dispatch = true;
-        }
-        else
-        {
-            if (result.flags & result_impl::flag_done)
-            {
-                end_line();
+            editor_module::context context = get_context();
+            m_module.dispatch_key(uint8(key), result, context);
 
-                if (result.flags & result_impl::flag_eof)
-                    set_flag(flag_eof);
-            }
-
-            if (!check_flag(flag_editing))
+            if (clink_is_signaled())
                 return true;
         }
 
-        if (result.flags & result_impl::flag_redraw)
-            m_buffer.redraw();
+        if (!apply_result(result))
+            return true;
     }
 
     m_buffer.draw();
