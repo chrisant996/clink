@@ -4,6 +4,7 @@
 -- Run this via:
 --      lua52.exe findhighbit.lua
 --      lua52.exe findhighbit.lua --fix
+--      lua52.exe findhighbit.lua --verbose
 
 local bad = 0
 local fixed = 0
@@ -11,12 +12,15 @@ local total = 0
 
 local noflags
 local fix
+local verbose
 for _, name in ipairs(arg) do
     if not noflags and name:find('^%-%-') then
         if name == '--' then
             noflags = true
         elseif name:lower() == '--fix' then
             fix = true
+        elseif name:lower() == '--verbose' then
+            verbose = true
         else
             error('Unrecognized flag \''..name..'\'.')
         end
@@ -42,17 +46,21 @@ local function scan(name, dolines)
         -- This "*a" optimization saves around 5-10% elapsed time.
         local content = f:read("*a")
         f:close()
-        if not content:find(bom_pattern) and content:find(highbit_pattern) then
+        if content:find(bom_pattern) then
+            if verbose then
+                print(name.." \x1b[90m--\x1b[m \x1b[38;5;25mhas bom\x1b[m")
+            end
+        elseif content:find(highbit_pattern) then
             total = total - 1
             if scan(name, true) and fix then
                 f = io.open(name, "wb")
                 if not f then
-                    print("\x1b[91mError trying to fix missing BOM.\x1b[m")
+                    print(name.." \x1b[90m--\x1b[m \x1b[91merror trying to fix missing BOM\x1b[m")
                 else
                     f:write(bom)
                     f:write(content)
                     f:close()
-                    print("\x1b[92mFixed.\x1b[m")
+                    print(name.." \x1b[90m--\x1b[m \x1b[92mfixed bom\x1b[m")
                     fixed = fixed + 1
                 end
             end
@@ -62,11 +70,14 @@ local function scan(name, dolines)
         for line in f:lines() do
             n = n + 1
             if n == 1 and line:find(bom_pattern) then
+                if verbose then
+                    print(name.." \x1b[90m--\x1b[m \x1b[38;5;25mhas bom\x1b[m")
+                end
                 break
             end
             local pos = line:find(highbit_pattern)
             if pos then
-                print(name.." -- \x1b[91mline "..n..", pos "..pos.."\x1b[m")
+                print(name.." \x1b[90m--\x1b[m \x1b[91mline "..n..", pos "..pos.."\x1b[m")
                 bad = bad + 1
                 missing = true
                 break
