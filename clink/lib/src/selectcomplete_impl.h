@@ -68,6 +68,13 @@ public:
     static int32_t  cmd_quote(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
     static int32_t  cmd_f1(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
     static int32_t  cmd_escape(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_left_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_double_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_wheel_up(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_wheel_down(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_wheel_left(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_wheel_right(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_drag(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
 
 private:
     // editor_module.
@@ -81,7 +88,7 @@ private:
     virtual void    on_signal(int32 sig) override;
 
     // Internal methods.
-    void            on_input(const input& input);
+    void            on_input(const input& input, const tib::binding_params* params);
     static int32_t  handle_command(uint8 id, const tib::resolved_binding* resolved) noexcept;
     void            cancel(bool can_reactivate=false);
     void            on_mode_end();
