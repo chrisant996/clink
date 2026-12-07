@@ -894,7 +894,9 @@ static int32 display_match_list_internal(const match_adapter& adapter, const col
 
     const int32 cols = __complete_get_screenwidth();
     const int32 show_descriptions = adapter.has_descriptions();
-    const int32 limit = widths.num_columns();
+    // Descriptions that aren't right justified are shown in a single column
+    // (same as selectcomplete_impl::update_layout).
+    const int32 limit = (!show_descriptions || widths.m_right_justify) ? widths.num_columns() : 1;
     assert(limit > 0);
 
     // How many iterations of the printing loop?

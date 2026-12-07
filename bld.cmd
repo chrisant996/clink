@@ -70,19 +70,19 @@ set __MSBUILD=
 rem -- Try to find solution file.
 
 call :findstarsln_worker *.slnx "%__MSBUILD%"
-if not "%__SLN%" == "" goto :nextarg
+if not "%__SLN%" == "" goto :gotsln
 call :findstarsln_worker *.sln "%__MSBUILD%"
-if not "%__SLN%" == "" goto :nextarg
+if not "%__SLN%" == "" goto :gotsln
 call :findstarsln_worker .build\vs2026\*.slnx "%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-if not "%__SLN%" == "" goto :nextarg
+if not "%__SLN%" == "" goto :gotsln
 call :findstarsln_worker .build\vs2026\*.sln "%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-if not "%__SLN%" == "" goto :nextarg
+if not "%__SLN%" == "" goto :gotsln
 call :findstarsln_worker .build\vs2022\*.sln "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-if not "%__SLN%" == "" goto :nextarg
+if not "%__SLN%" == "" goto :gotsln
 call :findstarsln_worker .build\vs2019\*.sln "%ProgramFiles(x86)%\Microsoft Visual Studio\2019\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
-if not "%__SLN%" == "" goto :nextarg
+if not "%__SLN%" == "" goto :gotsln
 call :findstarsln_worker .build\vs2017\*.sln "%ProgramFiles(x86)%\Microsoft Visual Studio\2017\Enterprise\MSBuild\15.0\Bin\MSBuild.exe"
-if not "%__SLN%" == "" goto :nextarg
+if not "%__SLN%" == "" goto :gotsln
 
 :gotsln
 goto :doarg

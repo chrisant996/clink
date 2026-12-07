@@ -5,6 +5,7 @@
 #### v1.9.38
 
 - Fixed [#920](https://github.com/chrisant996/clink/issues/920); `glob-complete-word` and other globbing completion commands operate against context-sensitive completion generators, but should always operate only against the file system for compatibility with bash.
+- Fixed [#923](https://github.com/chrisant996/clink/issues/923); staggered match rows for `clink set match.` in very wide terminal windows.
 
 #### v1.9.37
 
