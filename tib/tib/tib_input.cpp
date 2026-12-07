@@ -155,8 +155,16 @@ static bool generate_mouse_sequences(const MOUSE_EVENT_RECORD& record, cstring& 
     if (record.dwControlKeyState & ALT_PRESSED)    flags |= 8;      // MB+A (also MB4)
     if (record.dwControlKeyState & CTRL_PRESSED)   flags |= 16;     // MB+C
 
+#ifdef TIB_USE_MOUSE_BUFFER_COORDS
     const uint16_t x = record.dwMousePosition.X + 1;
     const uint16_t y = record.dwMousePosition.Y + 1;
+#else
+    CONSOLE_SCREEN_BUFFER_INFO csbi;
+    if (!GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &csbi))
+        return false;
+    const uint16_t x = uint16_t(record.dwMousePosition.X - csbi.srWindow.Left + 1);
+    const uint16_t y = uint16_t(record.dwMousePosition.Y - csbi.srWindow.Top + 1);
+#endif
 
     bool ret = false;
 

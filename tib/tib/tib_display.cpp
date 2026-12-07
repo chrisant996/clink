@@ -768,8 +768,13 @@ bool display_manager::get_pos_from_screen(uint32_t x, uint32_t y, textpos_t& pos
         CONSOLE_SCREEN_BUFFER_INFO csbi;
         if (!GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &csbi))
             return false;
+#ifdef TIB_USE_MOUSE_BUFFER_COORDS
+        screen_origin_x = csbi.dwCursorPosition.X + 1 - m_relative_cursor.x;
+        screen_origin_y = csbi.dwCursorPosition.Y + 1 - m_relative_cursor.y;
+#else
         screen_origin_x = csbi.dwCursorPosition.X - csbi.srWindow.Left + 1 - m_relative_cursor.x;
         screen_origin_y = csbi.dwCursorPosition.Y - csbi.srWindow.Top + 1 - m_relative_cursor.y;
+#endif
     }
 #endif
     if (screen_origin_y <= 0)

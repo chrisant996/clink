@@ -20,6 +20,13 @@
 #include <tib_config.h>
 #endif
 
+// Compile-time configuration options:
+//
+// TIB_USE_MOUSE_BUFFER_COORDS (Windows only):  When defined, mouse input
+// coordinates are 1-based positions in the console screen buffer.  When not
+// defined, they are 1-based positions in the console window, as in the VT
+// mouse protocols.
+
 #ifndef tib_malloc
 #define tib_malloc malloc
 #endif
