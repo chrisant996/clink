@@ -11,7 +11,9 @@
 #include "line_buffer.h"
 
 #include <core/str.h>
+#include <tib.h>
 
+#include <memory>
 #include <vector>
 
 class tib_terminal_bridge;
@@ -23,9 +25,10 @@ class suggestionlist_impl
 {
 public:
                     suggestionlist_impl(input_dispatcher& dispatcher);
+                    ~suggestionlist_impl();
 
     void            allow(bool allow);
-    bool            toggle(editor_module::result& result, int8 mode=-1);
+    bool            toggle(int8 mode=-1);
     bool            point_within(int32 in) const;
     uint32          get_height() const;
     void            clear_index(bool force=false);
@@ -39,6 +42,17 @@ public:
     bool            accepts_mouse_input(mouse_input_type type) const;
     void            hide_suggestion_list();
 
+    // Command functions.
+    static int32_t  cmd_up(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_down(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_pgup(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_pgdn(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_left_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_wheel_up(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_wheel_down(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_drag(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_escape(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+
 private:
     // editor_module.
     virtual void    bind_input(binder& binder) override;
@@ -51,8 +65,10 @@ private:
     virtual void    on_signal(int32 sig) override;
 
     // Internal methods.
-    void            cancel(editor_module::result& result);
-    void            enable(editor_module::result& result);
+    static int32_t  handle_command(tib::editor_context& ctx, uint8 id, const tib::resolved_binding* resolved) noexcept;
+    bool            on_input(uint8 id, const tib::binding_params* params);
+    void            cancel();
+    bool            enable();
     void            init_suggestions();
     void            update_layout(bool refreshing_display=false);
     void            update_top();
@@ -73,9 +89,8 @@ private:
     suggestions     m_suggestions;
     int32           m_count = 0;
     tib_terminal_bridge* m_terminal = nullptr;
-    int32           m_bind_group = -1;
-    int32           m_prev_bind_group = -1;
-    bool            m_fallback_prev_bind_group = false;
+    const std::shared_ptr<tib::contextual_mode> m_mode;
+    bool            m_enabled = false;
     bool            m_first_input = true;
     bool            m_hide = false;
     bool            m_disabled = true;

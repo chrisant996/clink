@@ -130,8 +130,6 @@ enum {
     bind_id_suggestionlist_wheeldown,
     bind_id_suggestionlist_drag,
     bind_id_suggestionlist_escape,
-
-    bind_id_suggestionlist_catchall,
 };
 
 const int32 c_max_suggestion_rows = 10;
@@ -147,9 +145,133 @@ static bool s_suggestion_list_enabled = false;
 static suggestionlist_impl* s_suggestionlist = nullptr;
 
 //------------------------------------------------------------------------------
+// Dispatches the key sequence using the root bindings, as though the
+// suggestion list's bindings weren't present.
+static void forward_to_root_bindings(tib::editor_context& ctx, const tib::resolved_binding* resolved)
+{
+    // Let the forwarded command be the last command, instead of the
+    // suggestion list command.
+    ctx.exclude_from_last_command();
+
+    if (resolved)
+    {
+        auto root = ctx.lookup_keyseq(tib::root_bindings, resolved->sequence.c_str(), resolved->sequence.length());
+        if (root.outcome == tib::dispatch_outcome::match)
+        {
+            if (root.binding_target.get_type() == tib::binding_type::macro)
+                ctx.push_macro_text(root.binding_target.get_text(), root.binding_target.get_length());
+            else
+                ctx.dispatch(root.sequence, root.key, &root.binding_target, &root);
+            return;
+        }
+    }
+
+    tib::ding();
+}
+
+//------------------------------------------------------------------------------
+int32_t suggestionlist_impl::handle_command(tib::editor_context& ctx, uint8 id, const tib::resolved_binding* resolved) noexcept
+{
+    if (!s_suggestionlist || !s_suggestionlist->on_input(id, resolved ? &resolved->params : nullptr))
+        forward_to_root_bindings(ctx, resolved);
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+int32_t suggestionlist_impl::cmd_up(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return handle_command(ctx, bind_id_suggestionlist_up, resolved);
+}
+int32_t suggestionlist_impl::cmd_down(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return handle_command(ctx, bind_id_suggestionlist_down, resolved);
+}
+int32_t suggestionlist_impl::cmd_pgup(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return handle_command(ctx, bind_id_suggestionlist_pgup, resolved);
+}
+int32_t suggestionlist_impl::cmd_pgdn(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return handle_command(ctx, bind_id_suggestionlist_pgdn, resolved);
+}
+int32_t suggestionlist_impl::cmd_left_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return handle_command(ctx, bind_id_suggestionlist_leftclick, resolved);
+}
+int32_t suggestionlist_impl::cmd_wheel_up(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return handle_command(ctx, bind_id_suggestionlist_wheelup, resolved);
+}
+int32_t suggestionlist_impl::cmd_wheel_down(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return handle_command(ctx, bind_id_suggestionlist_wheeldown, resolved);
+}
+int32_t suggestionlist_impl::cmd_drag(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return handle_command(ctx, bind_id_suggestionlist_drag, resolved);
+}
+int32_t suggestionlist_impl::cmd_escape(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    return handle_command(ctx, bind_id_suggestionlist_escape, resolved);
+}
+
+//------------------------------------------------------------------------------
+static const tib::editor_command c_suggestionlist_commands[] =
+{
+    { "suggestion-list-up",             suggestionlist_impl::cmd_up },
+    { "suggestion-list-down",           suggestionlist_impl::cmd_down },
+    { "suggestion-list-pgup",           suggestionlist_impl::cmd_pgup },
+    { "suggestion-list-pgdn",           suggestionlist_impl::cmd_pgdn },
+    { "suggestion-list-left-click",     suggestionlist_impl::cmd_left_click },
+    { "suggestion-list-wheel-up",       suggestionlist_impl::cmd_wheel_up },
+    { "suggestion-list-wheel-down",     suggestionlist_impl::cmd_wheel_down },
+    { "suggestion-list-drag",           suggestionlist_impl::cmd_drag },
+    { "suggestion-list-escape",         suggestionlist_impl::cmd_escape },
+};
+
+//------------------------------------------------------------------------------
+static uint32 get_param(const tib::binding_params* params, size_t index)
+{
+    if (!params || index >= params->size())
+        return 0;
+    return uint32(atoi((*params)[index].c_str()));
+}
+
+//------------------------------------------------------------------------------
+static std::shared_ptr<tib::key_table> make_key_table()
+{
+    auto t = std::make_shared<tib::key_table>();
+
+    const char* esc = get_bindable_esc();
+
+    t->add("\x1b[A", tib::binding_target_func("suggestion-list-up"));
+    t->add("\x1b[B", tib::binding_target_func("suggestion-list-down"));
+    t->add("\x1b[5~", tib::binding_target_func("suggestion-list-pgup"));
+    t->add("\x1b[6~", tib::binding_target_func("suggestion-list-pgdn"));
+    t->add("\x1b[$%#;%#L", tib::binding_target_func("suggestion-list-left-click"), true);
+    t->add("\x1b[$%#A", tib::binding_target_func("suggestion-list-wheel-up"), true);
+    t->add("\x1b[$%#B", tib::binding_target_func("suggestion-list-wheel-down"), true);
+    t->add("\x1b[$%#;%#M", tib::binding_target_func("suggestion-list-drag"), true);
+
+    auto resolved = g_tib->lookup_keyseq(tib::root_bindings, "\x07", 1);
+    if (resolved.is_func_name("abort"))
+        t->add("\x07", tib::binding_target_func("suggestion-list-escape"));
+    if (esc)
+        t->add(esc, tib::binding_target_func("suggestion-list-escape"));
+
+    return t;
+}
+
+
+
+//------------------------------------------------------------------------------
 suggestionlist_impl::suggestionlist_impl(input_dispatcher& dispatcher)
     : m_dispatcher(dispatcher)
+    , m_mode(std::make_shared<tib::contextual_mode>())
 {
+    m_mode->policy = tib::binding_policy::overlay;
+    m_mode->set_commands(c_suggestionlist_commands);
+
     m_disabled = !g_autosuggest_enable.get();
 
     if (s_suggestion_list_default != s_suggestionlist_default.get())
@@ -159,6 +281,14 @@ suggestionlist_impl::suggestionlist_impl(input_dispatcher& dispatcher)
         s_suggestion_list_default = s_suggestionlist_default.get();
         s_suggestion_list_enabled = s_suggestion_list_default;
     }
+}
+
+//------------------------------------------------------------------------------
+suggestionlist_impl::~suggestionlist_impl()
+{
+    // The editor context may outlive this.
+    auto handle = m_mode->get_handle();
+    handle.remove();
 }
 
 //------------------------------------------------------------------------------
@@ -182,12 +312,13 @@ void suggestionlist_impl::allow(bool allow)
 }
 
 //------------------------------------------------------------------------------
-void suggestionlist_impl::enable(editor_module::result& result)
+bool suggestionlist_impl::enable()
 {
     assert(!m_disabled);
     if (m_disabled)
-        return;
+        return false;
 
+    const bool was_enabled = s_suggestion_list_enabled;
     s_suggestion_list_enabled = true; // Also disables the comment row.
 
     clear_suggestion(); // Trigger rerunning suggesters with limit > 1.
@@ -205,16 +336,30 @@ void suggestionlist_impl::enable(editor_module::result& result)
     update_layout();
 
     // Activate key bindings.
-    assert(m_prev_bind_group < 0);
-    m_prev_bind_group = result.set_bind_group(m_bind_group);
+    assert(!m_enabled);
+    assert(!m_mode->get_handle());
+    if (!m_mode->get_handle())
+    {
+        auto tables = std::make_shared<tib::key_table_list>();
+        tables->push_back(make_key_table());
+        m_mode->bindings = std::move(tables);
+        if (!g_tib->add_mode(m_mode, "suggestion-list"))
+        {
+            // Too many nested modes, or the editor is done.
+            s_suggestion_list_enabled = was_enabled;
+            return false;
+        }
+    }
+    m_enabled = true;
 
     // Update the display.
     reset_top();
     update_display();
+    return true;
 }
 
 //------------------------------------------------------------------------------
-bool suggestionlist_impl::toggle(editor_module::result& result, int8 mode)
+bool suggestionlist_impl::toggle(int8 mode)
 {
     assert(m_buffer);
     if (m_disabled || !m_buffer)
@@ -224,14 +369,15 @@ bool suggestionlist_impl::toggle(editor_module::result& result, int8 mode)
     {
         if (mode == 1)
             return false;
-        cancel(result);
+        cancel();
     }
     else
     {
         if (mode == 0)
             return false;
         lock_against_suggestions(false);
-        enable(result);
+        if (!enable())
+            return false;
     }
     return true;
 }
@@ -251,28 +397,6 @@ uint32 suggestionlist_impl::get_height() const
 //------------------------------------------------------------------------------
 void suggestionlist_impl::bind_input(binder& binder)
 {
-    if (m_disabled)
-        return;
-
-    const char* esc = get_bindable_esc();
-
-    m_bind_group = binder.create_group("suggestionlist");
-    binder.bind(m_bind_group, "\\e[A", bind_id_suggestionlist_up);
-    binder.bind(m_bind_group, "\\e[B", bind_id_suggestionlist_down);
-    binder.bind(m_bind_group, "\\e[5~", bind_id_suggestionlist_pgup);
-    binder.bind(m_bind_group, "\\e[6~", bind_id_suggestionlist_pgdn);
-    binder.bind(m_bind_group, "\\e[$*;*L", bind_id_suggestionlist_leftclick, true/*has_params*/);
-    binder.bind(m_bind_group, "\\e[$*A", bind_id_suggestionlist_wheelup, true/*has_params*/);
-    binder.bind(m_bind_group, "\\e[$*B", bind_id_suggestionlist_wheeldown, true/*has_params*/);
-    binder.bind(m_bind_group, "\\e[$*;*M", bind_id_suggestionlist_drag, true/*has_params*/);
-
-    auto resolved = g_tib->lookup_keyseq(tib::root_bindings, "\x07", 1);
-    if (resolved.is_func_name("abort"))
-        binder.bind(m_bind_group, "^g", bind_id_suggestionlist_escape);
-    if (esc)
-        binder.bind(m_bind_group, esc, bind_id_suggestionlist_escape);
-
-    binder.bind(m_bind_group, "", bind_id_suggestionlist_catchall);
 }
 
 //------------------------------------------------------------------------------
@@ -375,62 +499,38 @@ void suggestionlist_impl::on_need_input(int32& bind_group)
         m_first_input = false;
         assert(m_buffer);
         assert(m_terminal);
-        assert(m_bind_group >= 0);
         if (s_suggestionlist_autooff.get())
         {
             s_suggestion_list_enabled = false;
         }
-        else if (s_suggestion_list_enabled && m_prev_bind_group < 0 &&
-                 bind_group >= 0 && bind_group != m_bind_group &&
+        else if (s_suggestion_list_enabled && !m_enabled &&
                  !has_saved_history())
         {
-            class result_shim : public editor_module::result
-            {
-            public:
-                                result_shim(int32& bind_group) : m_bind_group(bind_group) {}
-                virtual void    pass() override { assert(false); }
-                virtual void    loop() override { assert(false); }
-                virtual void    done(bool eof) override { assert(false); }
-                virtual void    redraw() override { assert(false); }
-                virtual int32   set_bind_group(int32 id) override { int32 t = m_bind_group; m_bind_group = id; return t; }
-            private:
-                int32&          m_bind_group;
-            };
-
-            result_shim result(bind_group);
-            enable(result);
+            enable();
         }
     }
-
-    if (is_active())
-        bind_group = m_bind_group;
 }
 
 //------------------------------------------------------------------------------
 void suggestionlist_impl::on_input(const input& input, result& result, const context& context)
 {
-    assert(!m_disabled);
-    assert(is_active());
+    assert(false);
+}
 
-    // Automatically add input while recording a macro.  Some places that use
-    // result.pass() will clear instead, to let something else add the input.
-    auto_closure add_to_macro([this, input](){ add_to_rl_macro(input); });
+//------------------------------------------------------------------------------
+// Returns false if the input should be forwarded to the root bindings.
+bool suggestionlist_impl::on_input(uint8 id, const tib::binding_params* params)
+{
+    assert(!m_disabled);
+
+    if (!is_active() || m_visible_rows <= 0)
+        return false;
 
     bool wrap = !!_rl_menu_complete_wraparound;
 
-    if (m_fallback_prev_bind_group)
-        goto catchall;
-    if (m_visible_rows <= 0)
-        goto catchall;
-
-    // Only process keys at the beginning of a key sequence.  E.g. if
-    // Ctrl-X,Escape is bound then this should not to try process the Escape.
-    if (RL_ISSTATE(RL_STATE_MULTIKEY))
-        goto catchall;
-
     m_ignore_scroll_offset = false;
 
-    switch (input.id)
+    switch (id)
     {
     case bind_id_suggestionlist_up:
         if (wrap)
@@ -457,7 +557,7 @@ navigated:
     case bind_id_suggestionlist_pgdn:
         if (m_index < 0)
         {
-            goto catchall;
+            return false;
         }
         else
         {
@@ -467,7 +567,7 @@ navigated:
             // Use rows as the page size (vs the more common rows-1) for
             // compatibility with Conhost's F7 popup list behavior.
             const int32 scroll_rows = (rows - scroll_ofs);
-            if (input.id == bind_id_suggestionlist_pgup)
+            if (id == bind_id_suggestionlist_pgup)
             {
                 if (y > 0)
                 {
@@ -476,7 +576,7 @@ navigated:
                     goto navigated;
                 }
             }
-            else if (input.id == bind_id_suggestionlist_pgdn)
+            else if (id == bind_id_suggestionlist_pgdn)
             {
                 if (y < m_count - 1)
                 {
@@ -500,13 +600,13 @@ navigated:
             const uint32 now = m_scroll_helper.on_input();
 
             uint32 p0, p1;
-            input.params.get(0, p0);
-            input.params.get(1, p1);
+            p0 = get_param(params, 0);
+            p1 = get_param(params, 1);
             p1 -= m_mouse_offset;
             const uint32 rows = m_displayed_rows;
 
 #ifdef SHOW_VERT_SCROLLBARS
-            if (m_vert_scroll_car && input.id == bind_id_suggestionlist_leftclick)
+            if (m_vert_scroll_car && id == bind_id_suggestionlist_leftclick)
                 m_scroll_bar_clicked = (p0 == m_vert_scroll_column && p1 >= 0 && p1 < rows);
 
             if (m_scroll_bar_clicked)
@@ -548,7 +648,7 @@ do_mouse_position:
             }
             else if (int32(p1) < 0)
             {
-                if (input.id == bind_id_suggestionlist_drag)
+                if (id == bind_id_suggestionlist_drag)
                 {
                     if (m_scroll_helper.can_scroll() && m_top > 0)
                     {
@@ -561,10 +661,10 @@ do_mouse_position:
                 else
                 {
                     // Let something else process the click.
-                    goto catchall;
+                    return false;
                 }
             }
-            else if (input.id == bind_id_suggestionlist_drag)
+            else if (id == bind_id_suggestionlist_drag)
             {
                 if (m_scroll_helper.can_scroll() && m_top + rows < m_count)
                 {
@@ -581,11 +681,11 @@ do_mouse_position:
     case bind_id_suggestionlist_wheeldown:
         {
             uint32 p0;
-            input.params.get(0, p0);
+            p0 = get_param(params, 0);
             const int32 y = m_index;
             const int32 prev_index = m_index;
             const int32 prev_top = m_top;
-            if (input.id == bind_id_suggestionlist_wheelup)
+            if (id == bind_id_suggestionlist_wheelup)
                 m_index -= min<uint32>(y, p0);
             else
                 m_index += min<uint32>(m_count - 1 - y, p0);
@@ -616,7 +716,7 @@ do_mouse_position:
         {
             // Turn off the suggestion list until manually turned on again.
             apply_suggestion(-1);
-            cancel(result);
+            cancel();
         }
         else
         {
@@ -626,16 +726,10 @@ do_mouse_position:
             hide_suggestion_list();
             update_display();
         }
-        return;
-
-    case bind_id_suggestionlist_catchall:
-catchall:
-        m_fallback_prev_bind_group = false;
-        result.set_bind_group(m_prev_bind_group);
-        result.pass();
-        add_to_macro.clear();
         break;
     }
+
+    return true;
 }
 
 //------------------------------------------------------------------------------
@@ -662,27 +756,17 @@ void suggestionlist_impl::on_signal(int32 sig)
 {
     if (is_active())
     {
-        struct dummy_result : public editor_module::result
-        {
-            virtual void    pass() override {}
-            virtual void    loop() override {}
-            virtual void    done(bool eof) override {}
-            virtual void    redraw() override {}
-            virtual int32   set_bind_group(int32 id) override { return 0; }
-        };
-
         // Restore the suggestion list enabled state after cleaning up the
         // suggestion list.
         rollback<bool> rb(s_suggestion_list_enabled);
 
         // Gracefully clean up the suggestion list.
-        dummy_result result;
-        cancel(result);
+        cancel();
     }
 }
 
 //------------------------------------------------------------------------------
-void suggestionlist_impl::cancel(editor_module::result& result)
+void suggestionlist_impl::cancel()
 {
     assert(!m_disabled);
     assert(is_active_even_if_hidden());
@@ -692,8 +776,11 @@ void suggestionlist_impl::cancel(editor_module::result& result)
     m_applied = false;
     lock_against_suggestions(false);
 
-    result.set_bind_group(m_prev_bind_group);
-    m_prev_bind_group = -1;
+    // Deactivate key bindings.
+    m_enabled = false;
+    if (m_mode->get_handle())
+        g_tib->end_mode(m_mode->get_handle(), true);
+    assert(!m_mode->get_handle());
 
     update_display();
 
@@ -1449,13 +1536,13 @@ bool suggestionlist_impl::remove_history_index(int32 history_index)
 //------------------------------------------------------------------------------
 bool suggestionlist_impl::is_active() const
 {
-    return !m_disabled && m_prev_bind_group >= 0 && m_buffer && m_terminal && !m_hide;
+    return !m_disabled && m_enabled && m_buffer && m_terminal && !m_hide;
 }
 
 //------------------------------------------------------------------------------
 bool suggestionlist_impl::is_active_even_if_hidden() const
 {
-    return !m_disabled && m_prev_bind_group >= 0 && m_buffer && m_terminal;
+    return !m_disabled && m_enabled && m_buffer && m_terminal;
 }
 
 //------------------------------------------------------------------------------
@@ -1515,7 +1602,6 @@ void suggestionlist_impl::hide_suggestion_list()
         return;
 
     allow_suggestion_list(0);
-    m_fallback_prev_bind_group = true;
     suppress_suggestions();
     m_suggestions.clear();
     m_count = 0;
@@ -1531,12 +1617,12 @@ void suggestionlist_impl::hide_suggestion_list()
 //  -1  = toggle on/off
 //  0   = turn off
 //  1   = turn on
-bool toggle_suggestion_list(editor_module::result& result, int8 mode=-1)
+bool toggle_suggestion_list(int8 mode=-1)
 {
     if (!s_suggestionlist)
         return false;
 
-    return s_suggestionlist->toggle(result, mode);
+    return s_suggestionlist->toggle(mode);
 }
 
 //------------------------------------------------------------------------------

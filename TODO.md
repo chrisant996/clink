@@ -5,7 +5,7 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 # IMPROVEMENTS
 
 ### Next
-- [ ] Convert suggestionlist_impl to use a binding overlay table.
+- [x] Convert suggestionlist_impl to use a binding overlay table.
 - [x] Convert pager_impl to use a binding overlay table.
 - [x] Convert textlist_impl to use a binding overlay table.
 - [ ] Convert rl_module to use a binding overlay table.

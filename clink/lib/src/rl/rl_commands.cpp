@@ -1206,8 +1206,8 @@ int32_t clink_select_complete(tib::editor_context& ctx, int32_t key, const char*
 //------------------------------------------------------------------------------
 int32_t clink_toggle_suggestion_list(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    extern bool toggle_suggestion_list(editor_module::result& result, int8 mode);
-    if (!g_result || !toggle_suggestion_list(*g_result, -1/*toggles on/off*/))
+    extern bool toggle_suggestion_list(int8 mode);
+    if (!toggle_suggestion_list(-1/*toggles on/off*/))
         tib::ding();
     return 0;
 }
@@ -1215,8 +1215,8 @@ int32_t clink_toggle_suggestion_list(tib::editor_context& ctx, int32_t key, cons
 //------------------------------------------------------------------------------
 int32_t clink_show_suggestion_list(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    extern bool toggle_suggestion_list(editor_module::result& result, int8 mode);
-    if (!g_result || !toggle_suggestion_list(*g_result, true/*turns on*/))
+    extern bool toggle_suggestion_list(int8 mode);
+    if (!toggle_suggestion_list(true/*turns on*/))
         tib::ding();
     return 0;
 }
@@ -1224,8 +1224,8 @@ int32_t clink_show_suggestion_list(tib::editor_context& ctx, int32_t key, const 
 //------------------------------------------------------------------------------
 int32_t clink_cancel_suggestion_list(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    extern bool toggle_suggestion_list(editor_module::result& result, int8 mode);
-    if (!g_result || !toggle_suggestion_list(*g_result, false/*turns off*/))
+    extern bool toggle_suggestion_list(int8 mode);
+    if (!toggle_suggestion_list(false/*turns off*/))
         tib::ding();
     return 0;
 }
