@@ -67,3 +67,11 @@ private:
 };
 
 char need_leading_quote(const char* match, bool command_word);
+
+// Answers from clink_get_y_or_n().  Only a pager prompt can produce line,
+// half_page, or help.
+enum class y_or_n_result { no, yes, line, half_page, help };
+
+// Reads keys until one answers a "(y or n)" prompt, or a "--More--" pager
+// prompt when for_pager is true.  Ctrl-G or a signal answers no.
+y_or_n_result clink_get_y_or_n(bool for_pager);

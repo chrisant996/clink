@@ -23,6 +23,7 @@
 #include "line_buffer.h"
 #include "pager.h"
 #include "rl_integration.h"
+#include "clink_ctrlevent.h"
 
 #include <core/base.h>
 #include <core/path.h>
@@ -51,7 +52,7 @@ extern "C" {
 #endif
 
 int __complete_get_screenwidth (void);
-int __get_y_or_n (int for_pager);
+int32 read_key_hook (void);
 char* __printable_part (char* pathname);
 int __stat_char (const char *filename, char match_type);
 
@@ -864,6 +865,61 @@ void print_pager_prompt(bool help)
 }
 
 //------------------------------------------------------------------------------
+y_or_n_result clink_get_y_or_n(bool for_pager)
+{
+    while (true)
+    {
+        const int32 c = read_key_hook();
+
+        if (clink_is_signaled())
+            return y_or_n_result::no;
+
+        switch (c)
+        {
+        case 'y':
+        case 'Y':
+        case ' ':
+            return y_or_n_result::yes;
+        case 'n':
+        case 'N':
+        case RUBOUT:
+        case ESC:
+        case ABORT_CHAR:
+            return y_or_n_result::no;
+        }
+
+        if (for_pager)
+        {
+            switch (c)
+            {
+            case TAB:
+                return y_or_n_result::yes;
+            case NEWLINE:
+            case RETURN:
+                return y_or_n_result::line;
+            case 'd':
+            case 'D':
+                return y_or_n_result::half_page;
+            case '?':
+                return y_or_n_result::help;
+            case 'q':
+            case 'Q':
+                return y_or_n_result::no;
+            }
+        }
+
+        tib::ding();
+    }
+}
+
+//------------------------------------------------------------------------------
+static void erase_entire_line()
+{
+    tib::term_out("\r", 1);
+    tib::term_erase_to_eol();
+}
+
+//------------------------------------------------------------------------------
 static int internal_pager(int lines)
 {
     bool help = false;
@@ -871,15 +927,15 @@ static int internal_pager(int lines)
 again:
     print_pager_prompt(help);
 
-    const int i = __get_y_or_n(1);
-    _rl_erase_entire_line();
+    const y_or_n_result answer = clink_get_y_or_n(true/*for_pager*/);
+    erase_entire_line();
 
-    switch (i)
+    switch (answer)
     {
-    case 1: return 0;           // One line.
-    case 2: return lines - 1;   // One page.
-    case 3: return lines / 2;   // Half page.
-    case 4: help = true; _rl_erase_entire_line(); goto again;
+    case y_or_n_result::yes:        return 0;           // One page.
+    case y_or_n_result::line:       return lines - 1;   // One line.
+    case y_or_n_result::half_page:  return lines / 2;   // Half page.
+    case y_or_n_result::help:       help = true; erase_entire_line(); goto again;
     }
 
     return -1;
@@ -1059,7 +1115,7 @@ static int32 prompt_display_matches(int32 len)
     if (_rl_pager_color)
         fwrite(_normal_color, strlen(_normal_color), 1, rl_outstream);
     fflush(rl_outstream);
-    if (__get_y_or_n(0) == 0)
+    if (clink_get_y_or_n(false/*for_pager*/) == y_or_n_result::no)
     {
         clink_write("\r\n", 2);
         return 0;

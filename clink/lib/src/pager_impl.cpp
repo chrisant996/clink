@@ -4,7 +4,6 @@
 #include "pch.h"
 #include <assert.h>
 #include "pager_impl.h"
-#include "binder.h"
 #include "editor_module.h"
 #include "line_buffer.h"
 #include "line_state.h"
@@ -31,9 +30,57 @@ enum {
     bind_id_pager_line,
     bind_id_pager_help,
     bind_id_pager_stop,
-
-    bind_id_catchall = binder::id_catchall_only_printable,
+    bind_id_pager_ignore,
 };
+
+
+
+//------------------------------------------------------------------------------
+static const struct
+{
+    const char*     name;
+    uint8           id;
+} c_pager_commands[] =
+{
+    { "pager-help",                 bind_id_pager_help },
+    { "pager-page",                 bind_id_pager_page },
+    { "pager-half-page",            bind_id_pager_halfpage },
+    { "pager-line",                 bind_id_pager_line },
+    { "pager-stop",                 bind_id_pager_stop },
+    { "pager-ignore",               bind_id_pager_ignore },
+};
+
+//------------------------------------------------------------------------------
+static std::shared_ptr<tib::key_table> make_key_table()
+{
+    auto t = std::make_shared<tib::key_table>();
+
+    const auto bind = [&t](const char* keyseq, const char* name, bool pattern=false) {
+        const bool added = t->add(keyseq, tib::binding_target_func(name), pattern);
+        assert(added);
+        suppress_unused_var(added);
+    };
+
+    bind("%s", "pager-ignore", true);
+
+    bind("?", "pager-help");
+    bind(" ", "pager-page");
+    bind("\t", "pager-page");
+    bind("y", "pager-page");
+    bind("Y", "pager-page");
+    bind("d", "pager-half-page");
+    bind("D", "pager-half-page");
+    bind("\r", "pager-line");
+    bind("n", "pager-stop");
+    bind("N", "pager-stop");
+    bind("q", "pager-stop");
+    bind("Q", "pager-stop");
+    bind("\x03", "pager-stop");                             // Ctrl+C
+    bind("\x04", "pager-stop");                             // Ctrl+D
+    bind("\x1b", "pager-stop");                             // Esc
+
+    return t;
+}
 
 
 
@@ -44,26 +91,28 @@ pager_impl::pager_impl(input_dispatcher& dispatcher)
 }
 
 //------------------------------------------------------------------------------
+int32_t pager_impl::dispatch(const tib::cstring& sequence, int32_t key, const tib::binding_target* binding, const tib::resolved_binding* resolved) noexcept
+{
+    if (m_active && binding && binding->get_type() == tib::binding_type::func)
+    {
+        const char* const name = binding->get_text();
+        for (const auto& command : c_pager_commands)
+        {
+            if (_stricmp(command.name, name) == 0)
+            {
+                handle_input(command.id);
+                return 0;
+            }
+        }
+    }
+
+    tib::ding();
+    return 0;
+}
+
+//------------------------------------------------------------------------------
 void pager_impl::bind_input(binder& binder)
 {
-    m_pager_bind_group = binder.create_group("pager");
-    binder.bind(m_pager_bind_group, "?", bind_id_pager_help);
-    binder.bind(m_pager_bind_group, " ", bind_id_pager_page);
-    binder.bind(m_pager_bind_group, "\t", bind_id_pager_page);
-    binder.bind(m_pager_bind_group, "y", bind_id_pager_page);
-    binder.bind(m_pager_bind_group, "Y", bind_id_pager_page);
-    binder.bind(m_pager_bind_group, "d", bind_id_pager_halfpage);
-    binder.bind(m_pager_bind_group, "D", bind_id_pager_halfpage);
-    binder.bind(m_pager_bind_group, "\r", bind_id_pager_line);
-    binder.bind(m_pager_bind_group, "n", bind_id_pager_stop);
-    binder.bind(m_pager_bind_group, "N", bind_id_pager_stop);
-    binder.bind(m_pager_bind_group, "q", bind_id_pager_stop);
-    binder.bind(m_pager_bind_group, "Q", bind_id_pager_stop);
-    binder.bind(m_pager_bind_group, "^C", bind_id_pager_stop); // ctrl-c
-    binder.bind(m_pager_bind_group, "^D", bind_id_pager_stop); // ctrl-d
-    binder.bind(m_pager_bind_group, "^[", bind_id_pager_stop); // esc
-
-    binder.bind(m_pager_bind_group, "", bind_id_catchall);
 }
 
 //------------------------------------------------------------------------------
@@ -84,19 +133,28 @@ void pager_impl::on_need_input(int32& bind_group)
 //------------------------------------------------------------------------------
 void pager_impl::on_input(const input& input, result& result, const context& context)
 {
+    assert(false);
+}
+
+//------------------------------------------------------------------------------
+void pager_impl::handle_input(const uint8 id)
+{
     assert(g_terminal);
+    assert(m_active);
 
-    add_to_rl_macro(input);
-
-    switch (input.id)
+    switch (id)
     {
-    case bind_id_pager_help:        g_terminal->write("\r\x1b[K"); print_pager_prompt(true/*help*/); result.loop(); break;
+    case bind_id_pager_help:        g_terminal->write("\r\x1b[K"); print_pager_prompt(true/*help*/); return;
     case bind_id_pager_page:        set_limit(page); break;
     case bind_id_pager_halfpage:    set_limit(half_page); break;
     case bind_id_pager_line:        set_limit(line); break;
     case bind_id_pager_stop:        m_max = -1; break;
-    case bind_id_catchall:          result.loop(); break;
+    case bind_id_pager_ignore:      return;
+    default:                        assert(false); return;
     }
+
+    // Stop prompting.
+    m_active = false;
 }
 
 //------------------------------------------------------------------------------
@@ -139,8 +197,31 @@ bool pager_impl::on_print_lines(int32 lines)
         return true;
     m_max = 0;
 
+    // Activate key bindings.
+    clear_all_bindings();
+    add_bindings(make_key_table(), tib::binding_policy::exclusive);
+    g_terminal->push_target(weak_from_this());
+
     print_pager_prompt();
-    m_dispatcher.dispatch(m_pager_bind_group);
+
+    // Dispatch input until a command or event ends the prompt.
+    assert(!m_active);
+    m_active = true;
+    while (m_active)
+    {
+        if (!m_dispatcher.dispatch_input())
+            break;
+    }
+
+    // Stop if the dispatch loop is left unexpectedly (e.g. signal).
+    if (m_active)
+    {
+        m_max = -1;
+        m_active = false;
+    }
+
+    // Deactivate key bindings.
+    g_terminal->pop_target(weak_from_this());
 
     if (clink_is_signaled())
     {

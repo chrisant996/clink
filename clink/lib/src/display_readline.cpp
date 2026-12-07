@@ -1517,14 +1517,6 @@ void refresh_input_line()
 }
 
 //------------------------------------------------------------------------------
-extern "C" void _rl_erase_entire_line(void)
-{
-    tib::term_out("\r", 1);
-    tib::term_erase_to_eol();
-}
-
-
-//------------------------------------------------------------------------------
 void fixup_prompt(str_moveable& prompt)
 {
     bool need_fixup = false;

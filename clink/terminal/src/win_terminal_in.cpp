@@ -237,6 +237,22 @@ const char* get_bindable_esc()
 }
 
 //------------------------------------------------------------------------------
+bool is_bindable_esc(const char* seq, size_t len)
+{
+    static const char* const bindableEsc = get_bindable_esc();
+    if (!bindableEsc)
+        return false;
+
+    for (const char* walk = bindableEsc; len--; ++walk, ++seq)
+    {
+        if (*walk != *seq)
+            return false;
+    }
+
+    return true;
+}
+
+//------------------------------------------------------------------------------
 // Use unsigned; WCHAR and unsigned short can give wrong results.
 #define IN_RANGE(n1, b, n2)     ((unsigned)((b) - (n1)) <= unsigned((n2) - (n1)))
 inline bool is_lead_surrogate(uint32 ch) { return IN_RANGE(0xD800, ch, 0xDBFF); }

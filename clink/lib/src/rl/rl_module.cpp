@@ -402,21 +402,19 @@ public:
                         if (len <= 1)
                             return true;
                         // Unreachable; gets handled by translate.
-                        assert(!bindableEsc || strcmp(seq, bindableEsc) != 0);
+                        assert(!is_bindable_esc(seq, len));
                         tib::ding();
                         return false;
                     }
     virtual bool    translate(const char* seq, int32 len, str_base& out) override
                     {
-                        if (bindableEsc && strcmp(seq, bindableEsc) == 0)
+                        if (is_bindable_esc(seq, len))
                         {
                             out = "\x1b";
                             return true;
                         }
                         return false;
                     }
-private:
-    const char* bindableEsc = get_bindable_esc();
 };
 
 //------------------------------------------------------------------------------
@@ -2636,7 +2634,7 @@ bool rl_module::translate(const char* seq, int32 len, str_base& out)
 
     if (g_tib->is_numeric_argument_mode())
     {
-        if (strcmp(seq, bindableEsc) == 0)
+        if (is_bindable_esc(seq, len))
         {
             // Let ESC terminate numeric arg mode (digit mode) by redirecting it
             // to 'abort'.
@@ -2652,8 +2650,7 @@ bool rl_module::translate(const char* seq, int32 len, str_base& out)
     else if (is_quoted_insert_pending())
 #endif
     {
-        if (len == int32(strlen(bindableEsc)) &&
-            memcmp(seq, bindableEsc, len) == 0)
+        if (is_bindable_esc(seq, len))
         {
             out = "\x1b";
             return true;

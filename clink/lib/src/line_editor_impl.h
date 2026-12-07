@@ -186,7 +186,7 @@ private:
     word_classifications m_classifications;
     matches_impl        m_regen_matches;
     matches_impl        m_matches;
-    pager_impl          m_pager;
+    std::shared_ptr<pager_impl> m_pager;
     char_reader_impl m_codepoint_reader;
     selectcomplete_impl m_selectcomplete;
     suggestionlist_impl m_suggestionlist;

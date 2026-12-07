@@ -43,7 +43,6 @@ int __compare_match(char* text, const char* match);
 int __append_to_match(char* text, int orig_start, int delimiter, int quote_char, int nontrivial_match);
 char* __printable_part(char* text);
 void __set_completion_defaults(int what_to_do);
-int __get_y_or_n(int for_pager);
 };
 
 
@@ -525,7 +524,7 @@ cant_activate:
             clink_write("\x1b[m");
 
         // Wait for input.
-        bool yes = __get_y_or_n(0) > 0;
+        const bool yes = (clink_get_y_or_n(false/*for_pager*/) == y_or_n_result::yes);
 
         // Erase prompt.  The funny "-1" math is because the cursor doesn't
         // wrap to the next line unless a character is printed past the end of

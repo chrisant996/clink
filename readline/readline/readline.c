@@ -424,7 +424,10 @@ _rl_internal_char_cleanup (void)
      the only character typed was something bound to rl_newline, do so. */
   if (rl_erase_empty_line && rl_done && rl_last_func == rl_newline &&
       rl_point == 0 && rl_end == 0)
-    _rl_erase_entire_line ();
+/* begin_clink_change */
+    //_rl_erase_entire_line ();
+    _rl_output_some_chars ("\r\x1b[K", 4);
+/* end_clink_change */
 }
 
 #if defined (READLINE_CALLBACKS)

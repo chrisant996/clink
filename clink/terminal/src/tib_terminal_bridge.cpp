@@ -343,8 +343,7 @@ nope:
     // printable textual input, control characters, and ESC.
     if (m_only_simple)
     {
-        const char* bindableEsc = get_bindable_esc();
-        if (bindableEsc && strcmp(seq, bindableEsc) == 0)
+        if (is_bindable_esc(seq, len))
             return true;
         if (len > 1 && seq[0] == '\x1b')
             goto nope;

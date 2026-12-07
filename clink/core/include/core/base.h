@@ -86,6 +86,7 @@ using int64 = int64_t; using uint64 = uint64_t;
 
 //------------------------------------------------------------------------------
 extern const char* get_bindable_esc();
+extern bool is_bindable_esc(const char* seq, size_t len);
 
 //------------------------------------------------------------------------------
 #if defined(DEBUG)
