@@ -1943,7 +1943,7 @@ void win_terminal_in::process_input(MOUSE_EVENT_RECORD const& record, bool peek)
         x -= csbi.srWindow.Left;
         y -= csbi.srWindow.Top;
 #endif
-        tmp.format("\x1b[$%u;%u%c", x, y, code);
+        tmp.format("\x1b[%u;%u$%c", x, y, code);
         push(tmp.c_str());
         return;
     }
@@ -1961,7 +1961,7 @@ void win_terminal_in::process_input(MOUSE_EVENT_RECORD const& record, bool peek)
         const char code = (direction < 0 ? 'A' : 'B');
         if (direction < 0)
             direction = 0 - direction;
-        tmp.format("\x1b[$%u%c", direction * int32(wheel_scroll_lines), code);
+        tmp.format("\x1b[%u$%c", direction * int32(wheel_scroll_lines), code);
         push(tmp.c_str());
         return;
     }
@@ -1973,10 +1973,10 @@ void win_terminal_in::process_input(MOUSE_EVENT_RECORD const& record, bool peek)
         UINT hwheel_distance = 1;
 
         str<16> tmp;
-        const char code = (direction < 0 ? '<' : '>');
+        const char code = (direction < 0 ? '[' : ']');
         if (direction < 0)
             direction = 0 - direction;
-        tmp.format("\x1b[$%u%c", direction * int32(hwheel_distance), code);
+        tmp.format("\x1b[%u$%c", direction * int32(hwheel_distance), code);
         push(tmp.c_str());
         return;
     }

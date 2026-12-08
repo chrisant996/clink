@@ -7,7 +7,6 @@
 #include "input_dispatcher.h"
 #include "terminal/input_idle.h"
 #include "terminal/key_tester.h"
-#include "pager_impl.h"
 #include "char_reader_impl.h"
 #include "selectcomplete_impl.h"
 #include "textlist_impl.h"
@@ -181,7 +180,6 @@ private:
     word_classifications m_classifications;
     matches_impl        m_regen_matches;
     matches_impl        m_matches;
-    std::shared_ptr<pager_impl> m_pager;
     char_reader_impl m_codepoint_reader;
     selectcomplete_impl m_selectcomplete;
     suggestionlist_impl m_suggestionlist;

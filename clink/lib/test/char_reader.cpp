@@ -772,3 +772,20 @@ TEST_CASE("what-is recognizes input pattern bindings")
     REQUIRE(strstr(tester.get_command_output(), expected) != nullptr);
     REQUIRE(g_tib->get_text().empty());
 }
+
+//------------------------------------------------------------------------------
+TEST_CASE("what-is during macro playback")
+{
+    line_editor_tester tester;
+    REQUIRE(tester.get_editor()->update());
+    tester.capture_command_output();
+
+    MAKE_CLEANUP([]() { clink_bind_macro("\\eY", nullptr, emacs_table); });
+    clink_bind_macro("\\eY", "\\e?\\e[99~b", emacs_table);
+
+    // Playback has no key sequence boundaries.  what-is must read exactly the
+    // rest of the unbound key sequence, and leave the "b" to be inserted.
+    tester.feed_input("\x1bY");
+    REQUIRE(strstr(tester.get_command_output(), "key is not bound") != nullptr);
+    REQUIRE(g_tib->get_text() == "b");
+}

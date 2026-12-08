@@ -199,6 +199,56 @@ TEST_CASE("keyboard macro : print")
 }
 
 //------------------------------------------------------------------------------
+TEST_CASE("keyboard macro : input read by a command")
+{
+    line_editor_tester tester;
+
+    MAKE_CLEANUP([](){
+        clink_bind("\\e[", nullptr, emacs_table);
+        clink_bind("\\eZ", nullptr, emacs_table);
+    });
+    clink_bind("\\e[", "skip-csi-sequence", emacs_table);
+    clink_bind("\\eZ", "print-last-kbd-macro", emacs_table);
+
+    // skip-csi-sequence reads the rest of the sequence itself, outside of
+    // dispatch; those bytes must be recorded.
+    tester.set_input(CTRL_X"(" "a" ESC"[1;5Z" "b" CTRL_X")" ESC"Z");
+    tester.set_expected_output("ab");
+    tester.capture_command_output();
+    tester.run();
+
+    REQUIRE(strcmp(tester.get_command_output(), "a\\e[1;5Zb\n") == 0);
+
+    // Playback must supply the rest of the sequence to skip-csi-sequence,
+    // rather than letting it consume the "b".
+    tester.set_input(CTRL_X"e");
+    tester.set_expected_output("ab");
+    tester.run();
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("keyboard macro : what-is refuses while recording")
+{
+    line_editor_tester tester;
+
+    MAKE_CLEANUP([](){
+        clink_bind("\\eW", nullptr, emacs_table);
+        clink_bind("\\eZ", nullptr, emacs_table);
+    });
+    clink_bind("\\eW", "clink-what-is", emacs_table);
+    clink_bind("\\eZ", "print-last-kbd-macro", emacs_table);
+
+    // If clink-what-is ran, it would consume the "b".  The key sequence that
+    // invoked it must not be in the recording.
+    tester.set_input(CTRL_X"(" "a" ESC"W" "b" CTRL_X")" ESC"Z");
+    tester.set_expected_output("ab");
+    tester.capture_command_output();
+    tester.run();
+
+    REQUIRE(strcmp(tester.get_command_output(), "ab\n") == 0);
+}
+
+//------------------------------------------------------------------------------
 TEST_CASE("operate and get next")
 {
     std::unique_ptr<history_list> owned_history;

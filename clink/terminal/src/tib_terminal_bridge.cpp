@@ -476,6 +476,30 @@ int32 tib_terminal_bridge::peek()
     return value;
 }
 
+int32 tib_terminal_bridge::read_input(bool wait)
+{
+    assert(m_began);
+
+    // Must go through tib::term_in_avail because of pushed input.
+    if (wait && m_in && !tib::term_in_avail(0))
+        m_in->select();
+
+    const int32 c = tib::term_in();
+    if (terminal_in::is_input_byte(c))
+    {
+        if (auto recorder = m_resolver.get_macro_recorder_if_recording())
+        {
+            const char byte = char(c);
+            if (!recorder->record_kbd_macro_input(&byte, 1))
+                ding();
+        }
+    }
+
+    if (g_debug_log_input_pipeline)
+        LOG("INPUT bridge.read_input value=%d (0x%02x '%c')", c, c, c);
+    return c;
+}
+
 bool tib_terminal_bridge::available(uint32 timeout)
 {
     if (!m_in)

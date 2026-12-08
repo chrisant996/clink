@@ -13,6 +13,7 @@
 #include "terminal/terminal_in.h"
 #include "terminal/terminal_out.h"
 #include "terminal/terminal_helpers.h"
+#include "terminal/key_sequence_parser.h"
 
 #include <core/base.h>
 #include <core/str.h>
@@ -812,36 +813,52 @@ static int32 read_input(lua_State* state)
     input_scope is(in);
     const bool restore_cursor = (!no_cursor && show_cursor(false));
 
-    // Get one full input key sequence.
-    bool select = !in->available(0);
+    // While the terminal is active, read through it so that pushed input and
+    // keyboard macro playback are received, and so that input is recorded
+    // while a keyboard macro is being recorded.
+    const auto peek = [in]() {
+        return g_terminal ? int32(tib::term_in_peek()) : in->peek();
+    };
+    const auto consume = [in]() {
+        if (g_terminal)
+            g_terminal->read_input(false/*wait*/);
+        else
+            in->read();
+    };
+
+    // Wait for input, unless some is already available.
+    if (!(g_terminal ? tib::term_in_avail(0) : in->available(0)))
+        in->select();
+
+    // Get one full input key sequence.  Stop when the key sequence is
+    // complete, when the next byte cannot continue it, or when no input is
+    // left.
+    key_sequence_parser parser;
     while (true)
     {
-        int32 k = in->read();
-        if (k == terminal_in::input_none)
-        {
-            if (!select)
-                break;
-            in->select();
-            select = false;
-            continue;
-        }
-
-        if (k == terminal_in::input_abort ||
-            k == terminal_in::input_eof)
+        const int32 k = peek();
+        if (k < 0 || k == terminal_in::input_none)
             break;
 
-        if (k == terminal_in::input_terminal_resize ||
-            k == terminal_in::input_exit)
-            continue;
-
-        if (k < 0)
+        if (!terminal_in::is_input_byte(k))
         {
-            assert(k >= 0);
+            consume();
+            if (k == terminal_in::input_abort ||
+                k == terminal_in::input_eof)
+                break;
             continue;
         }
 
+        const auto result = parser.next(uint8(k));
+        if (result == key_sequence_parser::result::invalid)
+            break;
+
+        consume();
         char c = static_cast<char>(k);
         key.concat_no_truncate(&c, 1);
+
+        if (result == key_sequence_parser::result::done)
+            break;
     }
 
     if (restore_cursor)
@@ -895,7 +912,9 @@ static int32 check_input(lua_State* state)
     if (in)
     {
         input_scope is(in);
-        available = in->available(timeout);
+        // While the terminal is active, include pushed input and keyboard
+        // macro playback, the same as console.readinput().
+        available = g_terminal ? tib::term_in_avail(timeout) : in->available(timeout);
     }
 
     lua_pushboolean(state, available);

@@ -247,10 +247,10 @@ static std::shared_ptr<tib::key_table> make_key_table()
     t->add("\x1b[B", tib::binding_target_func("suggestion-list-down"));
     t->add("\x1b[5~", tib::binding_target_func("suggestion-list-pgup"));
     t->add("\x1b[6~", tib::binding_target_func("suggestion-list-pgdn"));
-    t->add("\x1b[$%#;%#L", tib::binding_target_func("suggestion-list-left-click"), true);
-    t->add("\x1b[$%#A", tib::binding_target_func("suggestion-list-wheel-up"), true);
-    t->add("\x1b[$%#B", tib::binding_target_func("suggestion-list-wheel-down"), true);
-    t->add("\x1b[$%#;%#M", tib::binding_target_func("suggestion-list-drag"), true);
+    t->add("\x1b[%#;%#$L", tib::binding_target_func("suggestion-list-left-click"), true);
+    t->add("\x1b[%#$A", tib::binding_target_func("suggestion-list-wheel-up"), true);
+    t->add("\x1b[%#$B", tib::binding_target_func("suggestion-list-wheel-down"), true);
+    t->add("\x1b[%#;%#$M", tib::binding_target_func("suggestion-list-drag"), true);
 
     auto resolved = g_tib->lookup_keyseq(tib::root_bindings, "\x07", 1);
     if (resolved.is_func_name("abort"))

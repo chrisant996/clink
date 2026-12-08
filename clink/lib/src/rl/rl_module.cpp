@@ -108,7 +108,6 @@ static terminal_in* s_direct_input = nullptr;       // for read_key_hook and rea
 
 // TODO: Refactor to avoid globals.
 line_buffer*        g_rl_buffer = nullptr;
-pager*              g_pager = nullptr;
 
 static str<>        s_last_prompt;
 static str_moveable s_needle;
@@ -465,8 +464,8 @@ extern "C" int32 read_key_hook(void)
     rl_more_key_tester tester;
     key_tester* old = s_direct_input->set_key_tester(&tester);
 
-    s_direct_input->select();
-    int32 key = s_direct_input->read();
+    assert(g_terminal);
+    int32 key = g_terminal->read_input(true/*wait*/);
 
     s_direct_input->set_key_tester(old);
     return terminal_in::is_input_byte(key) ? key : 0;
@@ -483,9 +482,8 @@ int32 read_key_direct(bool wait)
 
     key_tester* old = s_direct_input->set_key_tester(nullptr);
 
-    if (wait)
-        s_direct_input->select();
-    int32 key = s_direct_input->read();
+    assert(g_terminal);
+    int32 key = g_terminal->read_input(wait);
 
     s_direct_input->set_key_tester(old);
     return key;
@@ -2500,9 +2498,9 @@ static std::shared_ptr<tib::key_table> get_mouse_bindings()
     if (!s_mouse_bindings)
     {
         s_mouse_bindings = std::make_shared<tib::key_table>();
-        s_mouse_bindings->add("[$%#;%#L", tib::binding_target_func("clink-mouse-left-click"), true);
-        s_mouse_bindings->add("[$%#;%#D", tib::binding_target_func("clink-mouse-double-click"), true);
-        s_mouse_bindings->add("[$%#;%#M", tib::binding_target_func("clink-mouse-drag"), true);
+        s_mouse_bindings->add("\x1b[%#;%#$L", tib::binding_target_func("clink-mouse-left-click"), true);
+        s_mouse_bindings->add("\x1b[%#;%#$D", tib::binding_target_func("clink-mouse-double-click"), true);
+        s_mouse_bindings->add("\x1b[%#;%#$M", tib::binding_target_func("clink-mouse-drag"), true);
     }
     return s_mouse_bindings;
 }
@@ -2846,10 +2844,9 @@ void rl_module::on_begin_line(const context& context)
     // Note:  set_prompt() must happen while g_rl_buffer is nullptr otherwise
     // it will tell Readline about the new prompt, but Readline isn't set up
     // until rl_callback_handler_install further below.  set_prompt() happens
-    // after g_terminal and g_pager are set just in case it ever needs to print
-    // output with ANSI escape code support.
+    // after g_terminal is set just in case it ever needs to print output with
+    // ANSI escape code support.
     assert(!g_rl_buffer);
-    g_pager = &context.pager;
     set_prompt(context.prompt, context.rprompt, false/*redisplay*/);
     g_rl_buffer = &context.buffer;
     set_prev_inputline(context.buffer.get_buffer(), context.buffer.get_length());
@@ -3071,7 +3068,6 @@ void rl_module::on_end_line()
     m_terminal = nullptr;
 
     g_rl_buffer = nullptr;
-    g_pager = nullptr;
 
     set_prev_inputline(nullptr);
 

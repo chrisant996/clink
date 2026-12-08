@@ -7,7 +7,6 @@
 #include "line_buffer.h"
 #include "match_generator.h"
 #include "match_pipeline.h"
-#include "pager.h"
 #include "host_callbacks.h"
 #include "reclassify.h"
 #include "cmd_tokenisers.h"
@@ -238,14 +237,12 @@ static bool is_endword_tilde(const line_state& line)
 line_editor_impl::line_editor_impl(const desc& desc)
 : m_desc(desc)
 , m_collector(desc.command_tokeniser, desc.word_tokeniser, desc.get_quote_pair())
-, m_pager(std::make_shared<pager_impl>(*this))
 , m_suggestionlist(*this)
 {
     assert(!g_textlist);
     g_textlist = std::make_shared<textlist_impl>(*this);
 
     add_module(m_module);
-    add_module(*m_pager);
     add_module(m_selectcomplete);
     add_module(*g_textlist);
     add_module(m_suggestionlist);
@@ -870,8 +867,6 @@ bool line_editor_impl::is_bound(const char* seq, int32 len)
 //------------------------------------------------------------------------------
 bool line_editor_impl::accepts_mouse_input(mouse_input_type type)
 {
-    if (m_pager->is_active())
-        return false;
     if (m_selectcomplete.is_active())
         return m_selectcomplete.accepts_mouse_input(type);
     if (g_textlist && g_textlist->is_active())
@@ -1458,9 +1453,8 @@ line_states line_editor_impl::get_linestates() const
 editor_module::context line_editor_impl::get_context() const
 {
     assert(g_terminal);
-    auto& pger = static_cast<pager&>(*m_pager);
     auto& buffer = const_cast<rl_buffer&>(m_buffer);
-    return { m_desc.prompt, m_desc.rprompt, pger, buffer, m_matches, m_classifications, m_input_hint };
+    return { m_desc.prompt, m_desc.rprompt, buffer, m_matches, m_classifications, m_input_hint };
 }
 
 //------------------------------------------------------------------------------

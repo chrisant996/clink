@@ -96,6 +96,12 @@ public:
     int32               peek();
     bool                available(uint32 timeout);
 
+    // Reads input for code that consumes it outside of dispatch, such as a
+    // "(y or n)" prompt.  Reads through tib, so it receives pushed input and
+    // macro playback, and records each input byte while a keyboard macro is
+    // being recorded.  When wait is true, waits until input is available.
+    int32               read_input(bool wait);
+
     void                write(const char* text, size_t len);
     void                write(const char* text);
     void                ding();

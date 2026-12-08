@@ -6,7 +6,6 @@
 #include <core/base.h>
 
 class printer;
-class pager;
 class line_buffer;
 class line_state;
 class matches;
@@ -22,7 +21,6 @@ public:
     {
         const char*         prompt;
         const char*         rprompt;
-        pager&              pager;
         line_buffer&        buffer;
         const matches&      matches;
         const word_classifications& classifications;

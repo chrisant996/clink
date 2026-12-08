@@ -14,6 +14,7 @@
 #include <terminal/terminal_in.h>
 #include <terminal/terminal_helpers.h>
 #include <terminal/ecma48_wrapper.h>
+#include <terminal/key_sequence_parser.h>
 #include "rl_commands.h"
 #include "rl_integration.h"
 #include "display_readline.h"
@@ -42,7 +43,6 @@ extern int _rl_print_completions_horizontally;
 #include <assert.h>
 
 //------------------------------------------------------------------------------
-extern pager* g_pager;
 extern setting_bool g_terminal_raw_esc;
 extern std::shared_ptr<const tib::key_table> get_emacs_standard_bindings();
 
@@ -1208,7 +1208,7 @@ static bool is_keyentry_equivalent(const Keyentry* map, int32 a, int32 b)
 }
 
 //------------------------------------------------------------------------------
-static bool print_warnings(const std::vector<str_moveable>& warnings, int32 max_width, bool pager)
+static bool print_warnings(const std::vector<str_moveable>& warnings, int32 max_width, pager* pager)
 {
     assert(g_terminal);
 
@@ -1216,7 +1216,7 @@ static bool print_warnings(const std::vector<str_moveable>& warnings, int32 max_
     {
         bool stop = false;
 
-        if (pager && !g_pager->on_print_lines(1))
+        if (pager && !pager->on_print_lines(1))
             stop = true;
         else
             g_terminal->write("\n");
@@ -1230,7 +1230,7 @@ static bool print_warnings(const std::vector<str_moveable>& warnings, int32 max_
             if (pager)
             {
                 const int32 lines = ((cell_count(s.c_str()) + max_width - 1) / max_width);
-                if (!g_pager->on_print_lines(lines))
+                if (!pager->on_print_lines(lines))
                 {
                     stop = true;
                     break;
@@ -1244,7 +1244,7 @@ static bool print_warnings(const std::vector<str_moveable>& warnings, int32 max_
 
         if (pager)
         {
-            if (stop || !g_pager->on_print_lines(1))
+            if (stop || !pager->on_print_lines(1))
                 return false;
         }
 
@@ -1427,10 +1427,10 @@ void show_key_bindings(bool friendly, int32 mode, std::vector<key_binding_info>*
         end_prompt(true/*crlf*/);
 
     // Display any warnings.
+    pager pager;
     if (!out)
     {
-        g_pager->start_pager();
-        if (!print_warnings(warnings, max_width, true))
+        if (!print_warnings(warnings, max_width, &pager))
             lines.clear();
     }
 
@@ -1461,7 +1461,7 @@ void show_key_bindings(bool friendly, int32 mode, std::vector<key_binding_info>*
                 }
                 lines += len / g_terminal->get_columns();
             }
-            if (!g_pager->on_print_lines(lines))
+            if (!pager.on_print_lines(lines))
                 break;
         }
 
@@ -1684,7 +1684,7 @@ static bool funcmac_dumper_internal(tib::editor_context& ctx, bool macros, bool 
 
         end_prompt(true/*crlf*/);
 
-        print_warnings(warnings, 0, false/*pager*/);
+        print_warnings(warnings, 0, nullptr/*pager*/);
 
         int32 i = 1;
         str<> line;
@@ -1841,6 +1841,15 @@ int32_t dump_macros(tib::editor_context& ctx, int32_t key, const char* name, con
 //------------------------------------------------------------------------------
 int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
+    // Refuse while recording a keyboard macro, and remove the key sequence
+    // that invoked this command from the recording.
+    if (auto recorder = resolved ? resolved->get_macro_recorder_if_recording() : nullptr)
+    {
+        recorder->discard_last_recorded_keyseq();
+        tib::ding();
+        return 0;
+    }
+
     // Move cursor past the input line.
     end_prompt(true/*crlf*/);
 
@@ -1852,6 +1861,10 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
     auto bindings = g_tib->get_bindings();
     resolver.add_target(ctx.weak_from_this());
     const bool friendly = !ctx.has_numeric_argument() || !ctx.get_numeric_argument();
+
+    // Finds where the key sequence ends, for macro playback (see below).
+    key_sequence_parser parser;
+    auto parsed = key_sequence_parser::result::more;
 
     str<> s;
     bool unbound_sequence = false;
@@ -1891,6 +1904,8 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
         }
 
         concat_key_string(key, keyseq);
+        if (parsed == key_sequence_parser::result::more)
+            parsed = parser.next(uint8(key));
 
         auto resolved = resolver.step(key);
         if (resolved.ambiguous() && !tib::term_in_avail(g_ambiguous_keyseq_timeout))
@@ -1928,10 +1943,26 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
         {
             if (prefix || unbound_sequence)
             {
-                // Read until no more input to capture the full typed key
-                // sequence.
+                // Read the rest of the key sequence.  Typed input arrives one
+                // key sequence at a time, so read until no more input.  Macro
+                // playback has no key sequence boundaries, so reading until no
+                // more input would consume the rest of the macro; instead use
+                // the parser to find where the key sequence ends.
+                const bool playback = tib::term_has_macro_input();
                 while (true)
                 {
+                    if (playback)
+                    {
+                        if (parsed != key_sequence_parser::result::more)
+                            break;
+                        const int32 peeked = tib::term_in_peek();
+                        if (!terminal_in::is_input_byte(peeked))
+                            break;
+                        parsed = parser.next(uint8(peeked));
+                        if (parsed == key_sequence_parser::result::invalid)
+                            break;
+                    }
+
                     key = read_key_direct(false/*wait*/);
                     if (key < 0 || terminal_in::is_input_event(key))
                         break;

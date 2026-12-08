@@ -605,11 +605,11 @@ static std::shared_ptr<tib::key_table> make_key_table()
     if (const char* esc = get_bindable_esc())
         bind(esc, "popup-list-cancel");                     // Esc
 
-    bind("\x1b[$%#;%#L", "popup-list-left-click", true);
-    bind("\x1b[$%#;%#D", "popup-list-double-click", true);
-    bind("\x1b[$%#A", "popup-list-wheel-up", true);
-    bind("\x1b[$%#B", "popup-list-wheel-down", true);
-    bind("\x1b[$%#;%#M", "popup-list-drag", true);
+    bind("\x1b[%#;%#$L", "popup-list-left-click", true);
+    bind("\x1b[%#;%#$D", "popup-list-double-click", true);
+    bind("\x1b[%#$A", "popup-list-wheel-up", true);
+    bind("\x1b[%#$B", "popup-list-wheel-down", true);
+    bind("\x1b[%#;%#$M", "popup-list-drag", true);
 
     bind("\x1bOS", "popup-list-toggle-filter");             // F4
     bind("\x1bOP", "popup-list-help");                      // F1
@@ -2523,7 +2523,7 @@ bool standalone_input::dispatch()
 editor_module::context standalone_input::get_context()
 {
     assert(g_terminal);
-    module::context context = { nullptr, nullptr, *(pager*)nullptr, *(line_buffer*)nullptr, *(matches*)nullptr, *(word_classifications*)nullptr, *(input_hint*)nullptr };
+    module::context context = { nullptr, nullptr, *(line_buffer*)nullptr, *(matches*)nullptr, *(word_classifications*)nullptr, *(input_hint*)nullptr };
     return context;
 }
 

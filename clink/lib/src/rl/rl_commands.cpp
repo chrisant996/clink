@@ -3339,7 +3339,7 @@ int32_t skip_csi_sequence(tib::editor_context& ctx, int32_t key, const char* nam
 {
     while (true)
     {
-        const auto cin = tib::term_in();
+        const auto cin = g_terminal->read_input(false/*wait*/);
         if (cin < 0)
             return 0;
         if (cin < 0x20 || cin >= 0x40)

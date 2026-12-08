@@ -3,14 +3,23 @@
 
 #pragma once
 
-#include "editor_module.h"
+#include <core/base.h>
 
 //------------------------------------------------------------------------------
+// Tracks lines printed and shows a "-- More --" prompt each time a page fills.
+// Construct one on the stack for each block of output to be paged.
 class pager
 {
 public:
-    virtual void    start_pager() = 0;
-    virtual bool    on_print_lines(int32 lines) = 0;
+                    pager();
+    // Call before printing lines.  Returns true if the lines should be
+    // printed, or false if the user stopped the pager.
+    bool            on_print_lines(int32 lines);
+
+private:
+    enum pager_amount { line, half_page, page, first_page };
+    void            set_limit(pager_amount amount);
+    int32           m_max = 0;          // 0 is unlimited; -1 is stopped.
 };
 
 //------------------------------------------------------------------------------
