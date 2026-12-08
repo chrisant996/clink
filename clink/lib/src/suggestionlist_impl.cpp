@@ -6,7 +6,6 @@
 #include "suggestionlist_impl.h"
 #include "selectcomplete_impl.h" // For is_select_complete_active().
 #include "char_reader_impl.h" // For is_char_reader_active().
-#include "binder.h"
 #include "editor_module.h"
 #include "line_buffer.h"
 #include "line_state.h"
@@ -395,11 +394,6 @@ uint32 suggestionlist_impl::get_height() const
 }
 
 //------------------------------------------------------------------------------
-void suggestionlist_impl::bind_input(binder& binder)
-{
-}
-
-//------------------------------------------------------------------------------
 static void make_color_sequence(const setting_color& color, str_base& out, int32 reset=0, const char* prefix=nullptr)
 {
     str<16> tmp;
@@ -480,7 +474,7 @@ void suggestionlist_impl::on_end_line()
 }
 
 //------------------------------------------------------------------------------
-void suggestionlist_impl::on_need_input(int32& bind_group)
+void suggestionlist_impl::on_need_input()
 {
     if (m_disabled ||
         is_select_complete_active() ||
@@ -509,12 +503,6 @@ void suggestionlist_impl::on_need_input(int32& bind_group)
             enable();
         }
     }
-}
-
-//------------------------------------------------------------------------------
-void suggestionlist_impl::on_input(const input& input, result& result, const context& context)
-{
-    assert(false);
 }
 
 //------------------------------------------------------------------------------

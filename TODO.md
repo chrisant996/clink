@@ -10,8 +10,9 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 - [x] Convert textlist_impl to use a binding overlay table.
 - [x] Convert rl_module to use a binding overlay table.
 - [ ] `pager_impl` can be greatly simplified to simply use `clink_get_y_or_n()`.
-- [ ] Convert tests to use binding overlay tables instead of `bind_input`.
-- [ ] Examine the `editor_module::result` stuff; it stands out as janky given
+- [x] Convert tests to use binding overlay tables instead of `bind_input`.
+- [x] Convert char_reader_impl to use a tib contextual mode, and remove Clink's `binder` and `bind_resolver`.
+- [x] Examine the `editor_module::result` and `result_impl` stuff; it stands out as janky given
   other recent enhancements and cleanup work.
 - [ ] tib needs to support triple mouse click to select all text.
 

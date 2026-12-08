@@ -23,11 +23,9 @@ class empty_module
     : public editor_module
 {
 public:
-    virtual void    bind_input(binder& binder) override {}
     virtual void    on_begin_line(const context& context) override {}
     virtual void    on_end_line() override {}
-    virtual void    on_need_input(int32& bind_group) override {}
-    virtual void    on_input(const input& input, result& result, const context& context) override {}
+    virtual void    on_need_input() override {}
     virtual void    on_matches_changed(const context& context, const line_state& line, const char* needle) override {}
     virtual void    on_terminal_resize(int32 columns, int32 rows, const context& context) override {}
     virtual void    on_signal(int32 sig) override {}
@@ -40,7 +38,6 @@ class test_module
     : public empty_module
 {
 public:
-    test_module(const char* tab_binding=nullptr) : m_tab_binding(tab_binding) {}
     ~test_module() { delete m_line_state; }
     void set_need_line_state(bool need);
     const matches*  get_matches() const;
@@ -49,16 +46,13 @@ public:
     const char* get_input_hint() const;
 
 private:
-    virtual void    bind_input(binder& binder) override;
     virtual void    on_begin_line(const context& context) override;
-    virtual void    on_input(const input& input, result& result, const context& context) override;
     virtual void    on_matches_changed(const context& context, const line_state& line, const char* needle) override;
     const matches*  m_matches = nullptr;
     const line_state* m_line_state = nullptr;
     const word_classifications* m_classifications = nullptr;
     const input_hint* m_input_hint = nullptr;
     bool            m_need_line_state = false;
-    const char*     m_tab_binding = nullptr;
 };
 
 //------------------------------------------------------------------------------
@@ -94,23 +88,11 @@ const char* test_module::get_input_hint() const
 }
 
 //------------------------------------------------------------------------------
-void test_module::bind_input(binder& binder)
-{
-    clink_bind("\t", m_tab_binding ? m_tab_binding : "complete", emacs_table);
-}
-
-//------------------------------------------------------------------------------
 void test_module::on_begin_line(const context& context)
 {
     m_matches = &(context.matches);
     m_classifications = &(context.classifications);
     m_input_hint = &(context.input_hint);
-}
-
-//------------------------------------------------------------------------------
-void test_module::on_input(const input&, result& result, const context& context)
-{
-    assert(&(context.input_hint) == m_input_hint);
 }
 
 //------------------------------------------------------------------------------
@@ -264,10 +246,17 @@ void line_editor_tester::run(bool expectationless)
 
     // If we're expecting some matches then add a module to catch the
     // matches object.
-    test_module match_catch(m_tab_binding);
+    test_module match_catch;
     if (m_has_words)
         match_catch.set_need_line_state(true);
     m_editor->add_module(match_catch);
+
+    // Bind Tab in an overlay table for the duration of the run.
+    auto tab_table = std::make_shared<tib::key_table>();
+    REQUIRE(tab_table->add("\t", tib::binding_target_func(m_tab_binding ? m_tab_binding : "complete")));
+    auto tab_handle = g_tib->add_bindings(tab_table, tib::binding_policy::overlay);
+    REQUIRE(tab_handle);
+    MAKE_CLEANUP([&]() { tab_handle.remove(); });
 
     feed_input(m_input);
 

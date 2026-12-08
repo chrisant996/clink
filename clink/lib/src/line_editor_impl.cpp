@@ -291,32 +291,7 @@ void line_editor_impl::initialise()
     if (check_flag(flag_init))
         return;
 
-    struct : public editor_module::binder {
-        virtual int32 get_group(const char* name) const override
-        {
-            return binder->get_group(name);
-        }
-
-        virtual int32 create_group(const char* name) override
-        {
-            return binder->create_group(name);
-        }
-
-        virtual bool bind(uint32 group, const char* chord, uint8 key, bool has_params=false) override
-        {
-            return binder->bind(group, chord, *module, key, has_params);
-        }
-
-        ::binder*       binder;
-        editor_module*  module;
-    } binder_impl;
-
-    binder_impl.binder = &m_binder;
-    for (auto* module : m_modules)
-    {
-        binder_impl.module = module;
-        module->bind_input(binder_impl);
-    }
+    m_module.initialise();
 
     set_flag(flag_init);
 }
@@ -342,7 +317,6 @@ void line_editor_impl::begin_line()
     m_signaled = false;
 #endif
 
-    m_bind_resolver.reset();
     m_command_offset = 0;
     m_prev_key.reset();
 
@@ -400,7 +374,6 @@ void line_editor_impl::end_line()
     for (auto i = m_modules.rbegin(), n = m_modules.rend(); i != n; ++i)
         i->on_end_line();
 
-    m_bind_resolver.set_group(m_binder.get_group()); // TODO-TIB: why?
     m_buffer.end_line();
     g_tib->set_callbacks(nullptr);
     m_terminal->end();
@@ -829,40 +802,6 @@ matches* line_editor_impl::maybe_regenerate_matches(const char* needle, display_
 }
 
 //------------------------------------------------------------------------------
-void line_editor_impl::dispatch(int32 bind_group)
-{
-    assert(check_flag(flag_init));
-    assert(check_flag(flag_editing));
-
-    // Claim any pending binding, otherwise we'll try to dispatch it again.
-
-    if (m_pending_binding)
-        m_pending_binding->claim();
-
-    // Handle one input.
-
-    const int32 prev_bind_group = m_bind_resolver.get_group();
-    m_bind_resolver.set_group(bind_group);
-
-    const bool was_signaled = clink_is_signaled();
-
-    m_dispatching++;
-
-    do
-    {
-        select();
-        m_invalid_dispatch = false;
-    }
-    while (!update_input() || m_invalid_dispatch);
-
-    m_dispatching--;
-
-    assert(check_flag(flag_editing));
-
-    m_bind_resolver.set_group(prev_bind_group);
-}
-
-//------------------------------------------------------------------------------
 bool line_editor_impl::available(uint32 timeout)
 {
     assert(check_flag(flag_init));
@@ -877,7 +816,7 @@ int32 line_editor_impl::peek()
 }
 
 //------------------------------------------------------------------------------
-bool line_editor_impl::dispatch_input()
+bool line_editor_impl::dispatch()
 {
     assert(check_flag(flag_init));
     assert(check_flag(flag_editing));
@@ -925,12 +864,6 @@ bool line_editor_impl::dispatch_input()
 //------------------------------------------------------------------------------
 bool line_editor_impl::is_bound(const char* seq, int32 len)
 {
-    // Check if clink has a binding; these override tib.
-    int32 bound = m_bind_resolver.is_bound(seq, len);
-    if (bound != 0)
-        return (bound > 0);
-
-    // Check if tib has a binding.
     return m_module.is_bound(seq, len);
 }
 
@@ -945,9 +878,7 @@ bool line_editor_impl::accepts_mouse_input(mouse_input_type type)
         return g_textlist->accepts_mouse_input(type);
     if (m_suggestionlist.is_active())
         return m_suggestionlist.accepts_mouse_input(type) || m_module.accepts_mouse_input(type);
-    if (m_bind_resolver.get_group() == m_binder.get_group())
-        return m_module.accepts_mouse_input(type);
-    return false;
+    return m_module.accepts_mouse_input(type);
 }
 
 //------------------------------------------------------------------------------
@@ -957,12 +888,10 @@ bool line_editor_impl::translate(const char* seq, int32 len, str_base& out)
 }
 
 //------------------------------------------------------------------------------
-// Returns false when a chord is in progress, otherwise returns true.  This is
-// to help dispatch() be able to dispatch an entire chord.
-bool line_editor_impl::update_input()
+void line_editor_impl::update_input()
 {
     if (maybe_handle_signal())
-        return true;
+        return;
 
     if (m_terminal->timeout_pending())
     {
@@ -976,8 +905,8 @@ bool line_editor_impl::update_input()
                 m_module.accept_line();
                 if (!m_dispatching)
                 {
-                    // Timeout dispatch runs outside on_input(), so no module
-                    // result will finish the line for us.
+                    // Timeout dispatch runs outside dispatch_key(), so no
+                    // module result will finish the line for us.
                     before_display_readline();
                     end_line();
                 }
@@ -985,7 +914,7 @@ bool line_editor_impl::update_input()
             else
                 m_buffer.draw();
         }
-        return true;
+        return;
     }
 
     // Give modules a chance to reassert themselves.  For example, the
@@ -993,10 +922,8 @@ bool line_editor_impl::update_input()
     // disabled by end_prompt_lf() or by selectcomplete_impl.
     if (!m_dispatching)
     {
-        int32 bind_group = m_bind_resolver.get_group();
         for (auto* module : m_modules)
-            module->on_need_input(bind_group);
-        m_bind_resolver.set_group(bind_group);
+            module->on_need_input();
     }
 
     assert(!m_module.is_done());
@@ -1005,7 +932,7 @@ bool line_editor_impl::update_input()
     {
         key = tib::term_in();
         if (g_debug_log_input_pipeline)
-            LOG("INPUT editor.read key=%d (0x%02x '%c') group=%d", key, key, key, m_bind_resolver.get_group());
+            LOG("INPUT editor.read key=%d (0x%02x '%c')", key, key, key);
 
         if (key == terminal_in::input_terminal_resize)
         {
@@ -1024,7 +951,7 @@ bool line_editor_impl::update_input()
                 m_buffer.reset();
                 end_line();
             }
-            return true;
+            return;
         }
 
         if (key == terminal_in::input_exit)
@@ -1038,166 +965,33 @@ bool line_editor_impl::update_input()
 #endif
                 end_line();
             }
-            return true;
+            return;
         }
     }
 
     if (!terminal_in::is_input_byte(key))
-        return true;
+        return;
 
-#ifdef DEBUG
-#ifdef DEBUG_BIND_RESOLVER
-    str_moveable group_name;
-    if (!m_bind_resolver.get_group_name(group_name))
-        group_name.format("<unknown group %d>", m_bind_resolver.get_group());
-    dbg_printf_row(-1, "bind_resolver:  group '%s' (%d), key 0x%02x ('%c'), multikey %s",
-        group_name.c_str(), m_bind_resolver.get_group(),
-        key, (key < 32) ? '.' : key,
-        m_module.pending_input() ? "true" : "false");
-#endif
-#endif
+    // Input goes to tib, via the rl_module.
+    const auto status = m_module.dispatch_key(uint8(key), get_context());
+    if (clink_is_signaled())
+        return;
 
-    // `quoted-insert` should always behave as though the key resolved a
-    // binding, to ensure that tib gets to handle the key (even Esc).
-    if (!m_bind_resolver.step(key) &&
-        !m_module.is_quoted_insert_pending()
-#ifdef TIB_TODO
-        && !rl_vi_insert_mode_esc_special_case(key)
-#endif
-        )
+    if (!m_dispatching)
     {
-        if (g_debug_log_input_pipeline)
-            LOG("INPUT editor.binding prefix key=%d group=%d", key, m_bind_resolver.get_group());
-        return false;
-    }
-
-    struct result_impl : public editor_module::result
-    {
-        enum
+        if (status != rl_module::dispatch_status::editing)
         {
-            flag_pass       = 1 << 0,
-            flag_invalid    = 1 << 1,
-            flag_done       = 1 << 2,
-            flag_eof        = 1 << 3,
-            flag_redraw     = 1 << 4,
-        };
+            end_line();
 
-        virtual void    pass() override                           { flags |= flag_pass; }
-        virtual void    loop() override                           { flags |= flag_invalid; }
-        virtual void    done(bool eof) override                   { flags |= flag_done|(eof ? flag_eof : 0); }
-        virtual void    redraw() override                         { flags |= flag_redraw; }
-        virtual int32   set_bind_group(int32 id) override         { int32 t = group; group = id; return t; }
-        unsigned short  group;  //        <! MSVC bugs; see connect
-        uint8           flags;  // = 0;   <! issues about C2905
-    };
-
-    // Process what a result_impl has collected.  Returns false if the line
-    // is no longer being edited.
-    const auto apply_result = [this](const result_impl& result) -> bool
-    {
-        m_bind_resolver.set_group(result.group);
-
-        if (m_dispatching)
-        {
-            if (result.flags & result_impl::flag_invalid)
-                m_invalid_dispatch = true;
-        }
-        else
-        {
-            if (result.flags & result_impl::flag_done)
-            {
-                end_line();
-
-                if (result.flags & result_impl::flag_eof)
-                    set_flag(flag_eof);
-            }
-
-            if (!check_flag(flag_editing))
-                return false;
+            if (status == rl_module::dispatch_status::eof)
+                set_flag(flag_eof);
         }
 
-        if (result.flags & result_impl::flag_redraw)
-            m_buffer.redraw();
-        return true;
-    };
-
-    bool claimed = false;
-    while (auto binding = m_bind_resolver.next())
-    {
-        // Binding found, dispatch it off to the module.
-        result_impl result;
-        result.flags = 0;
-        result.group = m_bind_resolver.get_group();
-
-        str<16> chord;
-        editor_module* module = binding.get_module();
-        uint8 id = binding.get_id();
-        binding.get_chord(chord);
-
-        if (g_debug_log_input_pipeline)
-        {
-            LOG("INPUT editor.binding id=%u chord_len=%u first=0x%02x group=%d more=%d",
-                id, chord.length(), chord.length() ? uint8(chord.c_str()[0]) : 0,
-                m_bind_resolver.get_group(), m_bind_resolver.more_than(chord.length()));
-        }
-
-        {
-            rollback<bind_resolver::binding*> _(m_pending_binding, &binding);
-
-            editor_module::context context = get_context();
-            editor_module::input input = { chord.c_str(), uint32(chord.length()), id, m_bind_resolver.more_than(uint32(chord.length())), binding.get_params() };
-            module->on_input(input, result, context);
-
-            if (clink_is_signaled())
-                return true;
-        }
-
-        if (binding) // May have been claimed already by dispatch() inside on_input().
-        {
-            if (result.flags & result_impl::flag_pass)
-            {
-                m_bind_resolver.set_group(result.group);
-
-                // win_terminal_in avoids producing input that won't be handled.
-                // But it can't predict when result.pass() might be used, so the
-                // onus is on the pass() caller to make sure passing the binding
-                // upstream won't leave it unhandled.  If it's unhandled, then
-                // the key sequence gets split at the point of mismatch, and the
-                // rest gets interpreted as a separate key sequence.
-                //
-                // For example, mouse input can be especially susceptible.
-                continue;
-            }
-            binding.claim();
-        }
-        claimed = true;
-
-        if (!apply_result(result))
-            return true;
-    }
-
-    // Input that isn't claimed by a binding in the default group goes to tib,
-    // via the rl_module.
-    if (!claimed && m_bind_resolver.get_group() == m_binder.get_group())
-    {
-        result_impl result;
-        result.flags = 0;
-        result.group = m_bind_resolver.get_group();
-
-        {
-            editor_module::context context = get_context();
-            m_module.dispatch_key(uint8(key), result, context);
-
-            if (clink_is_signaled())
-                return true;
-        }
-
-        if (!apply_result(result))
-            return true;
+        if (!check_flag(flag_editing))
+            return;
     }
 
     m_buffer.draw();
-    return true;
 }
 
 //------------------------------------------------------------------------------
@@ -1817,8 +1611,6 @@ void line_editor_impl::update_internal(bool force)
         // first 9 are redundant since the line can't have changed yet.
         if (m_module.pending_input())
             return;     // The terminal is reading a multikey sequence.
-        if (!m_bind_resolver.is_done())
-            return;     // m_bind_resolver is reading a multikey sequence.
     }
 
     // Collect words.  To keep things simple for match generators, only text

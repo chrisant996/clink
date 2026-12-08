@@ -3,8 +3,6 @@
 
 #pragma once
 
-#include "bind_resolver.h"
-#include "binder.h"
 #include "editor_module.h"
 #include "input_dispatcher.h"
 #include "terminal/input_idle.h"
@@ -81,10 +79,9 @@ public:
 #endif
 
     // input_dispatcher
-    virtual void        dispatch(int32 bind_group) override;
+    virtual bool        dispatch() override;
     virtual bool        available(uint32 timeout) override;
     virtual int32       peek() override;
-    virtual bool        dispatch_input() override;
 
     // tib::editor_callbacks
     virtual void        provide_faces(const tib::input_buffer& buffer, tib::cstring& faces) override;
@@ -156,7 +153,7 @@ private:
     void                notify_matches_changed(const char* needle);
     matches*            get_mutable_matches(bool nosort=false);
     void                update_internal(bool force=false);
-    bool                update_input();
+    void                update_input();
     void                select(input_idle* idle=nullptr);
     module::context     get_context() const;
     line_state          get_linestate() const;
@@ -180,8 +177,6 @@ private:
     hinter*             m_hinter = nullptr;
     word_classifier*    m_classifier = nullptr;
     input_idle*         m_idle = nullptr;
-    binder              m_binder;
-    bind_resolver       m_bind_resolver = { m_binder };
     input_hint          m_input_hint;
     word_classifications m_classifications;
     matches_impl        m_regen_matches;
@@ -226,8 +221,6 @@ private:
 
     // State for dispatch().
     uint8               m_dispatching = 0;
-    bool                m_invalid_dispatch = false;
-    bind_resolver::binding* m_pending_binding = nullptr;
     // The g_tib object that the constructor pushed onto the terminal's target
     // stack.  The destructor pops this instead of g_tib->weak_from_this(), so
     // that it still pops the right entry if g_tib has been replaced since the

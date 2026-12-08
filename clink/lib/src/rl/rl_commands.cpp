@@ -105,7 +105,6 @@ extern setting_bool g_fuzzy_accent;
 //------------------------------------------------------------------------------
 extern line_buffer* g_rl_buffer;
 extern word_collector* g_word_collector;
-extern editor_module::result* g_result;
 
 //------------------------------------------------------------------------------
 bool expand_history(const char* in, str_base& out)
@@ -616,7 +615,6 @@ int32_t clink_accept_line(tib::editor_context& ctx, int32_t key, const char* nam
 //------------------------------------------------------------------------------
 int32_t clink_reload(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    assert(g_result);
     return force_reload_scripts();
 }
 
@@ -1195,8 +1193,8 @@ int32_t clink_popup_show_help(tib::editor_context& ctx, int32_t key, const char*
 //------------------------------------------------------------------------------
 int32_t clink_select_complete(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    extern bool activate_select_complete(editor_module::result& result, bool reactivate);
-    if (!g_result || !activate_select_complete(*g_result, ctx.get_last_command_func() == clink_select_complete))
+    extern bool activate_select_complete(bool reactivate);
+    if (!activate_select_complete(ctx.get_last_command_func() == clink_select_complete))
         tib::ding();
     return 0;
 }
@@ -2158,7 +2156,7 @@ int32_t isearch_self_insert(tib::editor_context& ctx, int32_t key, const char*, 
 //------------------------------------------------------------------------------
 int32_t isearch_quoted_insert(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding*) noexcept
 {
-    if (!is_inc_search_history_active() || !g_result)
+    if (!is_inc_search_history_active())
     {
 ding:
         tib::ding();
@@ -2171,7 +2169,7 @@ ding:
         finish_inc_search_quoted_insert(owner, std::move(result));
     };
 
-    if (!read_one_codepoint(*g_result, callback, true/*literal*/))
+    if (!read_one_codepoint(callback, true/*literal*/))
         goto ding;
     return 0;
 }
@@ -2529,10 +2527,7 @@ static void finish_win_f2(char_reader_result result)
 //------------------------------------------------------------------------------
 int32_t win_f2(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    if (!g_result)
-        return 0;
-
-    if (!read_one_codepoint(*g_result, finish_win_f2))
+    if (!read_one_codepoint(finish_win_f2))
     {
         tib::ding();
         return 0;
@@ -2579,10 +2574,7 @@ static void finish_win_f4(char_reader_result result)
 //------------------------------------------------------------------------------
 int32_t win_f4(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    if (!g_result)
-        return 0;
-
-    if (!read_one_codepoint(*g_result, finish_win_f4))
+    if (!read_one_codepoint(finish_win_f4))
     {
         tib::ding();
         return 0;
@@ -2690,7 +2682,7 @@ static void finish_win_f9(read_number_result result)
 //------------------------------------------------------------------------------
 int32_t win_f9(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    if (!g_result || !read_number(*g_result, finish_win_f9, update_win_f9_message))
+    if (!read_number(finish_win_f9, update_win_f9_message))
         tib::ding();
     return 0;
 }
@@ -3640,10 +3632,7 @@ int32_t magic_space(tib::editor_context& ctx, int32_t key, const char* name, con
 //------------------------------------------------------------------------------
 static int32_t search_char(tib::editor_context& ctx, int32_t count) noexcept
 {
-    if (!g_result)
-        return 0;
-
-    bool r = read_one_codepoint(*g_result, [&ctx, count](char_reader_result result) mutable
+    bool r = read_one_codepoint([&ctx, count](char_reader_result result) mutable
     {
         if (!result.success)
             return;

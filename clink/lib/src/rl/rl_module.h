@@ -44,7 +44,9 @@ public:
     bool            is_quoted_insert_pending() const;
     bool            pending_input() const;
     void            accept_line();
-    void            dispatch_key(uint8 key, result& result, const context& context);
+    void            initialise();
+    enum class dispatch_status { editing, done, eof };
+    dispatch_status dispatch_key(uint8 key, const context& context);
 
     // Commands bound in the root bindings.
     static int32_t  cmd_mouse_left_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
@@ -58,17 +60,14 @@ public:
     static bool     is_showing_argmatchers();
 
 private:
-    virtual void    bind_input(binder& binder) override;
     virtual void    on_begin_line(const context& context) override;
     virtual void    on_end_line() override;
-    virtual void    on_need_input(int32& bind_group) override;
-    virtual void    on_input(const input& input, result& result, const context& context) override;
+    virtual void    on_need_input() override;
     virtual void    on_matches_changed(const context& context, const line_state& line, const char* needle) override;
     virtual void    on_terminal_resize(int32 columns, int32 rows, const context& context) override;
     virtual void    on_signal(int32 sig) override;
     void            done(const char* line);
     tib_terminal_bridge* m_terminal = nullptr;
-    int32           m_previous_group = -1;
     bool            m_active = false;
     bool            m_done;
     bool            m_eof;

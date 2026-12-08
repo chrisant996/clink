@@ -109,7 +109,6 @@ static terminal_in* s_direct_input = nullptr;       // for read_key_hook and rea
 // TODO: Refactor to avoid globals.
 line_buffer*        g_rl_buffer = nullptr;
 pager*              g_pager = nullptr;
-editor_module::result* g_result = nullptr;
 
 static str<>        s_last_prompt;
 static str_moveable s_needle;
@@ -1166,7 +1165,7 @@ static char** alternative_matches(const char* text, int32 start, int32 end)
     if (matches* regen = maybe_regenerate_matches(text, flags))
     {
         // It's ok to redirect s_matches here because s_matches is reset in
-        // every rl_module::on_input() call.
+        // every rl_module::dispatch_key() call.
         s_matches = regen;
     }
     else
@@ -1268,7 +1267,7 @@ stop:
         if (matches* regen = maybe_regenerate_matches(tmp.c_str(), flags))
         {
             // It's ok to redirect s_matches here because s_matches is reset in
-            // every rl_module::on_input() call.
+            // every rl_module::dispatch_key() call.
             s_matches = regen;
         }
     }
@@ -2806,7 +2805,7 @@ bool rl_module::is_showing_argmatchers()
 }
 
 //------------------------------------------------------------------------------
-void rl_module::bind_input(binder& binder)
+void rl_module::initialise()
 {
     init_emacs_standard_binds();
 }
@@ -3002,7 +3001,6 @@ void rl_module::on_begin_line(const context& context)
     reset_display_readline();
 
     m_active = true;
-    m_previous_group = -1;
 #endif
 }
 
@@ -3087,30 +3085,17 @@ void rl_module::on_end_line()
 }
 
 //------------------------------------------------------------------------------
-void rl_module::on_need_input(int32& bind_group)
+void rl_module::on_need_input()
 {
 }
 
 //------------------------------------------------------------------------------
-void rl_module::on_input(const input& input, result& result, const context& context)
+rl_module::dispatch_status rl_module::dispatch_key(uint8 key, const context& context)
 {
-    // rl_module has no bindings in Clink's binder; line_editor_impl sends
-    // input to dispatch_key() instead.
-    assert(false);
-}
-
-//------------------------------------------------------------------------------
-void rl_module::dispatch_key(uint8 key, result& result, const context& context)
-{
-    assert(!g_result);
-
     if (m_done)
-    {
-        result.done(m_eof);
-        return;
-    }
+        return m_eof ? dispatch_status::eof : dispatch_status::done;
 
-    g_result = &result;
+    const bool was_force_reload_scripts = is_force_reload_scripts();
     s_matches = &context.matches;
 
     // Reset the scroll mode right before handling input so that "scroll
@@ -3172,7 +3157,6 @@ void rl_module::dispatch_key(uint8 key, result& result, const context& context)
     // "stick" unless it's set after rl_callback_read_char() returns.
     apply_pending_lastfunc();
 
-    g_result = nullptr;
     s_matches = nullptr;
 
     if (is_force_reload_scripts())
@@ -3180,10 +3164,15 @@ void rl_module::dispatch_key(uint8 key, result& result, const context& context)
         end_prompt(false);
         reset_cached_font(); // Force discarding cached font info.
         readline_internal_teardown(true);
+
+        // Force a new edit line so scripts can be reloaded.
+        if (!was_force_reload_scripts)
+            return dispatch_status::eof;
     }
 
     if (m_done)
-        result.done(m_eof);
+        return m_eof ? dispatch_status::eof : dispatch_status::done;
+    return dispatch_status::editing;
 }
 
 //------------------------------------------------------------------------------

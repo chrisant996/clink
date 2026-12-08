@@ -24,7 +24,6 @@ public:
     virtual void            insert(const char* text) override;
     virtual void            remove(uint32 from, uint32 to) override;
     virtual void            draw() override;
-    virtual void            redraw() override;
     virtual void            set_need_draw() override;
     virtual void            begin_undo_group() override;
     virtual void            end_undo_group() override;

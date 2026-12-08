@@ -23,9 +23,19 @@ extern "C" {
 }
 
 //------------------------------------------------------------------------------
-class read_start_module : public editor_module
+// The key sequence that starts a read.  It must not be a prefix of any root
+// binding (as Ctrl-X is), so that it resolves as soon as it is complete.
+#define START_KEY "\x1b[99~"
+
+//------------------------------------------------------------------------------
+// Binds START_KEY in an overlay table on g_tib, to a private command that
+// starts reading a codepoint or a number.
+class read_starter
 {
 public:
+    read_starter();
+    ~read_starter();
+    bool begin();
     void start(char_reader_callback callback)
     {
         m_callback = std::move(callback);
@@ -39,22 +49,11 @@ public:
     bool activated() const { return m_activated; }
 
 private:
-    void bind_input(binder& binder) override { binder.bind(binder.get_group(), "^X", 1); }
-    void on_begin_line(const context& context) override {}
-    void on_end_line() override {}
-    void on_need_input(int32& bind_group) override {}
-    void on_input(const input& input, result& result, const context& context) override
-    {
-        if (m_number_callback)
-            m_activated = read_number(result, std::move(m_number_callback),
-                                      std::move(m_number_change), m_max_number);
-        else
-            m_activated = read_one_codepoint(result, std::move(m_callback));
-    }
-    void on_matches_changed(const context& context, const line_state& line, const char* needle) override {}
-    void on_terminal_resize(int32 columns, int32 rows, const context& context) override {}
-    void on_signal(int32 sig) override {}
+    static int32_t read_start(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved);
 
+    static read_starter* s_starter;
+
+    std::shared_ptr<tib::contextual_mode> m_mode;
     char_reader_callback m_callback;
     read_number_callback m_number_callback;
     read_number_change_callback m_number_change;
@@ -63,13 +62,68 @@ private:
 };
 
 //------------------------------------------------------------------------------
+read_starter* read_starter::s_starter = nullptr;
+
+//------------------------------------------------------------------------------
+read_starter::read_starter()
+: m_mode(std::make_shared<tib::contextual_mode>())
+{
+    static const tib::editor_command c_commands[] =
+    {
+        { "test-read-start", read_start },
+    };
+
+    auto table = std::make_shared<tib::key_table>();
+    table->add(START_KEY, tib::binding_target_func("test-read-start"));
+    auto tables = std::make_shared<tib::key_table_list>();
+    tables->push_back(std::move(table));
+
+    m_mode->policy = tib::binding_policy::overlay;
+    m_mode->bindings = std::move(tables);
+    m_mode->set_commands(c_commands);
+
+    assert(!s_starter);
+    s_starter = this;
+}
+
+//------------------------------------------------------------------------------
+read_starter::~read_starter()
+{
+    auto handle = m_mode->get_handle();
+    handle.remove();
+
+    assert(s_starter == this);
+    s_starter = nullptr;
+}
+
+//------------------------------------------------------------------------------
+bool read_starter::begin()
+{
+    return bool(g_tib->add_mode(m_mode, "test-read-start"));
+}
+
+//------------------------------------------------------------------------------
+int32_t read_starter::read_start(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved)
+{
+    read_starter* const starter = s_starter;
+    if (!starter)
+        return 0;
+
+    if (starter->m_number_callback)
+        starter->m_activated = read_number(std::move(starter->m_number_callback),
+                                           std::move(starter->m_number_change), starter->m_max_number);
+    else
+        starter->m_activated = read_one_codepoint(std::move(starter->m_callback));
+    return 0;
+}
+
+//------------------------------------------------------------------------------
 TEST_CASE("read number")
 {
     line_editor_tester tester;
-    read_start_module start;
-    line_editor* editor = tester.get_editor();
-    REQUIRE(editor->add_module(start));
-    REQUIRE(editor->update());
+    read_starter start;
+    REQUIRE(tester.get_editor()->update());
+    REQUIRE(start.begin());
 
     read_number_result value;
     std::vector<int32> changes;
@@ -78,7 +132,7 @@ TEST_CASE("read number")
     auto on_change = [&](int32 number) { changes.push_back(number); };
 
     start.start_number(callback, on_change, 25);
-    tester.feed_input("\x18");
+    tester.feed_input(START_KEY);
     REQUIRE(start.activated());
     REQUIRE(is_read_number_active());
     const std::vector<int32> initial{ -1 };
@@ -97,7 +151,7 @@ TEST_CASE("read number")
     REQUIRE(value.number == 13);
 
     start.start_number(callback, on_change, 25);
-    tester.feed_input("\x18" "7\x07");
+    tester.feed_input(START_KEY "7\x07");
     REQUIRE(calls == 2);
     REQUIRE(!value.success);
     REQUIRE(value.number == 7);
@@ -107,17 +161,16 @@ TEST_CASE("read number")
 TEST_CASE("read codepoint")
 {
     line_editor_tester tester;
-    read_start_module start;
-    line_editor* editor = tester.get_editor();
-    REQUIRE(editor->add_module(start));
-    REQUIRE(editor->update());
+    read_starter start;
+    REQUIRE(tester.get_editor()->update());
+    REQUIRE(start.begin());
 
     char_reader_result result;
     int calls = 0;
     auto callback = [&](char_reader_result _result) { result = std::move(_result); ++calls; };
 
     start.start(callback);
-    tester.feed_input("\x18");
+    tester.feed_input(START_KEY);
     REQUIRE(start.activated());
 
     SECTION("ASCII")
@@ -166,7 +219,7 @@ TEST_CASE("read codepoint")
         tester.feed_input("x");
         REQUIRE(calls == 1);
         start.start(callback);
-        tester.feed_input("\x18");
+        tester.feed_input(START_KEY);
         REQUIRE(start.activated());
         tester.feed_input("y");
         REQUIRE(calls == 2);
@@ -178,10 +231,9 @@ TEST_CASE("read codepoint")
 TEST_CASE("read codepoint controls")
 {
     line_editor_tester tester;
-    read_start_module start;
-    line_editor* editor = tester.get_editor();
-    REQUIRE(editor->add_module(start));
-    REQUIRE(editor->update());
+    read_starter start;
+    REQUIRE(tester.get_editor()->update());
+    REQUIRE(start.begin());
     tester.feed_input("a");
 
     char_reader_result result;
@@ -191,7 +243,7 @@ TEST_CASE("read codepoint controls")
     SECTION("control character")
     {
         start.start(callback);
-        tester.feed_input("\x18");
+        tester.feed_input(START_KEY);
         REQUIRE(start.activated());
         tester.feed_input("\x01");
         REQUIRE(calls == 1);
@@ -203,7 +255,7 @@ TEST_CASE("read codepoint controls")
     SECTION("backspace character")
     {
         start.start(callback);
-        tester.feed_input("\x18");
+        tester.feed_input(START_KEY);
         REQUIRE(start.activated());
         tester.feed_input("\x08");
         REQUIRE(calls == 1);
@@ -215,7 +267,7 @@ TEST_CASE("read codepoint controls")
     SECTION("Ctrl+G cancels")
     {
         start.start(callback);
-        tester.feed_input("\x18");
+        tester.feed_input(START_KEY);
         REQUIRE(start.activated());
         tester.feed_input("\x07");
         REQUIRE(calls == 1);
@@ -230,7 +282,7 @@ TEST_CASE("read codepoint controls")
         if (const char* esc = get_bindable_esc())
         {
             start.start(callback);
-            tester.feed_input("\x18");
+            tester.feed_input(START_KEY);
             REQUIRE(start.activated());
             tester.feed_input(esc);
             REQUIRE(calls == 1);
@@ -244,7 +296,7 @@ TEST_CASE("read codepoint controls")
     SECTION("partial UTF-8 then Ctrl+G cancels")
     {
         start.start(callback);
-        tester.feed_input("\x18");
+        tester.feed_input(START_KEY);
         REQUIRE(start.activated());
         tester.feed_input("\xc3\x07");
         REQUIRE(calls == 1);

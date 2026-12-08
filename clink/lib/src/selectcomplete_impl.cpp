@@ -4,7 +4,6 @@
 #include "pch.h"
 #include <assert.h>
 #include "selectcomplete_impl.h"
-#include "binder.h"
 #include "editor_module.h"
 #include "line_buffer.h"
 #include "line_state.h"
@@ -99,7 +98,6 @@ setting_int g_clink_scroll_offset(
     3);
 
 extern setting_bool g_match_expand_abbrev;
-extern editor_module::result* g_result;
 
 
 
@@ -141,12 +139,10 @@ int32_t selectcomplete_impl::handle_command(uint8 id, const tib::resolved_bindin
 {
     if (s_selectcomplete)
     {
-        assert(g_result);
-        editor_module::input input;
+        input input;
         input.id = id;
         input.keys = resolved->sequence.c_str();
         input.len = resolved->sequence.length();
-        input.more = false; // TODO: ?!
         s_selectcomplete->on_input(input, &resolved->params);
     }
     else
@@ -430,7 +426,7 @@ selectcomplete_impl::~selectcomplete_impl()
 }
 
 //------------------------------------------------------------------------------
-bool selectcomplete_impl::activate(editor_module::result& result, bool reactivate)
+bool selectcomplete_impl::activate(bool reactivate)
 {
     assert(m_buffer);
     if (!m_buffer)
@@ -584,11 +580,6 @@ cant_activate:
 }
 
 //------------------------------------------------------------------------------
-void selectcomplete_impl::bind_input(binder& binder)
-{
-}
-
-//------------------------------------------------------------------------------
 void selectcomplete_impl::on_begin_line(const context& context)
 {
     assert(g_terminal);
@@ -642,14 +633,8 @@ void selectcomplete_impl::on_end_line()
 }
 
 //------------------------------------------------------------------------------
-void selectcomplete_impl::on_need_input(int32& bind_group)
+void selectcomplete_impl::on_need_input()
 {
-}
-
-//------------------------------------------------------------------------------
-void selectcomplete_impl::on_input(const input& input, result& result, const context& context)
-{
-    assert(false);
 }
 
 //------------------------------------------------------------------------------
@@ -991,10 +976,7 @@ do_mouse_position:
                 else
                 {
                     cancel(true/*can_reactivate*/);
-#ifdef TIB_TODO
 // TODO: need a way to attempt dispatching through lower binding tables.
-                    g_result->pass();
-#endif
                     return;
                 }
             }
@@ -1185,19 +1167,7 @@ void selectcomplete_impl::on_terminal_resize(int32 columns, int32 rows, const co
 void selectcomplete_impl::on_signal(int32 sig)
 {
     if (is_active())
-    {
-        struct dummy_result : public editor_module::result
-        {
-            virtual void    pass() override {}
-            virtual void    loop() override {}
-            virtual void    done(bool eof) override {}
-            virtual void    redraw() override {}
-            virtual int32   set_bind_group(int32 id) override { return 0; }
-        };
-
-        dummy_result result;
         cancel();
-    }
 }
 
 //------------------------------------------------------------------------------
@@ -2363,12 +2333,12 @@ bool selectcomplete_impl::accepts_mouse_input(mouse_input_type type) const
 
 
 //------------------------------------------------------------------------------
-bool activate_select_complete(editor_module::result& result, bool reactivate)
+bool activate_select_complete(bool reactivate)
 {
     if (!s_selectcomplete)
         return false;
 
-    return s_selectcomplete->activate(result, reactivate);
+    return s_selectcomplete->activate(reactivate);
 }
 
 //------------------------------------------------------------------------------

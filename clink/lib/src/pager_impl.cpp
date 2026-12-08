@@ -111,11 +111,6 @@ int32_t pager_impl::dispatch(const tib::cstring& sequence, int32_t key, const ti
 }
 
 //------------------------------------------------------------------------------
-void pager_impl::bind_input(binder& binder)
-{
-}
-
-//------------------------------------------------------------------------------
 void pager_impl::on_begin_line(const context& context)
 {
 }
@@ -126,14 +121,8 @@ void pager_impl::on_end_line()
 }
 
 //------------------------------------------------------------------------------
-void pager_impl::on_need_input(int32& bind_group)
+void pager_impl::on_need_input()
 {
-}
-
-//------------------------------------------------------------------------------
-void pager_impl::on_input(const input& input, result& result, const context& context)
-{
-    assert(false);
 }
 
 //------------------------------------------------------------------------------
@@ -209,7 +198,7 @@ bool pager_impl::on_print_lines(int32 lines)
     m_active = true;
     while (m_active)
     {
-        if (!m_dispatcher.dispatch_input())
+        if (!m_dispatcher.dispatch())
             break;
     }
 

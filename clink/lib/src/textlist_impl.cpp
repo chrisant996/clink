@@ -340,10 +340,9 @@ public:
     void                on_resize();
 
     // input_dispatcher
-    void                dispatch(int32 bind_group) override;
     bool                available(uint32 timeout) override;
     int32               peek() override;
-    bool                dispatch_input() override;
+    bool                dispatch() override;
 
     // key_tester
     bool                is_bound(const char* seq, int32 len) override;
@@ -798,7 +797,7 @@ popup_results textlist_impl::activate(const char* title, const char** entries, i
     // Dispatch input until a command or event ends the popup list.
     while (m_active)
     {
-        if (!m_dispatcher.dispatch_input())
+        if (!m_dispatcher.dispatch())
             break;
     }
 
@@ -873,11 +872,6 @@ bool textlist_impl::accepts_mouse_input(mouse_input_type type) const
 }
 
 //------------------------------------------------------------------------------
-void textlist_impl::bind_input(binder& binder)
-{
-}
-
-//------------------------------------------------------------------------------
 void textlist_impl::on_begin_line(const context& context)
 {
     assert(g_terminal);
@@ -918,14 +912,8 @@ static void advance_index(int32& i, int32 direction, int32 max_count)
 }
 
 //------------------------------------------------------------------------------
-void textlist_impl::on_need_input(int32& bind_group)
+void textlist_impl::on_need_input()
 {
-}
-
-//------------------------------------------------------------------------------
-void textlist_impl::on_input(const input& input, result& result, const context& /*context*/)
-{
-    assert(false);
 }
 
 //------------------------------------------------------------------------------
@@ -2478,13 +2466,6 @@ void standalone_input::on_resize()
 }
 
 //------------------------------------------------------------------------------
-void standalone_input::dispatch(int32 bind_group)
-{
-    // Standalone input only supports dispatch_tib_input().
-    assert(false);
-}
-
-//------------------------------------------------------------------------------
 bool standalone_input::available(uint32 timeout)
 {
     return m_terminal.available(timeout);
@@ -2497,7 +2478,7 @@ int32 standalone_input::peek()
 }
 
 //------------------------------------------------------------------------------
-bool standalone_input::dispatch_input()
+bool standalone_input::dispatch()
 {
     key_tester* const old_key_tester = m_terminal.get_in()->set_key_tester(this);
     auto_closure restore_key_tester([this, old_key_tester](){

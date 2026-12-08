@@ -31,7 +31,6 @@ extern int rl_reset_line_state(void);
 #include <tib.h>
 
 //------------------------------------------------------------------------------
-extern editor_module::result* g_result;
 std::shared_ptr<tib::input_box> g_tib;
 std::shared_ptr<textlist_impl> g_textlist;
 str_moveable g_prompt_prefix;
@@ -66,9 +65,9 @@ void clear_force_reload_scripts()
 //------------------------------------------------------------------------------
 int32 force_reload_scripts()
 {
+    // If this is during rl_module::dispatch_key(), that ends the edit line so
+    // scripts can be reloaded.
     s_force_reload_scripts = true;
-    if (g_result)
-        g_result->done(true); // Force a new edit line so scripts can be reloaded.
     return 0;
 }
 

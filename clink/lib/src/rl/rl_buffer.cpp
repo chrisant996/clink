@@ -175,17 +175,6 @@ void rl_buffer::draw()
 }
 
 //------------------------------------------------------------------------------
-void rl_buffer::redraw()
-{
-    assert(m_attached);
-    assert(!m_override_line);
-    if (m_override_line)
-        return;
-    want_redisplay_readline();
-    display_readline();
-}
-
-//------------------------------------------------------------------------------
 void rl_buffer::set_need_draw()
 {
     assert(m_attached);

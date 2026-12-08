@@ -41,7 +41,7 @@ public:
                     selectcomplete_impl();
                     ~selectcomplete_impl();
 
-    bool            activate(editor_module::result& result, bool reactivate);
+    bool            activate(bool reactivate);
     bool            is_active() const;
     bool            get_select_range(uint32& offset, uint32& len) const;
     void            append_to_needle(const char* keyseq, size_t len);
@@ -78,16 +78,20 @@ public:
 
 private:
     // editor_module.
-    virtual void    bind_input(binder& binder) override;
     virtual void    on_begin_line(const context& context) override;
     virtual void    on_end_line() override;
-    virtual void    on_need_input(int32& bind_group) override;
-    virtual void    on_input(const input& input, result& result, const context& context) override;
+    virtual void    on_need_input() override;
     virtual void    on_matches_changed(const context& context, const line_state& line, const char* needle) override;
     virtual void    on_terminal_resize(int32 columns, int32 rows, const context& context) override;
     virtual void    on_signal(int32 sig) override;
 
     // Internal methods.
+    struct input
+    {
+        const char* keys;
+        uint32      len;
+        uint8       id;
+    };
     void            on_input(const input& input, const tib::binding_params* params);
     static int32_t  handle_command(uint8 id, const tib::resolved_binding* resolved) noexcept;
     void            cancel(bool can_reactivate=false);
