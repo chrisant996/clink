@@ -87,7 +87,6 @@ int32 main(int32 argc, char** argv)
 
     extern bool g_direct_lua_fwrite;
     g_direct_lua_fwrite = true; // Otherwise Lua print() is swallowed by test_terminal_out.
-    g_use_gui_assertions = _isatty(_fileno(stdout));
 
     _rl_bell_preference = VISIBLE_BELL;     // Because audible is annoying.
 
@@ -149,6 +148,9 @@ int32 main(int32 argc, char** argv)
 
         argc--, argv++;
     }
+
+    if (_isatty(_fileno(stdout)))
+        g_use_gui_assertions = false;
 
 #ifdef DEBUG
     dbgcapturecallstacks(capture_callstacks); // Only exists in debug builds.

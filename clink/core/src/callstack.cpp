@@ -843,12 +843,21 @@ static bool is_ignore_always(wchar_t const* message, wchar_t const* file, unsign
     return false;
 }
 
+static bool is_redir()
+{
+    DWORD dw;
+    return !GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &dw);
+}
+
 extern "C" void _wassert(wchar_t const* message, wchar_t const* file, unsigned line)
 {
     const auto num = InterlockedIncrement(&s_num_assertions);
 
     if (is_ignore_always(message, file, line))
         return;
+
+    static const bool s_is_redir = is_redir();
+    const bool use_gui_assertions = !s_is_redir && g_use_gui_assertions;
 
     char stack[4096];
     wchar_t wstack[4096];
@@ -858,12 +867,12 @@ extern "C" void _wassert(wchar_t const* message, wchar_t const* file, unsigned l
     wchar_t tmp[32];
     _itow_s(line, tmp, 10);
 
-    if (!g_use_gui_assertions)
+    if (!use_gui_assertions)
         wprintf_s(L"<<<<assertion #%u\r\n", num); // Effectively two newlines.
 
     wchar_t wbuffer[4096];
 
-    if (g_use_gui_assertions)
+    if (use_gui_assertions)
     {
         wcscpy_s(wbuffer, L"ASSERT:  ");
         wcscat_s(wbuffer, file);
@@ -879,10 +888,10 @@ extern "C" void _wassert(wchar_t const* message, wchar_t const* file, unsigned l
     }
 
     wbuffer[0] = 0;
-    if (!g_use_gui_assertions)
+    if (!use_gui_assertions)
         wcscat_s(wbuffer, L"ASSERT:  ");
     wcscat_s(wbuffer, _countof(wbuffer), message);
-    if (g_use_gui_assertions)
+    if (use_gui_assertions)
         wcscat_s(wbuffer, L"\r\n");
     wcscat_s(wbuffer, L"\r\n\r\nFile: ");
     wcscat_s(wbuffer, file);
@@ -890,11 +899,11 @@ extern "C" void _wassert(wchar_t const* message, wchar_t const* file, unsigned l
     wcscat_s(wbuffer, tmp);
     wcscat_s(wbuffer, L"\r\n\r\n");
     wcscat_s(wbuffer, _countof(wbuffer), wstack);
-    if (g_use_gui_assertions)
+    if (use_gui_assertions)
         wcscat_s(wbuffer, L"\r\n\r\nCtrl-Ignore to ignore this assert for the rest of the session.");
 
     int outcome = IDOK;
-    if (g_use_gui_assertions)
+    if (use_gui_assertions)
     {
         outcome = MessageBoxW(nullptr, wbuffer, L"ASSERT", MB_ICONEXCLAMATION|MB_ABORTRETRYIGNORE|MB_DEFBUTTON3);
         if (outcome == IDIGNORE && GetKeyState(VK_CONTROL) >= 0)

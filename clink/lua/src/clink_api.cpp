@@ -50,7 +50,7 @@ extern "C" {
 
 
 //------------------------------------------------------------------------------
-void set_test_harness() { tib::set_test_harness(); g_use_gui_assertions = false; }
+void set_test_harness() { tib::set_test_harness(); }
 bool is_test_harness() { return tib::is_test_harness(); }
 
 
