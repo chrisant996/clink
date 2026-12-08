@@ -179,6 +179,7 @@ inline bool run(const char* prefix="", bool times=false)
 
         ++test_count;
         printf(".........%s %s", times ? "........" : "", test->m_name);
+        fflush(stdout);
 
         section root;
         const double clock = os::clock();
@@ -204,7 +205,10 @@ inline bool run(const char* prefix="", bool times=false)
                 if (num_assertions < get_num_assertions())
                 {
                     if (g_use_gui_assertions)
+                    {
                         printf("\r%sassert%s \n", colors::get_error(), colors::get_normal());
+                        fflush(stdout);
+                    }
                     throw std::exception();
                 }
 
@@ -233,6 +237,7 @@ inline bool run(const char* prefix="", bool times=false)
             printf("%s%5u ms%s ", time_color, elapsed, colors::get_normal());
         }
         printf("\n");
+        fflush(stdout);
     }
 
     const char* tests_color = fail_count ?  colors::get_normal() : colors::get_ok();
