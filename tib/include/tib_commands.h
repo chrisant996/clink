@@ -94,6 +94,12 @@ int32_t call_last_kbd_macro(tib::editor_context& ctx, int32_t key, const char* n
 
 int32_t mouse_input(tib::editor_context& ctx, int32_t key, const char* name, const resolved_binding* resolved) noexcept;
 
+// Forgets whether mouse_input handled a left button press, so that drags are
+// ignored until mouse_input handles another press.  Adding a contextual mode
+// does this automatically.  A host can call this when something else starts
+// receiving input.
+void reset_mouse_input(tib::editor_context& ctx) noexcept;
+
 int32_t redisplay(tib::editor_context& ctx, int32_t key, const char* name, const resolved_binding* resolved) noexcept;
 
 int32_t lorem_ipsum(tib::editor_context& ctx, int32_t key, const char* name, const resolved_binding* resolved) noexcept;

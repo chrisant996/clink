@@ -21,6 +21,7 @@ static bool s_mouse_sgr_encoding = true;
 static DWORD s_prev_input_mode = 0;
 static DWORD s_prev_output_mode = 0;
 static DWORD s_prev_mouse_button_state = 0;
+static DWORD s_reported_mouse_buttons = 0;  // Buttons whose press was reported.
 static coord s_last_term_size { -1, -1 };
 static cstring s_tmp_utf8;
 
@@ -137,13 +138,25 @@ static bool generate_mouse_sequences(const MOUSE_EVENT_RECORD& record, cstring& 
 
     // Xterm generates a separate sequence per button event.  Attempt to
     // emulate that reasonably well.
+    //
+    // Other processes and OS states can affect which mouse messages reach the
+    // console, so a record can contain more than one button state change since
+    // the last seen state.  Generate an event for each state change.  Report
+    // releases before presses, so that buttons don't appear to be held at the
+    // same time when they might not have been.
+    static const struct { DWORD state; uint8_t code; } c_buttons[] =
+    {
+        { FROM_LEFT_1ST_BUTTON_PRESSED, 0 },    // MB1
+        { FROM_LEFT_2ND_BUTTON_PRESSED, 1 },    // MB2
+        { RIGHTMOST_BUTTON_PRESSED,     2 },    // MB3
+    };
+    constexpr DWORD ANY_BUTTON = FROM_LEFT_1ST_BUTTON_PRESSED|FROM_LEFT_2ND_BUTTON_PRESSED|RIGHTMOST_BUTTON_PRESSED;
     const auto btn = record.dwButtonState;
+    const DWORD pressed = btn & ~prv & ANY_BUTTON;
+    const DWORD released = prv & ~btn & ANY_BUTTON;
     const bool left_held = !!(btn & FROM_LEFT_1ST_BUTTON_PRESSED);
     const bool middle_held = !!(btn & FROM_LEFT_2ND_BUTTON_PRESSED);
     const bool right_held = !!(btn & RIGHTMOST_BUTTON_PRESSED);
-    const bool left_button_change = left_held != !!(prv & FROM_LEFT_1ST_BUTTON_PRESSED);
-    const bool middle_button_change = middle_held != !!(prv & FROM_LEFT_2ND_BUTTON_PRESSED);
-    const bool right_button_change = right_held != !!(prv & RIGHTMOST_BUTTON_PRESSED);
     const bool wheel = !!(record.dwEventFlags & MOUSE_WHEELED) && (s_mouse_input_mode >= mouse_input_mode::VT200);
     const bool hwheel = !!(record.dwEventFlags & MOUSE_HWHEELED) && (s_mouse_input_mode >= mouse_input_mode::VT200);
 
@@ -168,34 +181,38 @@ static bool generate_mouse_sequences(const MOUSE_EVENT_RECORD& record, cstring& 
 
     bool ret = false;
 
-    // Left click/release.
-    if (left_button_change)
-        ret |= append_one_mouse_sequence(flags + 0, x, y, !left_held, out); // MB1
-
-    // Middle click/release.
-    if (middle_button_change)
-        ret |= append_one_mouse_sequence(flags + 1, x, y, !middle_held, out); // MB2
-
-    // Right click/release.
-    if (right_button_change)
-        ret |= append_one_mouse_sequence(flags + 2, x, y, !right_held, out); // MB3
-
-    // Mouse wheel.
-    if (wheel)
+    // Releases.  Only report a release if its press was reported.
+    for (const auto& b : c_buttons)
     {
-        const auto direction = int16_t(0 - int16_t(HIWORD(record.dwButtonState))) / 120;
-        ret |= append_one_mouse_sequence(flags + ((direction < 0) ? 64 : 65), x, y, false, out); // MB4/MB5
+        if (released & s_reported_mouse_buttons & b.state)
+        {
+            s_reported_mouse_buttons &= ~b.state;
+            ret |= append_one_mouse_sequence(flags + b.code, x, y, true, out);
+        }
     }
+
+    // Presses.
+    for (const auto& b : c_buttons)
+    {
+        if (pressed & b.state)
+        {
+            s_reported_mouse_buttons |= b.state;
+            ret |= append_one_mouse_sequence(flags + b.code, x, y, false, out);
+        }
+    }
+
+    // Mouse wheel.  Use the sign of the delta, since high resolution wheels
+    // can report deltas smaller than WHEEL_DELTA.
+    const int16_t wheel_delta = int16_t(HIWORD(record.dwButtonState));
+    if (wheel)
+        ret |= append_one_mouse_sequence(flags + ((wheel_delta > 0) ? 64 : 65), x, y, false, out); // MB4/MB5
 
     // Mouse horizontal wheel.
     if (hwheel)
-    {
-        const auto direction = int16_t(int16_t(HIWORD(record.dwButtonState)) / 120);
-        ret |= append_one_mouse_sequence(flags + ((direction < 0) ? 66 : 67), x, y, false, out); // MB6/MB7
-    }
+        ret |= append_one_mouse_sequence(flags + ((wheel_delta < 0) ? 66 : 67), x, y, false, out); // MB6/MB7
 
     // Drag.
-    if (!ret && (record.dwEventFlags & MOUSE_MOVED))
+    if (!pressed && !released && !wheel && !hwheel && (record.dwEventFlags & MOUSE_MOVED))
     {
         if ((s_mouse_input_mode == mouse_input_mode::ANY) ||
             (s_mouse_input_mode == mouse_input_mode::DRAG && (left_held || middle_held || right_held)))
@@ -235,6 +252,7 @@ basic_terminal_in::basic_terminal_in(pushed_input& pushed)
     if (m_is_console)
     {
         s_prev_mouse_button_state = 0;
+        s_reported_mouse_buttons = 0;
         if (GetKeyState(VK_LBUTTON) < 0)
             s_prev_mouse_button_state |= FROM_LEFT_1ST_BUTTON_PRESSED;
         if (GetKeyState(VK_MBUTTON) < 0)

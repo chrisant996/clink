@@ -325,6 +325,11 @@ binding_handle editor_context::add_mode_internal(const std::shared_ptr<contextua
 #endif
     mode->m_handle = add_bindings(tables, mode->policy);
     m_modes.push_back(mode);
+
+    // The mode receives input now, so a drag must not continue a press that
+    // mouse_input handled before the mode was added.
+    reset_mouse_input(*this);
+
     return mode->m_handle;
 }
 

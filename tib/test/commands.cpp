@@ -2275,6 +2275,25 @@ TEST_CASE("Mouse state pinning")
         REQUIRE(!context.get_selection_state().has_selection());
         REQUIRE(context.get_caret() == 1);
     }
+
+    SECTION("triple clicks select all and dragging keeps all selected")
+    {
+        REQUIRE(dispatch_mouse(context, 0, 'M', 6) == 0);
+        REQUIRE(dispatch_mouse(context, 0, 'M', 6) == 0);
+        REQUIRE(context.get_selection_state().get_sel_begin() == 4);
+        REQUIRE(context.get_selection_state().get_sel_end() == 7);
+        REQUIRE(dispatch_mouse(context, 0, 'M', 6) == 0);
+        REQUIRE(context.get_selection_state().get_sel_begin() == 0);
+        REQUIRE(context.get_selection_state().get_sel_end() == 13);
+        REQUIRE(dispatch_mouse(context, 32, 'M', 2) == 0);
+        REQUIRE(context.get_selection_state().get_sel_begin() == 0);
+        REQUIRE(context.get_selection_state().get_sel_end() == 13);
+
+        // A fourth click starts over.
+        REQUIRE(dispatch_mouse(context, 0, 'M', 6) == 0);
+        REQUIRE(!context.get_selection_state().has_selection());
+        REQUIRE(context.get_caret() == 5);
+    }
 }
 
 TEST_CASE("Cursor column pinning")

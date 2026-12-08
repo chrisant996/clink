@@ -27,6 +27,7 @@ static const char c_mouse_button[] = "mouse_input_button";
 static const char c_mouse_click_x[] = "mouse_input_click_x";
 static const char c_mouse_click_y[] = "mouse_input_click_y";
 static const char c_last_click_tick[] = "mouse_input_last_click_tick";
+static const char c_mouse_click_count[] = "mouse_input_click_count";
 
 uint32_t g_add_to_kill_ring = 0;
 
@@ -958,8 +959,9 @@ int32_t mouse_input(editor_context& ctx, int32_t key, const char* name, const re
     const uint32_t x = uint32_t(strtoul(resolved->params[1].c_str(), nullptr, 10));
     const uint32_t y = uint32_t(strtoul(resolved->params[2].c_str(), nullptr, 10));
 
-    bool double_click = false;
-    bool double_click_scrolled = false;
+    // Consecutive clicks cycle through 1 (set caret), 2 (select word), and 3
+    // (select all).
+    int32_t clicks = 1;
     if (key == 'M' && base_button == 0)
     {
         const auto now = std::chrono::steady_clock::now();
@@ -970,14 +972,17 @@ int32_t mouse_input(editor_context& ctx, int32_t key, const char* name, const re
         constexpr uint32_t double_click_time = 500;
 #endif
         const int32_t last_click_tick = ctx.get_named_value_int(c_last_click_tick);
-        double_click = (last_click_tick &&
-                        ctx.get_named_value_int(c_mouse_button, -1) == base_button &&
-                        ctx.get_named_value_int(c_mouse_click_x, int32_min) == x &&
-                        ctx.get_named_value_int(c_mouse_click_y, int32_min) == y &&
-                        tick - last_click_tick <= double_click_time);
-        double_click_scrolled = (double_click &&
-                                 (ctx.get_named_value_int(c_mouse_top, int32_min) != ctx.get_top() ||
-                                  ctx.get_named_value_int(c_mouse_left, int32_min) != ctx.get_left()));
+        const bool rapid_click = (last_click_tick &&
+                                  ctx.get_named_value_int(c_mouse_button, -1) == base_button &&
+                                  ctx.get_named_value_int(c_mouse_click_x, int32_min) == x &&
+                                  ctx.get_named_value_int(c_mouse_click_y, int32_min) == y &&
+                                  tick - last_click_tick <= double_click_time);
+        const bool rapid_click_scrolled = (rapid_click &&
+                                           (ctx.get_named_value_int(c_mouse_top, int32_min) != ctx.get_top() ||
+                                            ctx.get_named_value_int(c_mouse_left, int32_min) != ctx.get_left()));
+        if (rapid_click && !rapid_click_scrolled)
+            clicks = ctx.get_named_value_int(c_mouse_click_count, 1) % 3 + 1;
+        ctx.set_named_value_int(c_mouse_click_count, clicks);
         ctx.set_named_value_int(c_last_click_tick, tick);
         ctx.set_named_value_int(c_mouse_button, base_button);
         ctx.set_named_value_int(c_mouse_click_x, x);
@@ -1022,10 +1027,14 @@ int32_t mouse_input(editor_context& ctx, int32_t key, const char* name, const re
                 goto unhandled;
             ctx.set_named_value_int(c_mouse_left_down, 1);
 
-            const bool word_click = double_click && !double_click_scrolled;
             ctx.set_named_value_int(c_mouse_x, x);
             ctx.set_named_value_int(c_mouse_y, y);
-            if (word_click)
+            if (clicks == 3)
+            {
+                ctx.set_selection(0, uint16_t(ctx.get_text().length()));
+                ctx.set_named_value(c_cursor_column_operation_var_name, "triple_click");
+            }
+            else if (clicks == 2)
             {
                 ctx.select_word();
                 ctx.set_named_value(c_cursor_column_operation_var_name, "double_click");
@@ -1052,7 +1061,11 @@ int32_t mouse_input(editor_context& ctx, int32_t key, const char* name, const re
                 ctx.get_named_value_int(c_mouse_y) == y)
                 return 0;
 
+            // Dragging after a triple click keeps all of the text selected.
             const char* operation = ctx.get_named_value(c_cursor_column_operation_var_name);
+            if (operation && strcmp(operation, "triple_click") == 0)
+                return 0;
+
             const bool word = (operation && strcmp(operation, "double_click") == 0);
             textpos_t pos;
             screen_scroll_info scroll;
@@ -1113,6 +1126,11 @@ int32_t mouse_input(editor_context& ctx, int32_t key, const char* name, const re
 unhandled:
     ctx.clear_named_value(c_cursor_column_operation_var_name);
     return -1;
+}
+
+void reset_mouse_input(editor_context& ctx) noexcept
+{
+    ctx.clear_named_value(c_mouse_left_down);
 }
 
 //------------------------------------------------------------------------------
