@@ -263,7 +263,6 @@ static std::shared_ptr<tib::key_table> make_key_table()
     t->add("\x1b[5~", tib::binding_target_func("suggestion-list-pgup"));
     t->add("\x1b[6~", tib::binding_target_func("suggestion-list-pgdn"));
     t->add("\x1b[<%#;%#;%#M", tib::binding_target_func("suggestion-list-mouse-input"), true);
-    t->add("\x1b[<%#;%#;%#m", tib::binding_target_func("suggestion-list-mouse-input"), true);
 
     auto resolved = g_tib->lookup_keyseq(tib::root_bindings, "\x07", 1);
     if (resolved.is_func_name("abort"))

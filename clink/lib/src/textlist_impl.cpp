@@ -604,7 +604,6 @@ static std::shared_ptr<tib::key_table> make_key_table()
         bind(esc, "popup-list-cancel");                     // Esc
 
     bind("\x1b[<%#;%#;%#M", c_mouse_input_command, true);
-    bind("\x1b[<%#;%#;%#m", c_mouse_input_command, true);
 
     bind("\x1bOS", "popup-list-toggle-filter");             // F4
     bind("\x1bOP", "popup-list-help");                      // F1

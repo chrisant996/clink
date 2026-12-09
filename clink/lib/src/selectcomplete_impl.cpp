@@ -303,7 +303,6 @@ static std::shared_ptr<tib::key_table> make_key_table()
     t->add("\x1b[1;5H", tib::binding_target_func("select-complete-first"));
     t->add("\x1b[1;5F", tib::binding_target_func("select-complete-last"));
     t->add("\x1b[<%#;%#;%#M", tib::binding_target_func("select-complete-mouse-input"), true);
-    t->add("\x1b[<%#;%#;%#m", tib::binding_target_func("select-complete-mouse-input"), true);
     t->add("\x08", tib::binding_target_func("select-complete-backspace"));
     t->add("\x1b[3~", tib::binding_target_func("select-complete-delete"));
     t->add(" ", tib::binding_target_func("select-complete-space"));
