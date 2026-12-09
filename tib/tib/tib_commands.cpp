@@ -830,6 +830,55 @@ int32_t prefix_meta(editor_context& ctx, int32_t key, const char* name, const re
     return 0;
 }
 
+int32_t do_lowercase_version(editor_context& ctx, int32_t key, const char* name, const resolved_binding* resolved) noexcept
+{
+    // Invoke the binding for the key sequence with its final byte converted
+    // to lowercase, as though that key sequence had been input.  The input
+    // itself is not changed.
+    ctx.exclude_from_last_command();
+
+    resolved_binding lowercase;
+    if (resolved && resolved->sequence.length())
+    {
+        cstring sequence = resolved->sequence;
+        const size_t last = sequence.length() - 1;
+        const char c = sequence.c_str()[last];
+        if (c >= 'A' && c <= 'Z')
+        {
+            sequence.set_at(last, char(c + ('a' - 'A')));
+            lowercase = ctx.lookup_keyseq(live_bindings, sequence.c_str(), sequence.length());
+        }
+    }
+
+    if (lowercase.outcome != dispatch_outcome::match)
+    {
+        // No binding:  dispatch nothing, the same as an unbound key sequence.
+        static const cstring c_empty;
+        ctx.dispatch(resolved ? resolved->sequence : c_empty, key, nullptr, resolved);
+    }
+    else if (lowercase.binding_target.get_type() == binding_type::macro)
+    {
+        ctx.push_macro_text(lowercase.binding_target.get_text(), lowercase.binding_target.get_length());
+    }
+    else
+    {
+        // A lookup result cannot be dispatched, and dispatching it would
+        // record it into a keyboard macro again.  Instead dispatch its target
+        // directly, passing a copy of the original resolved_binding (which
+        // provides the macro recorder) updated to describe the lowercase key
+        // sequence.
+        resolved_binding redirect(*resolved);
+        redirect.sequence = lowercase.sequence;
+        redirect.key = lowercase.key;
+        redirect.binding_target = lowercase.binding_target;
+        redirect.dispatcher_target = lowercase.dispatcher_target;
+        redirect.params = std::move(lowercase.params);
+        ctx.dispatch(redirect.sequence, redirect.key, &redirect.binding_target, &redirect);
+    }
+
+    return 0;
+}
+
 #ifdef INCLUDE_BRACKETED_PASTE
 #error NYI.
 int32_t bracketed_paste_begin(editor_context& ctx, int32_t key, const char* name, const resolved_binding* resolved) noexcept
@@ -1213,7 +1262,7 @@ std::shared_ptr<key_table> make_default_key_table(bool numeric_argument)
     t->add("\033[<%#;%#;%#m", binding_target_func("mouse-input"), true/*pattern*/); // Mouse release
 
     for (char seq[3] = { '\033', 'A', 0 }; seq[1] <= 'Z'; ++seq[1])
-        t->add(seq, binding_target_lowercase_version());
+        t->add(seq, binding_target_func("do-lowercase-version"));
 
     if (numeric_argument)
     {
@@ -1259,6 +1308,7 @@ static const editor_command c_commands[] =
     { "del-word-left", del_word_left },
     { "del-word-right", del_word_right },
     { "digit-argument", digit_argument },
+    { "do-lowercase-version", do_lowercase_version },
     { "end-kbd-macro", end_kbd_macro },
     { "end-of-line", end_of_line },
     { "exchange-caret-and-mark", exchange_caret_and_mark },

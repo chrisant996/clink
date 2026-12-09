@@ -85,23 +85,20 @@ TEST_CASE("Binding lookup by key sequence")
     REQUIRE(context->fallbacks == 0);
 }
 
-TEST_CASE("Binding lookup through a lowercase_version binding")
+TEST_CASE("Binding lookup matches the whole key sequence")
 {
     auto context = std::make_shared<lookup_context>();
     context->initialize("original");
     auto table = std::make_shared<tib::key_table>();
     REQUIRE(table->add("\033x", tib::binding_target_func("forward-char")));
-    REQUIRE(table->add("\033X", tib::binding_target_lowercase_version()));
-    REQUIRE(table->add("\033Y", tib::binding_target_lowercase_version()));
+    REQUIRE(table->add("\033X", tib::binding_target_func("do-lowercase-version")));
     REQUIRE(table->add("\n", tib::binding_target_func("accept-line")));
     context->add_bindings(table, tib::binding_policy::exclusive);
 
+    // do-lowercase-version is an ordinary command binding.
     auto resolved = context->lookup_keyseq(tib::live_bindings, "\033X");
-    REQUIRE(resolved.is_func_name("forward-char"));
-    REQUIRE(resolved.sequence == "\033x");
-
-    // No lowercase binding exists for the lowercase_version binding.
-    REQUIRE(context->lookup_keyseq(tib::live_bindings, "\033Y").outcome == tib::dispatch_outcome::miss);
+    REQUIRE(resolved.is_func_name("do-lowercase-version"));
+    REQUIRE(resolved.sequence == "\033X");
 
     // A retry that discards an unbound prefix is not a match for the whole
     // sequence.

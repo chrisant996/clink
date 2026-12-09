@@ -182,11 +182,6 @@ binding_target::binding_target(binding_type type, const char* text, size_t len) 
     case binding_type::macro:
         set_macro(text, len);
         break;
-    case binding_type::lowercase_version:
-        assert(!text);
-        assert(!len);
-        set_lowercase_version();
-        break;
     default:
         assert(false);
         break;
@@ -203,11 +198,6 @@ binding_target binding_target_macro(const char* text, size_t len)
     return binding_target(binding_type::macro, text, len);
 }
 
-binding_target binding_target_lowercase_version()
-{
-    return binding_target(binding_type::lowercase_version, nullptr, 0);
-}
-
 bool binding_target::operator==(const binding_target& t) const noexcept
 {
     if (m_type != t.m_type)
@@ -215,7 +205,6 @@ bool binding_target::operator==(const binding_target& t) const noexcept
     switch (m_type)
     {
     case binding_type::none:
-    case binding_type::lowercase_version:
         break;
     case binding_type::func:
         if (_stricmp(m_text.c_str(), t.m_text.c_str()) != 0)
@@ -257,11 +246,6 @@ void binding_target::set_macro(const char* text, size_t len) noexcept
     assert(text);
     m_type = binding_type::macro;
     m_text.set(text, len);
-}
-
-void binding_target::set_lowercase_version() noexcept
-{
-    m_type = binding_type::lowercase_version;
 }
 
 
@@ -308,14 +292,6 @@ bool key_table::add(key_binding&& binding)
                     return false;
             }
         }
-    }
-
-    if (binding.target.get_type() == binding_type::lowercase_version)
-    {
-        const char last = binding.sequence.c_str()[binding.sequence.length() - 1];
-        assert(!binding.pattern && last >= 'A' && last <= 'Z');
-        if (binding.pattern || last < 'A' || last > 'Z')
-            return false;
     }
 
     const auto found = std::lower_bound(m_bindings.begin(), m_bindings.end(), binding, sort_predicate);
@@ -1012,39 +988,12 @@ retry_sequence:
                         memcmp(matched->sequence.c_str(), input, length) != 0)
                         continue;
 
-                    // A lowercase_version binding must check if the sequence
-                    // matches a binding if the last byte in the sequence is
-                    // converted to lowercase.
-                    cstring matched_sequence(input, length);
-                    int32_t matched_key = uint8_t(input[length - 1]);
-                    if (matched->target.get_type() == binding_type::lowercase_version)
-                    {
-                        const char last = input[length - 1];
-                        if (last >= 'A' && last <= 'Z')
-                        {
-                            matched_key = last + ('a' - 'A');
-                            matched_sequence.set_at(length - 1, char(matched_key));
-                            matched = find_literal(matched_sequence.c_str(), length);
-                        }
-
-                        if (matched == patterns ||
-                            matched->sequence.length() != length ||
-                            memcmp(matched->sequence.c_str(), matched_sequence.c_str(), length) != 0 ||
-                            matched->target.get_type() == binding_type::lowercase_version)
-                        {
-                            // If there's no matching lowercase binding, then
-                            // ignore the lowercase_version binding and just
-                            // continue searching the key_tables.
-                            continue;
-                        }
-                    }
-
                     // Offer this complete literal binding to the global fallback
                     // selection.  Its consumed length also identifies any suffix
                     // that must later be replayed.  No shorter literal binding in
                     // this table can win, so the table-local search is finished.
                     binding_params no_params;
-                    consider_best(state, length, matched_sequence.c_str(), matched_key,
+                    consider_best(state, length, input, uint8_t(input[length - 1]),
                                   &matched->target, weak, std::move(no_params));
                     break;
                 }

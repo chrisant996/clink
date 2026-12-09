@@ -293,13 +293,10 @@ TEST_CASE("Key sequence recognition")
         REQUIRE(!resolver.is_keyseq_recognized("\xf0\x9fx", 3));
     }
 
-    SECTION("Aliases patterns and binary bindings retain their semantics")
+    SECTION("Patterns and binary bindings retain their semantics")
     {
-        REQUIRE(add_binding(*table, "ax", "lowercase"));
-        REQUIRE(table->add("aX", tib::binding_target_lowercase_version()));
         REQUIRE(table->add("\x1b[%#A", tib::binding_target_func("pattern"), true));
         REQUIRE(table->add("\0\xff", 2, tib::binding_target_func("binary")));
-        REQUIRE(resolver.is_keyseq_recognized("aX", 2));
         REQUIRE(resolver.is_keyseq_recognized("\x1b[", 2));
         REQUIRE(resolver.is_keyseq_recognized("\x1b[123A", 6));
         REQUIRE(resolver.is_keyseq_recognized("\x1b[123", 5));
@@ -1252,26 +1249,6 @@ TEST_CASE("Shadowed key bindings")
         auto resolved = resolver.step('c');
         REQUIRE(resolved.outcome == tib::dispatch_outcome::match);
         REQUIRE(resolved.is_func_name("overlay"));
-    }
-
-    SECTION("Lowercase-version binding can be a fallback")
-    {
-        auto table = std::make_shared<tib::key_table>();
-        REQUIRE(add_binding(*table, "ax", "lower"));
-        REQUIRE(table->add("aX", tib::binding_target_lowercase_version()));
-        REQUIRE(add_binding(*table, "aXz", "long"));
-        std::shared_ptr<dispatcher_tester> tester;
-        auto resolver = make_resolver(std::move(table), tester);
-
-        REQUIRE(resolver.step('a').more());
-        REQUIRE(resolver.step('X').ambiguous());
-        auto resolved = resolver.step('q');
-        REQUIRE(resolved.outcome == tib::dispatch_outcome::match);
-        REQUIRE(resolved.sequence == "ax");
-        REQUIRE(resolved.key == 'x');
-        REQUIRE(resolved.is_func_name("lower"));
-        REQUIRE(resolved.dispatch());
-        REQUIRE(tib::term_in() == 'q');
     }
 
     SECTION("Shadow fallback suppresses table fallback")

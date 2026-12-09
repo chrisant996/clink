@@ -24,7 +24,6 @@ enum class binding_type : uint8_t
     none,
     func,
     macro,
-    lowercase_version,  // Resolve the same-table binding with a lowercase final byte.
 };
 
 class key_table;
@@ -54,7 +53,6 @@ public:
     void                clear() noexcept;
     void                set_func(const char* name) noexcept;
     void                set_macro(const char* text, size_t len=c_auto_length) noexcept;
-    void                set_lowercase_version() noexcept;
 
 protected:
     binding_type        m_type = binding_type::none;
@@ -63,7 +61,6 @@ protected:
 
 binding_target binding_target_func(const char* name);
 binding_target binding_target_macro(const char* text, size_t len=c_auto_length);
-binding_target binding_target_lowercase_version();
 
 struct key_binding
 {

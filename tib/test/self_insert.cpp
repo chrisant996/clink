@@ -479,7 +479,7 @@ TEST_CASE("Universal argument uses a modal key table")
     }
 }
 
-TEST_CASE("Uppercase Alt input resolves in the same key table")
+TEST_CASE("Uppercase Alt input invokes do-lowercase-version")
 {
     auto input = std::make_shared<self_insert_tester>();
     input->initialize();
@@ -488,117 +488,123 @@ TEST_CASE("Uppercase Alt input resolves in the same key table")
     tib::binding_resolver resolver;
     resolver.add_target(input);
 
-    SECTION("Resolves defined lowercase alternatives directly")
+    SECTION("Resolves to do-lowercase-version")
     {
-        struct test_case
-        {
-            char key;
-            const char* command;
-        };
-        static const test_case cases[] =
-        {
-            { 'C', "capitalize" },
-            { 'L', "lower-case" },
-            { 'T', "transpose-words" },
-            { 'U', "upper-case" },
-        };
-
-        for (const auto& test : cases)
+        for (char key : { 'C', 'L', 'T', 'U' })
         {
             REQUIRE(resolver.step('\x1b').more());
-            const auto resolved = resolver.step(test.key);
+            const auto resolved = resolver.step(key);
             REQUIRE(resolved.outcome == tib::dispatch_outcome::match);
-            REQUIRE(resolved.key == test.key + ('a' - 'A'));
+            REQUIRE(resolved.key == key);
             REQUIRE(resolved.sequence.length() == 2);
             REQUIRE(resolved.sequence.c_str()[0] == '\x1b');
-            REQUIRE(resolved.sequence.c_str()[1] == resolved.key);
-            REQUIRE(resolved.binding_target.is_func_name(test.command));
+            REQUIRE(resolved.sequence.c_str()[1] == key);
+            REQUIRE(resolved.binding_target.is_func_name("do-lowercase-version"));
         }
     }
 
-    SECTION("Dispatches the lowercase alternative without replaying input")
+    SECTION("Dispatches the lowercase binding without replaying input")
     {
         input->initialize("mIXEd");
         input->set_caret(0);
 
         REQUIRE(resolver.step('\x1b').more());
         auto resolved = resolver.step('C');
-        REQUIRE(resolved.outcome == tib::dispatch_outcome::match);
-        REQUIRE(resolved.sequence == "\x1b" "c");
-        REQUIRE(resolved.binding_target.is_func_name("capitalize"));
+        REQUIRE(resolved.is_func_name("do-lowercase-version"));
         REQUIRE(resolved.dispatch());
         REQUIRE(input->get_text() == "Mixed");
-        REQUIRE(input->get_dispatch_count() == 1);
+        REQUIRE(input->get_dispatch_count() == 2);
+        REQUIRE(strcmp(input->get_last_command_name(), "capitalize") == 0);
     }
 
-    SECTION("Preserves a numeric argument until dispatch")
+    SECTION("Preserves a numeric argument for the lowercase binding")
     {
-        input->initialize("one two three");
-        input->set_caret(4);
+        auto table = make_self_insert_key_table();
+        REQUIRE(table->add("\x1b" "X", tib::binding_target_func("do-lowercase-version")));
+        REQUIRE(table->add("\x1b" "x", tib::binding_target_func("forward-char")));
+        input->add_bindings(std::move(table), tib::binding_policy::exclusive);
+
+        input->initialize("abcdef");
+        input->set_caret(0);
         input->set_numeric_argument(3);
 
         REQUIRE(resolver.step('\x1b').more());
-        auto resolved = resolver.step('T');
-        REQUIRE(resolved.outcome == tib::dispatch_outcome::match);
-        REQUIRE(resolved.binding_target.is_func_name("transpose-words"));
+        auto resolved = resolver.step('X');
+        REQUIRE(resolved.is_func_name("do-lowercase-version"));
         REQUIRE(input->has_numeric_argument());
         REQUIRE(resolved.dispatch());
+        REQUIRE(input->get_caret() == 3);
         REQUIRE(!input->has_numeric_argument());
     }
 
-    SECTION("Missing lowercase alternative falls back normally")
+    SECTION("Missing lowercase binding is the same as an unbound key sequence")
     {
         auto table = make_self_insert_key_table();
-        REQUIRE(table->add("\x1b" "X", tib::binding_target_lowercase_version()));
+        REQUIRE(table->add("\x1b" "X", tib::binding_target_func("do-lowercase-version")));
         input->add_bindings(std::move(table), tib::binding_policy::exclusive);
+        input->set_numeric_argument(3);
 
         REQUIRE(resolver.step('\x1b').more());
         auto resolved = resolver.step('X');
-        REQUIRE(resolved.is_func_name("self-insert"));
-        REQUIRE(resolved.sequence == "X");
-        REQUIRE(resolved.params.empty());
+        REQUIRE(resolved.is_func_name("do-lowercase-version"));
+        REQUIRE(resolved.sequence == "\x1b" "X");
         REQUIRE(resolved.dispatch());
-        REQUIRE(input->get_dispatch_count() == 1);
-        REQUIRE(input->get_text() == "X");
+        REQUIRE(input->get_text().empty());
+        REQUIRE(!input->has_numeric_argument());
+        REQUIRE(strcmp(input->get_last_command_name(), "do-lowercase-version") != 0);
     }
 
-    SECTION("Missing lowercase alternative continues searching other key tables")
+    SECTION("Hides a binding for the same key sequence in another key table")
     {
         auto base = std::make_shared<tib::key_table>();
         REQUIRE(base->add("\x1b" "X", tib::binding_target_func("accept-line")));
         auto overlay = std::make_shared<tib::key_table>();
-        REQUIRE(overlay->add("\x1b" "X", tib::binding_target_lowercase_version()));
+        REQUIRE(overlay->add("\x1b" "X", tib::binding_target_func("do-lowercase-version")));
         auto tables = std::make_shared<tib::key_table_list>();
         tables->push_back(std::move(base));
         tables->push_back(std::move(overlay));
         input->add_bindings(std::move(tables), tib::binding_policy::exclusive);
 
         REQUIRE(resolver.step('\x1b').more());
-        const auto resolved = resolver.step('X');
-        REQUIRE(resolved.outcome == tib::dispatch_outcome::match);
-        REQUIRE(resolved.sequence == "\x1b" "X");
-        REQUIRE(resolved.key == 'X');
-        REQUIRE(resolved.binding_target);
-        REQUIRE(resolved.binding_target.is_func_name("accept-line"));
+        auto resolved = resolver.step('X');
+        REQUIRE(resolved.is_func_name("do-lowercase-version"));
+        REQUIRE(resolved.dispatch());
+        REQUIRE(!input->is_done());
     }
 
-    SECTION("Does not use a lowercase binding from another key table")
+    SECTION("Uses a lowercase binding from another key table")
     {
         auto base = std::make_shared<tib::key_table>();
         REQUIRE(base->add("\x1b" "x", tib::binding_target_func("accept-line")));
         auto overlay = std::make_shared<tib::key_table>();
-        REQUIRE(overlay->add("\x1b" "X", tib::binding_target_lowercase_version()));
+        REQUIRE(overlay->add("\x1b" "X", tib::binding_target_func("do-lowercase-version")));
         auto tables = std::make_shared<tib::key_table_list>();
         tables->push_back(std::move(base));
         tables->push_back(std::move(overlay));
         input->add_bindings(std::move(tables), tib::binding_policy::exclusive);
 
         REQUIRE(resolver.step('\x1b').more());
-        const auto resolved = resolver.step('X');
-        REQUIRE(resolved.outcome == tib::dispatch_outcome::miss);
-        REQUIRE(resolved.sequence == "X");
-        REQUIRE(!resolved.binding_target);
-        REQUIRE(!input->is_done());
+        auto resolved = resolver.step('X');
+        REQUIRE(resolved.is_func_name("do-lowercase-version"));
+        REQUIRE(resolved.dispatch());
+        REQUIRE(input->is_done());
+    }
+
+    SECTION("Lowercase binding can be a macro")
+    {
+        auto table = make_self_insert_key_table();
+        REQUIRE(table->add("\x1b" "X", tib::binding_target_func("do-lowercase-version")));
+        REQUIRE(table->add("\x1b" "x", tib::binding_target_macro("ab")));
+        input->add_bindings(std::move(table), tib::binding_policy::exclusive);
+
+        REQUIRE(resolver.step('\x1b').more());
+        auto resolved = resolver.step('X');
+        REQUIRE(resolved.is_func_name("do-lowercase-version"));
+        REQUIRE(resolved.dispatch());
+        REQUIRE(tib::term_has_macro_input());
+        REQUIRE(tib::term_in() == 'a');
+        REQUIRE(tib::term_in() == 'b');
+        REQUIRE(!tib::term_has_macro_input());
     }
 }
 

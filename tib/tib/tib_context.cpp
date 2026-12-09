@@ -2112,9 +2112,9 @@ resolved_binding editor_context::lookup_keyseq(lookup_mode mode, const char* key
             break;
         case dispatch_outcome::match:
             // A shadow fallback or retry may have consumed only part of the
-            // input.  A lookup must match the entire requested sequence.
-            // Compare only the length:  a lowercase_version match reports the
-            // sequence with its final byte converted to lowercase.
+            // input.  A lookup must match the entire requested sequence.  A
+            // resolved sequence is always a prefix of the input, so comparing
+            // the length is sufficient.
             if (i + 1 == len && resolved.sequence.length() == len)
                 return resolved;
             return {};
@@ -2169,6 +2169,7 @@ int32_t editor_context::dispatch(const cstring& sequence, int32_t key, const bin
 
     const auto was_kill_command = get_was_kill_command();
     bool prefix_meta_dispatched = false;
+    bool redirected = false;
 
     if (binding && *binding)
     {
@@ -2185,6 +2186,7 @@ int32_t editor_context::dispatch(const cstring& sequence, int32_t key, const bin
                 {
                     ret = func(*this, key, name, resolved);
                     prefix_meta_dispatched = (func == prefix_meta);
+                    redirected = (func == do_lowercase_version);
                     if (!m_exclude_from_last_command)
                         set_last_command(name, func);
                 }
@@ -2211,6 +2213,13 @@ int32_t editor_context::dispatch(const cstring& sequence, int32_t key, const bin
         set_auto_clear_numeric_argument(false);
         return ret;
     }
+
+    // do_lowercase_version redirects to the lowercase key sequence's binding.
+    // For a command (or no binding) a nested dispatch already did the
+    // post-dispatch processing.  For a macro it pushed the macro text, which
+    // matches resolved_binding::dispatch() for a macro binding.
+    if (redirected)
+        return ret;
 
     if (was_kill_command >= get_was_kill_command())
         clear_was_kill_command();
