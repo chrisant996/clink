@@ -205,7 +205,7 @@ static const func_desc c_func_descriptions[] =
     { "delete-char-or-list", delete_or_show_completions, keycat_basic, "Deletes the character at the cursor, or lists completions if at the end of the line" },
     { "delete-horizontal-space", delete_horizontal_space, keycat_basic, "Delete all spaces and tabs around the cursor point" },
     { "digit-argument", tib::digit_argument, keycat_misc, "Start or accumulate a numeric argument to a command.  Alt+- starts a negative argument" },
-    { "do-lowercase-version", nullptr, keycat_misc, "If the metafied character X is upper case, run the command that is bound to the corresponding metafied lower case character.  The behavior is undefined if X is already lower case" },
+    { "do-lowercase-version", tib::do_lowercase_version, keycat_misc, "If the metafied character X is upper case, run the command that is bound to the corresponding metafied lower case character.  The behavior is undefined if X is already lower case" },
     { "downcase-word", tib::lower_case, keycat_misc, "Lowercase the current (or following) word.  With a negative argument, lowercases the previous word, but does not move the cursor point" },
     { "dump-functions", dump_functions, keycat_misc, "Print all of the functions and their key bindings to the output stream.  If a numeric argument is supplied, formats the output so that it can be made part of an INPUTRC file" },
     { "dump-macros", dump_macros, keycat_misc, "Print all of the key sequences bound to macros and the strings they output.  If a numeric argument is supplied, formats the output so that it can be made part of an INPUTRC file" },
@@ -501,7 +501,7 @@ void init_editor_commands()
     for (const auto& d : c_func_descriptions)
     {
         assert(d.name);
-        assert(d.func || strcmp(d.name, "do-lowercase-version") == 0);
+        assert(d.func);
 
         tib::editor_context::register_command(d.name, d.func);
 
@@ -754,14 +754,10 @@ static Keyentry* collect_keymap(
             seen_keyseq.emplace(b.sequence.c_str());
 
             // Exclude certain functions.
-            switch (b.target.get_type())
+            if (b.target.get_type() == tib::binding_type::func)
             {
-            case tib::binding_type::func:
                 if (maybe_exclude_function(b.target.get_text()))
                     continue;
-                break;
-            case tib::binding_type::lowercase_version:
-                continue;
             }
 
             // Add entry for a function or macro.

@@ -443,11 +443,6 @@ ret_func:
             lua_pushliteral(state, "macro");
             return 2;
         }
-        else if (type == tib::binding_type::lowercase_version)
-        {
-            lua_pushliteral(state, "do-lowercase-version");
-            goto ret_func;
-        }
     }
 
     return 0;

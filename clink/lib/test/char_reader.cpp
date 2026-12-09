@@ -771,7 +771,7 @@ TEST_CASE("what-is recognizes input pattern bindings")
     SECTION("lowercase version")
     {
         input = "\x1b?\x1b" "F";
-        expected = "forward-word";
+        expected = "do-lowercase-version";
     }
     SECTION("literal binding takes precedence")
     {
@@ -786,6 +786,28 @@ TEST_CASE("what-is recognizes input pattern bindings")
     tester.feed_input(input);
     REQUIRE(strstr(tester.get_command_output(), expected) != nullptr);
     REQUIRE(g_tib->get_text().empty());
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("do-lowercase-version")
+{
+    line_editor_tester tester;
+    REQUIRE(tester.get_editor()->update());
+
+    SECTION("invokes the lowercase binding")
+    {
+        tester.feed_input("one two\x01" "\x1b" "F");
+        REQUIRE(g_tib->get_text() == "one two");
+        REQUIRE(g_tib->get_caret() == 3);
+        REQUIRE(strcmp(g_tib->get_last_command_name(), "forward-word") == 0);
+    }
+
+    SECTION("unbound lowercase key is not bound")
+    {
+        // Alt-j is not bound.
+        tester.feed_input("one\x1b" "J");
+        REQUIRE(g_tib->get_text() == "one");
+    }
 }
 
 //------------------------------------------------------------------------------
