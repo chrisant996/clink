@@ -1852,8 +1852,7 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
     end_prompt(true/*crlf*/);
 
     str<32> keyseq;
-    tib::binding_target target;
-    bool self_insert = false;
+    tib::resolved_binding lookup;
 
     tib::binding_resolver resolver;
     auto bindings = g_tib->get_bindings();
@@ -1865,7 +1864,6 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
     auto parsed = key_sequence_parser::result::more;
 
     str<> s;
-    bool unbound_sequence = false;
     while (true)
     {
         int32 sort = 0;
@@ -1895,81 +1893,52 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
             continue;
 
         if (key < 0 || terminal_in::is_input_event(key))
-        {
-            assert(target.get_type() == tib::binding_type::none);
-            self_insert = false;
             break;
-        }
 
         concat_key_string(key, keyseq);
         if (parsed == key_sequence_parser::result::more)
             parsed = parser.next(uint8(key));
 
+        // The resolver only determines where the key sequence ends.  Its
+        // result can be a fallback binding with input left to replay, or a
+        // retry that discarded the start of the input, so the lookup below
+        // determines what the whole key sequence is bound to.
         auto resolved = resolver.step(key);
         if (resolved.ambiguous() && !tib::term_in_avail(g_ambiguous_keyseq_timeout))
             resolved = resolver.resolve_pending();
+        if (resolved.more())
+            continue;
 
-        bool done = true;
-        bool prefix = false;
-        switch (resolved.outcome)
+        lookup = ctx.lookup_keyseq(tib::live_bindings, keyseq.c_str(), keyseq.length());
+        if (lookup.outcome != tib::dispatch_outcome::match)
         {
-        case tib::dispatch_outcome::more:
-            done = false;
-            break;
-        case tib::dispatch_outcome::match:
-            if (resolved.is_input_unit() && resolved.is_func_name("self-insert"))
+            // Read the rest of the key sequence.  Typed input arrives one key
+            // sequence at a time, so read until no more input.  Macro playback
+            // has no key sequence boundaries, so reading until no more input
+            // would consume the rest of the macro; instead use the parser to
+            // find where the key sequence ends.
+            const bool playback = tib::term_has_macro_input();
+            while (true)
             {
-                // A retry can discard an unbound prefix before matching text.
-                self_insert = (keyseq.length() == resolved.sequence.length());
-                if (!self_insert)
-                    unbound_sequence = true;
-            }
-            else if (resolved.binding_target)
-            {
-                prefix = (keyseq.length() > resolved.sequence.length());
-                target = resolved.binding_target;
-                keyseq.clear();
-                keyseq.concat_no_truncate(resolved.sequence.c_str(), int32(resolved.sequence.length()));
-            }
-            break;
-        case tib::dispatch_outcome::miss:
-            unbound_sequence = true;
-            break;
-        }
-
-        if (done)
-        {
-            if (prefix || unbound_sequence)
-            {
-                // Read the rest of the key sequence.  Typed input arrives one
-                // key sequence at a time, so read until no more input.  Macro
-                // playback has no key sequence boundaries, so reading until no
-                // more input would consume the rest of the macro; instead use
-                // the parser to find where the key sequence ends.
-                const bool playback = tib::term_has_macro_input();
-                while (true)
+                if (playback)
                 {
-                    if (playback)
-                    {
-                        if (parsed != key_sequence_parser::result::more)
-                            break;
-                        const int32 peeked = tib::term_in_peek();
-                        if (!terminal_in::is_input_byte(peeked))
-                            break;
-                        parsed = parser.next(uint8(peeked));
-                        if (parsed == key_sequence_parser::result::invalid)
-                            break;
-                    }
-
-                    key = read_key_direct(false/*wait*/);
-                    if (key < 0 || terminal_in::is_input_event(key))
+                    if (parsed != key_sequence_parser::result::more)
                         break;
-                    if (unbound_sequence)
-                        concat_key_string(key, keyseq);
+                    const int32 peeked = tib::term_in_peek();
+                    if (!terminal_in::is_input_byte(peeked))
+                        break;
+                    parsed = parser.next(uint8(peeked));
+                    if (parsed == key_sequence_parser::result::invalid)
+                        break;
                 }
+
+                key = read_key_direct(false/*wait*/);
+                if (key < 0 || terminal_in::is_input_event(key))
+                    break;
+                concat_key_string(key, keyseq);
             }
-            break;
         }
+        break;
     }
 
     if (clink_is_signaled())
@@ -1989,17 +1958,11 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
             s << "\x1b[0;1m" << key_name << "\x1b[m" << " : ";
             free(key_name);
 
-            if (unbound_sequence)
-            {
-                goto not_bound;
-            }
-            else if (self_insert)
+            // A miss leaves binding_target empty, so it reaches "not bound".
+            const auto& target = lookup.binding_target;
+            if (lookup.is_input_unit() && lookup.is_func_name("self-insert"))
             {
                 s << "\x1b[0;1m" << "key inserts itself" << "\x1b[m";
-            }
-            else if (target.get_type() == tib::binding_type::lowercase_version)
-            {
-                s << "\x1b[0;1m" << "do-lowercase-version" << "\x1b[m";
             }
             else if (target.get_type() == tib::binding_type::func)
             {
@@ -2038,7 +2001,6 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
             }
             else
             {
-not_bound:
                 s << "key is not bound";
             }
 

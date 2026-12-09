@@ -1489,11 +1489,6 @@ static void bind_keyseq_translated(const char* keys, int32 keys_len, const char*
 #ifdef TIB_TODO // For now it's accepted that non-existent commands are in the lists.
     assert(tib::editor_context::lookup_registered_command(target));
 #endif
-    if (target &&
-        !is_luafunc_command(target) &&
-        !tib::editor_context::lookup_registered_command(target))
-        return;
-
     if (!target || !*target)
     {
         tib::cstring seq;
@@ -1502,7 +1497,13 @@ static void bind_keyseq_translated(const char* keys, int32 keys_len, const char*
     }
     else if (stricmp(target, "do-lowercase-version") == 0)
     {
+        // do-lowercase-version is not a registered command.
         t->add(keys, keys_len, tib::binding_target_lowercase_version());
+    }
+    else if (!is_luafunc_command(target) &&
+             !tib::editor_context::lookup_registered_command(target))
+    {
+        return;
     }
     else
     {

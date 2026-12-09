@@ -758,6 +758,21 @@ TEST_CASE("what-is recognizes input pattern bindings")
         input = "\x1b?\x1b[99~";
         expected = "key is not bound";
     }
+    SECTION("unbound prefix is not discarded")
+    {
+        // The resolver retries "\x1b\n" as "\n", but what-is must report the
+        // whole key sequence, not the binding for "\n".
+        tester.feed_input("\x1b?\x1b\n");
+        REQUIRE(strstr(tester.get_command_output(), "key is not bound") != nullptr);
+        REQUIRE(strstr(tester.get_command_output(), "accept-line") == nullptr);
+        REQUIRE(g_tib->get_text().empty());
+        return;
+    }
+    SECTION("lowercase version")
+    {
+        input = "\x1b?\x1b" "F";
+        expected = "forward-word";
+    }
     SECTION("literal binding takes precedence")
     {
         MAKE_CLEANUP([]() { clink_bind("x", nullptr, emacs_table); });
