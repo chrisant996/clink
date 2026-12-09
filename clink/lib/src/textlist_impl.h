@@ -9,6 +9,7 @@
 #include "scroll_helper.h"
 
 #include <core/str.h>
+#include <terminal/mouse_input.h>
 #include <tib.h>
 
 #include <memory>
@@ -88,6 +89,7 @@ private:
     virtual void    on_signal(int32 sig) override;
 
     // Internal methods.
+    void            on_mouse_input(const tib::cstring& sequence, int32_t key, const tib::resolved_binding* resolved);
     void            handle_input(uint8 id, const char* keys, uint32 len, const tib::binding_params* params);
     void            cancel(popup_result result);
     void            update_layout();
@@ -177,6 +179,8 @@ private:
     bool            m_pending_find_from_begin = false;
     bool            m_pending_find_advance_before = false;
     scroll_helper   m_scroll_helper;
+    mouse_click_tracker m_clicks;
+    bool            m_mouse_left_down = false;  // Whether a left click was received since activation.
 #ifdef SHOW_VERT_SCROLLBARS
     bool            m_scroll_bar_clicked = false;
 #endif

@@ -11,7 +11,6 @@ enum class mouse_input_type : uint8
     none,
     left_click,
     right_click,
-    double_click,
     wheel,
     hwheel,
     drag,

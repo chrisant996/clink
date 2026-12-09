@@ -47,10 +47,7 @@ public:
     static int32_t  cmd_down(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
     static int32_t  cmd_pgup(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
     static int32_t  cmd_pgdn(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
-    static int32_t  cmd_left_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
-    static int32_t  cmd_wheel_up(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
-    static int32_t  cmd_wheel_down(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
-    static int32_t  cmd_drag(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_mouse_input(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
     static int32_t  cmd_escape(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
 
 private:
@@ -132,6 +129,7 @@ private:
     // Current input.
     bool            m_ignore_scroll_offset = false;
     scroll_helper   m_scroll_helper;
+    bool            m_mouse_left_down = false;  // Whether the list handled the left click since it was enabled.
 #ifdef SHOW_VERT_SCROLLBARS
     bool            m_scroll_bar_clicked = false;
 #endif

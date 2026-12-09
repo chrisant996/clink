@@ -12,7 +12,7 @@
 //  - ESC followed by a character (Alt+character).
 //  - A CSI sequence, per ECMA-48:  ESC [, then parameter bytes in 0x30-0x3F,
 //    then intermediate bytes in 0x20-0x2F, then a final byte in 0x40-0x7E.
-//    E.g. Clink's mouse input sequences use '$' as an intermediate byte.
+//    E.g. SGR mouse input sequences such as ESC [ < 0 ; 12 ; 34 M.
 //  - An SS3 sequence:  ESC O, then bytes in 0x30-0x3F, then a final byte in
 //    0x40-0x7E.
 //  - ESC followed by a CSI or SS3 sequence (Alt+key, e.g. Alt+F4 is

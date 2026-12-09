@@ -5,7 +5,6 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 # IMPROVEMENTS
 
 ### Next
-- [ ] tib needs to support triple mouse click to select all text.
 
 ### Soon
 - Undo stacks in history list.

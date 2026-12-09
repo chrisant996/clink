@@ -1079,6 +1079,10 @@ bool win_terminal_in::peek_record(INPUT_RECORD& record, int32* peeked)
         m_buffer_count = buffer_count; // Revert.
         if (lead_surrogate)
             m_lead_surrogate = lead_surrogate; // Revert.
+        // A peeked record that produces no input is discarded instead of being
+        // read later, so update the button state now.
+        if (!ret)
+            m_prev_mouse_button_state = record.Event.MouseEvent.dwButtonState;
         break;
 
     case WINDOW_BUFFER_SIZE_EVENT:
@@ -1854,131 +1858,154 @@ static void verbose_input(MOUSE_EVENT_RECORD const& record, bool log)
 //------------------------------------------------------------------------------
 void win_terminal_in::process_input(MOUSE_EVENT_RECORD const& record, bool peek)
 {
-    // Remember the button state, to differentiate press vs release.
+    // Remember the button state, to differentiate press vs release.  A peek
+    // must not change the state, otherwise reading the same record afterward
+    // would not see the press.
     const auto prv = m_prev_mouse_button_state;
-    m_prev_mouse_button_state = record.dwButtonState;
-
-    // In a race condition, both left and right click may happen simultaneously.
-    // Only respond to one; left has priority over right.
-    const auto btn = record.dwButtonState;
-    const bool left_click = (!(prv & FROM_LEFT_1ST_BUTTON_PRESSED) && (btn & FROM_LEFT_1ST_BUTTON_PRESSED));
-    const bool right_click = !left_click && (!(prv & RIGHTMOST_BUTTON_PRESSED) && (btn & RIGHTMOST_BUTTON_PRESSED));
-    const bool double_click = left_click && (record.dwEventFlags & DOUBLE_CLICK);
-    const bool wheel = !left_click && !right_click && (record.dwEventFlags & MOUSE_WHEELED);
-    const bool hwheel = !left_click && !right_click && !wheel && (record.dwEventFlags & MOUSE_HWHEELED);
-    const bool drag = (btn & FROM_LEFT_1ST_BUTTON_PRESSED) && !left_click && !right_click && !wheel && !hwheel && (record.dwEventFlags & MOUSE_MOVED);
-
-    const mouse_input_type mask = (left_click ? mouse_input_type::left_click :
-                                   right_click ? mouse_input_type::right_click :
-                                   double_click ? mouse_input_type::double_click :
-                                   wheel ? mouse_input_type::wheel :
-                                   hwheel ? mouse_input_type::hwheel :
-                                   drag ? mouse_input_type::drag :
-                                   mouse_input_type::none);
-
-    if (mask == mouse_input_type::none)
-        return;
-
     if (!peek)
-    {
-        if (s_verbose_input)
-            verbose_input(record, false);
-        if (g_debug_log_terminal.get())
-            verbose_input(record, true);
-    }
+        m_prev_mouse_button_state = record.dwButtonState;
 
-    // If the caller isn't prepared to handle the mouse input, then handle
-    // certain universal behaviors here.
-    if (!m_keys || !m_keys->accepts_mouse_input(mask))
+    // Other processes and OS states can affect which mouse messages reach the
+    // console, so a record can contain more than one button state change since
+    // the last seen state.  Generate an event for each press.
+    //
+    // Releases are never reported.  The target that accepted a press might not
+    // be the target that is active when the button is released.  Releases are
+    // still tracked, so that presses and drags can be detected.
+    //
+    // This otherwise behaves like the xterm DRAG tracking mode, and always uses
+    // the SGR encoding.  The middle button is not reported.
+    //
+    // https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking
+    static const struct { DWORD state; uint32 code; mouse_input_type click; } c_buttons[] =
     {
-        DWORD mode;
-        if (GetConsoleMode(m_stdin, &mode) && !(mode & ENABLE_QUICK_EDIT_MODE))
+        { FROM_LEFT_1ST_BUTTON_PRESSED, 0, mouse_input_type::left_click },
+        { RIGHTMOST_BUTTON_PRESSED,     2, mouse_input_type::right_click },
+    };
+    constexpr DWORD ANY_BUTTON = FROM_LEFT_1ST_BUTTON_PRESSED|RIGHTMOST_BUTTON_PRESSED;
+    const DWORD btn = record.dwButtonState;
+    const DWORD pressed = btn & ~prv & ANY_BUTTON;
+    const DWORD released = prv & ~btn & ANY_BUTTON;
+    const short wheel_delta = short(HIWORD(btn));
+    const bool wheel = wheel_delta && (record.dwEventFlags & MOUSE_WHEELED);
+    const bool hwheel = wheel_delta && (record.dwEventFlags & MOUSE_HWHEELED);
+
+    // All sequences from one record are pushed before any are read, so the
+    // buffer must hold the most sequences one record can generate (two presses,
+    // wheel, and hwheel) at the longest sequence length.  The longest sequence
+    // is ESC [ < 95 ; 32768 ; 32768 M (buttons are at most 67|4|8|16, and
+    // coordinates are clamped to 1..32768).
+    constexpr uint32 c_max_mouse_sequences = 4;
+    constexpr uint32 c_max_mouse_sequence_len = 18;
+    static_assert(c_max_mouse_sequences * c_max_mouse_sequence_len <= sizeof_array(m_buffer), "m_buffer is too small for mouse input");
+
+    uint32 modifiers = 0;
+    if (record.dwControlKeyState & SHIFT_PRESSED)
+        modifiers |= 4;
+    if (record.dwControlKeyState & (LEFT_ALT_PRESSED|RIGHT_ALT_PRESSED))
+        modifiers |= 8;
+    if (record.dwControlKeyState & (LEFT_CTRL_PRESSED|RIGHT_CTRL_PRESSED))
+        modifiers |= 16;
+
+    bool logged = false;
+    bool have_coords = false;
+    int32 x = 0;
+    int32 y = 0;
+
+    // Reports one event, if the caller accepts it.
+    auto report = [&](mouse_input_type type, uint32 button)
+    {
+        if (!peek && !logged)
         {
-            if (right_click)
+            logged = true;
+            if (s_verbose_input)
+                verbose_input(record, false);
+            if (g_debug_log_terminal.get())
+                verbose_input(record, true);
+        }
+
+        // If the caller isn't prepared to handle the mouse input, then handle
+        // certain universal behaviors here.
+        if (!m_keys || !m_keys->accepts_mouse_input(type))
+        {
+            DWORD mode;
+            if (GetConsoleMode(m_stdin, &mode) && !(mode & ENABLE_QUICK_EDIT_MODE))
             {
-                HWND hwndConsole = GetConsoleWindow();
-                if (IsWindowVisible(hwndConsole) &&
-                    (GetWindowLongW(hwndConsole, GWL_STYLE) & WS_VISIBLE))
+                if (type == mouse_input_type::right_click)
                 {
+                    HWND hwndConsole = GetConsoleWindow();
+                    if (IsWindowVisible(hwndConsole) &&
+                        (GetWindowLongW(hwndConsole, GWL_STYLE) & WS_VISIBLE))
+                    {
+                        if (!peek)
+                        {
+                            POINT pt;
+                            GetCursorPos(&pt);
+                            LPARAM lParam = MAKELPARAM(pt.x, pt.y);
+                            SendMessage(hwndConsole, WM_CONTEXTMENU, 0, lParam);
+                        }
+                    }
+                }
+                else if (type == mouse_input_type::wheel)
+                {
+                    // Windows Terminal does NOT support programmatic scrolling.
+                    // ConEmu and plain Conhost DO support programmatic scrolling.
                     if (!peek)
                     {
-                        POINT pt;
-                        GetCursorPos(&pt);
-                        LPARAM lParam = MAKELPARAM(pt.x, pt.y);
-                        SendMessage(hwndConsole, WM_CONTEXTMENU, 0, lParam);
+                        int32 direction = (0 - wheel_delta) / 120;
+                        UINT wheel_scroll_lines = 3;
+                        SystemParametersInfo(SPI_GETWHEELSCROLLLINES, 0, &wheel_scroll_lines, false);
+                        ScrollConsoleRelative(m_stdout, direction * int32(wheel_scroll_lines), SCR_BYLINE);
                     }
-                    return;
                 }
             }
-            else if (wheel)
-            {
-                // Windows Terminal does NOT support programmatic scrolling.
-                // ConEmu and plain Conhost DO support programmatic scrolling.
-                if (!peek)
-                {
-                    int32 direction = (0 - short(HIWORD(record.dwButtonState))) / 120;
-                    UINT wheel_scroll_lines = 3;
-                    SystemParametersInfo(SPI_GETWHEELSCROLLLINES, 0, &wheel_scroll_lines, false);
-                    ScrollConsoleRelative(m_stdout, direction * int32(wheel_scroll_lines), SCR_BYLINE);
-                }
-                return;
-            }
-        }
-        return;
-    }
-
-    // Left or right click, or drag.
-    if (left_click || right_click || drag)
-    {
-        str<16> tmp;
-        const char code = (drag ? 'M' :
-                        right_click ? 'R' :
-                        record.dwEventFlags & DOUBLE_CLICK ? 'D' : 'L');
-        int32 x = record.dwMousePosition.X + 1;
-        int32 y = record.dwMousePosition.Y + 1;
-#ifndef TIB_USE_MOUSE_BUFFER_COORDS
-        CONSOLE_SCREEN_BUFFER_INFO csbi;
-        if (!GetConsoleScreenBufferInfo(m_stdout, &csbi))
             return;
-        x -= csbi.srWindow.Left;
-        y -= csbi.srWindow.Top;
+        }
+
+        if (!have_coords)
+        {
+            x = record.dwMousePosition.X + 1;
+            y = record.dwMousePosition.Y + 1;
+#ifndef TIB_USE_MOUSE_BUFFER_COORDS
+            CONSOLE_SCREEN_BUFFER_INFO csbi;
+            if (!GetConsoleScreenBufferInfo(m_stdout, &csbi))
+                return;
+            x -= csbi.srWindow.Left;
+            y -= csbi.srWindow.Top;
 #endif
-        tmp.format("\x1b[%u;%u$%c", x, y, code);
+            x = min<int32>(max<int32>(x, 1), 32768);
+            y = min<int32>(max<int32>(y, 1), 32768);
+            have_coords = true;
+        }
+
+        str<32> tmp;
+        tmp.format("\x1b[<%u;%u;%uM", button | modifiers, x, y);
+        assert(tmp.length() <= c_max_mouse_sequence_len);
         push(tmp.c_str());
-        return;
+    };
+
+    // Presses.
+    for (const auto& b : c_buttons)
+    {
+        if (pressed & b.state)
+            report(b.click, b.code);
     }
 
     // Mouse wheel.
     if (wheel)
-    {
-        // Windows Terminal does NOT support programmatic scrolling.
-        // ConEmu and plain Conhost DO support programmatic scrolling.
-        int32 direction = (0 - short(HIWORD(record.dwButtonState))) / 120;
-        UINT wheel_scroll_lines = 3;
-        SystemParametersInfo(SPI_GETWHEELSCROLLLINES, 0, &wheel_scroll_lines, false);
-
-        str<16> tmp;
-        const char code = (direction < 0 ? 'A' : 'B');
-        if (direction < 0)
-            direction = 0 - direction;
-        tmp.format("\x1b[%u$%c", direction * int32(wheel_scroll_lines), code);
-        push(tmp.c_str());
-        return;
-    }
+        report(mouse_input_type::wheel, (wheel_delta > 0) ? 64 : 65);
 
     // Mouse horizontal wheel.
     if (hwheel)
-    {
-        int32 direction = (short(HIWORD(record.dwButtonState))) / 32;
-        UINT hwheel_distance = 1;
+        report(mouse_input_type::hwheel, (wheel_delta < 0) ? 66 : 67);
 
-        str<16> tmp;
-        const char code = (direction < 0 ? '[' : ']');
-        if (direction < 0)
-            direction = 0 - direction;
-        tmp.format("\x1b[%u$%c", direction * int32(hwheel_distance), code);
-        push(tmp.c_str());
-        return;
+    // Drag.
+    if (!pressed && !released && !wheel && !hwheel && (record.dwEventFlags & MOUSE_MOVED))
+    {
+        if (btn & FROM_LEFT_1ST_BUTTON_PRESSED)
+            report(mouse_input_type::drag, 32 + 0);
+        else if (btn & RIGHTMOST_BUTTON_PRESSED)
+            report(mouse_input_type::drag, 32 + 2);
     }
 }
 

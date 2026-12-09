@@ -28,6 +28,7 @@
 #include <rl/rl_commands.h>
 #include <terminal/ecma48_iter.h>
 #include <terminal/key_tester.h>
+#include <terminal/mouse_input.h>
 #include <terminal/terminal_helpers.h>
 #include <terminal/wcwidth.h>
 
@@ -193,25 +194,50 @@ int32_t suggestionlist_impl::cmd_pgdn(tib::editor_context& ctx, int32_t key, con
 {
     return handle_command(ctx, bind_id_suggestionlist_pgdn, resolved);
 }
-int32_t suggestionlist_impl::cmd_left_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return handle_command(ctx, bind_id_suggestionlist_leftclick, resolved);
-}
-int32_t suggestionlist_impl::cmd_wheel_up(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return handle_command(ctx, bind_id_suggestionlist_wheelup, resolved);
-}
-int32_t suggestionlist_impl::cmd_wheel_down(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return handle_command(ctx, bind_id_suggestionlist_wheeldown, resolved);
-}
-int32_t suggestionlist_impl::cmd_drag(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return handle_command(ctx, bind_id_suggestionlist_drag, resolved);
-}
 int32_t suggestionlist_impl::cmd_escape(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
     return handle_command(ctx, bind_id_suggestionlist_escape, resolved);
+}
+
+//------------------------------------------------------------------------------
+static uint32 get_param(const tib::binding_params* params, size_t index)
+{
+    if (!params || index >= params->size())
+        return 0;
+    return uint32(atoi((*params)[index].c_str()));
+}
+
+//------------------------------------------------------------------------------
+int32_t suggestionlist_impl::cmd_mouse_input(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    suggestionlist_impl* const self = s_suggestionlist;
+    const tib::binding_params* const params = resolved ? &resolved->params : nullptr;
+
+    // The list handles drags only if it handled the most recent left click
+    // since it was enabled.
+    uint8 id;
+    switch (decode_mouse_action(key, get_param(params, 0)))
+    {
+    case mouse_action::left_click:
+        if (self)
+            self->m_mouse_left_down = self->on_input(bind_id_suggestionlist_leftclick, params);
+        if (!self || !self->m_mouse_left_down)
+            forward_to_root_bindings(ctx, resolved);
+        return 0;
+    case mouse_action::drag:
+        if (!self || !self->m_mouse_left_down)
+            goto forward;
+        id = bind_id_suggestionlist_drag;
+        break;
+    case mouse_action::wheel_up:        id = bind_id_suggestionlist_wheelup; break;
+    case mouse_action::wheel_down:      id = bind_id_suggestionlist_wheeldown; break;
+    default:
+forward:
+        forward_to_root_bindings(ctx, resolved);
+        return 0;
+    }
+
+    return handle_command(ctx, id, resolved);
 }
 
 //------------------------------------------------------------------------------
@@ -221,20 +247,9 @@ static const tib::editor_command c_suggestionlist_commands[] =
     { "suggestion-list-down",           suggestionlist_impl::cmd_down },
     { "suggestion-list-pgup",           suggestionlist_impl::cmd_pgup },
     { "suggestion-list-pgdn",           suggestionlist_impl::cmd_pgdn },
-    { "suggestion-list-left-click",     suggestionlist_impl::cmd_left_click },
-    { "suggestion-list-wheel-up",       suggestionlist_impl::cmd_wheel_up },
-    { "suggestion-list-wheel-down",     suggestionlist_impl::cmd_wheel_down },
-    { "suggestion-list-drag",           suggestionlist_impl::cmd_drag },
+    { "suggestion-list-mouse-input",    suggestionlist_impl::cmd_mouse_input },
     { "suggestion-list-escape",         suggestionlist_impl::cmd_escape },
 };
-
-//------------------------------------------------------------------------------
-static uint32 get_param(const tib::binding_params* params, size_t index)
-{
-    if (!params || index >= params->size())
-        return 0;
-    return uint32(atoi((*params)[index].c_str()));
-}
 
 //------------------------------------------------------------------------------
 static std::shared_ptr<tib::key_table> make_key_table()
@@ -247,10 +262,8 @@ static std::shared_ptr<tib::key_table> make_key_table()
     t->add("\x1b[B", tib::binding_target_func("suggestion-list-down"));
     t->add("\x1b[5~", tib::binding_target_func("suggestion-list-pgup"));
     t->add("\x1b[6~", tib::binding_target_func("suggestion-list-pgdn"));
-    t->add("\x1b[%#;%#$L", tib::binding_target_func("suggestion-list-left-click"), true);
-    t->add("\x1b[%#$A", tib::binding_target_func("suggestion-list-wheel-up"), true);
-    t->add("\x1b[%#$B", tib::binding_target_func("suggestion-list-wheel-down"), true);
-    t->add("\x1b[%#;%#$M", tib::binding_target_func("suggestion-list-drag"), true);
+    t->add("\x1b[<%#;%#;%#M", tib::binding_target_func("suggestion-list-mouse-input"), true);
+    t->add("\x1b[<%#;%#;%#m", tib::binding_target_func("suggestion-list-mouse-input"), true);
 
     auto resolved = g_tib->lookup_keyseq(tib::root_bindings, "\x07", 1);
     if (resolved.is_func_name("abort"))
@@ -350,6 +363,7 @@ bool suggestionlist_impl::enable()
         }
     }
     m_enabled = true;
+    m_mouse_left_down = false;
 
     // Update the display.
     reset_top();
@@ -588,8 +602,8 @@ navigated:
             const uint32 now = m_scroll_helper.on_input();
 
             uint32 p0, p1;
-            p0 = get_param(params, 0);
-            p1 = get_param(params, 1);
+            p0 = get_param(params, 1);
+            p1 = get_param(params, 2);
             mouse_to_screen_buffer_pos(p0, p1);
             p1 -= m_mouse_offset;
             const uint32 rows = m_displayed_rows;
@@ -669,8 +683,7 @@ do_mouse_position:
     case bind_id_suggestionlist_wheelup:
     case bind_id_suggestionlist_wheeldown:
         {
-            uint32 p0;
-            p0 = get_param(params, 0);
+            const uint32 p0 = get_mouse_wheel_lines();
             const int32 y = m_index;
             const int32 prev_index = m_index;
             const int32 prev_top = m_top;

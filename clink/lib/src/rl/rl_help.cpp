@@ -464,9 +464,7 @@ static const func_desc c_func_descriptions[] =
     { "select-complete-escape", selectcomplete_impl::cmd_escape, keycat_selectcomplete },
 
     // Mouse input commands.
-    { "clink-mouse-left-click", rl_module::cmd_mouse_left_click, keycat_mouse },
-    { "clink-mouse-double-click", rl_module::cmd_mouse_double_click, keycat_mouse },
-    { "clink-mouse-drag", rl_module::cmd_mouse_drag, keycat_mouse },
+    { "mouse-input", tib::mouse_input, keycat_mouse },
 };
 
 //------------------------------------------------------------------------------

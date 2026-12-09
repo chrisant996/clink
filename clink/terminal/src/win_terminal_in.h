@@ -50,7 +50,7 @@ private:
     uint8           m_buffer_head = 0;
     uint8           m_buffer_count = 0;
     wchar_t         m_lead_surrogate = 0;
-    int16           m_buffer[16]; // must be power of two.
+    int16           m_buffer[128]; // must be power of two; see process_input(MOUSE_EVENT_RECORD).
     std::vector<INPUT_RECORD> m_pending_records;
     std::vector<INPUT_RECORD> m_processed_records;
     const bool      m_cursor_visibility = true;

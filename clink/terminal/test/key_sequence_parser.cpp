@@ -96,9 +96,12 @@ TEST_CASE("key_sequence_parser : csi and ss3")
     REQUIRE(equals(split("\x1b[Z"), { "\x1b[Z" }));
     REQUIRE(equals(split("\x1bOPx"), { "\x1bOP", "x" }));
 
-    // Mouse input uses '$' as an intermediate byte.
-    REQUIRE(equals(split("\x1b[12;34$Lx"), { "\x1b[12;34$L", "x" }));
-    REQUIRE(equals(split("\x1b[3$Ax\x1b[1$[x\x1b[1$]x"), { "\x1b[3$A", "x", "\x1b[1$[", "x", "\x1b[1$]", "x" }));
+    // SGR mouse input.
+    REQUIRE(equals(split("\x1b[<0;12;34Mx"), { "\x1b[<0;12;34M", "x" }));
+    REQUIRE(equals(split("\x1b[<0;12;34m\x1b[<64;1;2M"), { "\x1b[<0;12;34m", "\x1b[<64;1;2M" }));
+
+    // An intermediate byte, then the final byte.
+    REQUIRE(equals(split("\x1b[1$px"), { "\x1b[1$p", "x" }));
 
     // A parameter byte cannot follow an intermediate byte.
     REQUIRE(equals(split("\x1b[$12;34A"), { "\x1b[$", "1", "2", ";", "3", "4", "A" }));

@@ -237,47 +237,6 @@ int32_t selectcomplete_impl::cmd_escape(tib::editor_context& ctx, int32_t key, c
 {
     return handle_command(bind_id_selectcomplete_escape, resolved);
 }
-int32_t selectcomplete_impl::cmd_left_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return handle_command(bind_id_selectcomplete_leftclick, resolved);
-}
-int32_t selectcomplete_impl::cmd_double_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return handle_command(bind_id_selectcomplete_doubleclick, resolved);
-}
-int32_t selectcomplete_impl::cmd_wheel_up(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return handle_command(bind_id_selectcomplete_wheelup, resolved);
-}
-int32_t selectcomplete_impl::cmd_wheel_down(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return handle_command(bind_id_selectcomplete_wheeldown, resolved);
-}
-int32_t selectcomplete_impl::cmd_wheel_left(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return handle_command(bind_id_selectcomplete_wheelleft, resolved);
-}
-int32_t selectcomplete_impl::cmd_wheel_right(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return handle_command(bind_id_selectcomplete_wheelright, resolved);
-}
-int32_t selectcomplete_impl::cmd_drag(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return handle_command(bind_id_selectcomplete_drag, resolved);
-}
-
-//------------------------------------------------------------------------------
-static const tib::editor_command c_selectcomplete_commands[] =
-{
-    { "select-complete-left-click",     selectcomplete_impl::cmd_left_click },
-    { "select-complete-double-click",   selectcomplete_impl::cmd_double_click },
-    { "select-complete-wheel-up",       selectcomplete_impl::cmd_wheel_up },
-    { "select-complete-wheel-down",     selectcomplete_impl::cmd_wheel_down },
-    { "select-complete-wheel-left",     selectcomplete_impl::cmd_wheel_left },
-    { "select-complete-wheel-right",    selectcomplete_impl::cmd_wheel_right },
-    { "select-complete-drag",           selectcomplete_impl::cmd_drag },
-};
-
 //------------------------------------------------------------------------------
 static uint32 get_param(const tib::binding_params* params, size_t index)
 {
@@ -285,6 +244,45 @@ static uint32 get_param(const tib::binding_params* params, size_t index)
         return 0;
     return uint32(atoi((*params)[index].c_str()));
 }
+
+//------------------------------------------------------------------------------
+int32_t selectcomplete_impl::cmd_mouse_input(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
+{
+    const tib::binding_params* params = resolved ? &resolved->params : nullptr;
+
+    uint8 id;
+    switch (decode_mouse_action(key, get_param(params, 0)))
+    {
+    case mouse_action::left_click:
+        id = bind_id_selectcomplete_leftclick;
+        if (s_selectcomplete)
+        {
+            s_selectcomplete->m_mouse_left_down = true;
+            if (s_selectcomplete->m_clicks.on_left_click(get_param(params, 1), get_param(params, 2)))
+                id = bind_id_selectcomplete_doubleclick;
+        }
+        break;
+    case mouse_action::drag:
+        // Ignore drags unless a left click was received since activation.
+        if (!s_selectcomplete || !s_selectcomplete->m_mouse_left_down)
+            return 0;
+        id = bind_id_selectcomplete_drag;
+        break;
+    case mouse_action::wheel_up:        id = bind_id_selectcomplete_wheelup; break;
+    case mouse_action::wheel_down:      id = bind_id_selectcomplete_wheeldown; break;
+    case mouse_action::wheel_left:      id = bind_id_selectcomplete_wheelleft; break;
+    case mouse_action::wheel_right:     id = bind_id_selectcomplete_wheelright; break;
+    default:                            return 0;
+    }
+
+    return handle_command(id, resolved);
+}
+
+//------------------------------------------------------------------------------
+static const tib::editor_command c_selectcomplete_commands[] =
+{
+    { "select-complete-mouse-input",    selectcomplete_impl::cmd_mouse_input },
+};
 
 //------------------------------------------------------------------------------
 static std::shared_ptr<tib::key_table> make_key_table()
@@ -304,13 +302,8 @@ static std::shared_ptr<tib::key_table> make_key_table()
     t->add("\x1b[6~", tib::binding_target_func("select-complete-pgdn"));
     t->add("\x1b[1;5H", tib::binding_target_func("select-complete-first"));
     t->add("\x1b[1;5F", tib::binding_target_func("select-complete-last"));
-    t->add("\x1b[%#;%#$L", tib::binding_target_func("select-complete-left-click"), true);
-    t->add("\x1b[%#;%#$D", tib::binding_target_func("select-complete-double-click"), true);
-    t->add("\x1b[%#$A", tib::binding_target_func("select-complete-wheel-up"), true);
-    t->add("\x1b[%#$B", tib::binding_target_func("select-complete-wheel-down"), true);
-    t->add("\x1b[%#$[", tib::binding_target_func("select-complete-wheel-left"), true);
-    t->add("\x1b[%#$]", tib::binding_target_func("select-complete-wheel-right"), true);
-    t->add("\x1b[%#;%#$M", tib::binding_target_func("select-complete-drag"), true);
+    t->add("\x1b[<%#;%#;%#M", tib::binding_target_func("select-complete-mouse-input"), true);
+    t->add("\x1b[<%#;%#;%#m", tib::binding_target_func("select-complete-mouse-input"), true);
     t->add("\x08", tib::binding_target_func("select-complete-backspace"));
     t->add("\x1b[3~", tib::binding_target_func("select-complete-delete"));
     t->add(" ", tib::binding_target_func("select-complete-space"));
@@ -563,6 +556,7 @@ cant_activate:
     }
     m_can_reactivate = false;
     m_was_backspace = false;
+    m_mouse_left_down = false;
 
     // Insert first match.
     bool only_one = (m_matches.get_match_count() == 1);
@@ -895,8 +889,8 @@ arrow_next:
             const uint32 now = m_scroll_helper.on_input();
 
             uint32 p0, p1;
-            p0 = get_param(params, 0);
-            p1 = get_param(params, 1);
+            p0 = get_param(params, 1);
+            p1 = get_param(params, 2);
             mouse_to_screen_buffer_pos(p0, p1);
             p1 -= m_mouse_offset;
             const uint32 rows = m_displayed_rows;
@@ -1006,8 +1000,7 @@ do_mouse_position:
     case bind_id_selectcomplete_wheelup:
     case bind_id_selectcomplete_wheeldown:
         {
-            uint32 p0;
-            p0 = get_param(params, 0);
+            const uint32 p0 = get_mouse_wheel_lines();
             const int32 major_stride = _rl_print_completions_horizontally ? m_match_cols : 1;
             const int32 match_row = get_match_row(m_index);
             const int32 prev_index = m_index;
@@ -2320,7 +2313,6 @@ bool selectcomplete_impl::accepts_mouse_input(mouse_input_type type) const
     switch (type)
     {
     case mouse_input_type::left_click:
-    case mouse_input_type::double_click:
     case mouse_input_type::wheel:
     case mouse_input_type::hwheel:
     case mouse_input_type::drag:

@@ -867,6 +867,12 @@ bool line_editor_impl::is_bound(const char* seq, int32 len)
 //------------------------------------------------------------------------------
 bool line_editor_impl::accepts_mouse_input(mouse_input_type type)
 {
+    // Disallow mouse input while recording keyboard macros; it's nonsensical
+    // and very unlikely to behave reasonably.  Mouse input sequences during
+    // playback are handled, e.g. if manually defined in the .inputrc file.
+    if (g_terminal && g_terminal->is_recording_kbd_macro())
+        return false;
+
     if (m_selectcomplete.is_active())
         return m_selectcomplete.accepts_mouse_input(type);
     if (g_textlist && g_textlist->is_active())

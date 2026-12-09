@@ -91,9 +91,9 @@ public:
     , m_old_tester(in->set_key_tester(nullptr))
     {
         // No key tester; accept all key sequences regardless whether they're
-        // bound in Readline.  This is important because this shouldn't limit
-        // input, and also because in a luafunc macro the rl_module key tester
-        // implementation causes heap corruption.
+        // bound in Readline (but no mouse input).  This is important because
+        // this shouldn't limit input, and also because in a luafunc macro the
+        // rl_module key tester implementation causes heap corruption.
         m_in->begin(false);
     }
 

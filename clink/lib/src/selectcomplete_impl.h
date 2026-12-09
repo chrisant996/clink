@@ -12,6 +12,7 @@
 
 #include <core/str.h>
 #include <terminal/terminal.h>
+#include <terminal/mouse_input.h>
 
 class printer;
 class selectcomplete_impl;
@@ -68,13 +69,7 @@ public:
     static int32_t  cmd_quote(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
     static int32_t  cmd_f1(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
     static int32_t  cmd_escape(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
-    static int32_t  cmd_left_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
-    static int32_t  cmd_double_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
-    static int32_t  cmd_wheel_up(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
-    static int32_t  cmd_wheel_down(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
-    static int32_t  cmd_wheel_left(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
-    static int32_t  cmd_wheel_right(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
-    static int32_t  cmd_drag(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
+    static int32_t  cmd_mouse_input(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
 
 private:
     // editor_module.
@@ -168,6 +163,8 @@ private:
     uint8           m_prev_input_id = 0;
 #endif
     scroll_helper   m_scroll_helper;
+    mouse_click_tracker m_clicks;
+    bool            m_mouse_left_down = false;  // Whether a left click was received since activation.
 #ifdef SHOW_VERT_SCROLLBARS
     bool            m_scroll_bar_clicked = false;
 #endif

@@ -48,11 +48,6 @@ public:
     enum class dispatch_status { editing, done, eof };
     dispatch_status dispatch_key(uint8 key, const context& context);
 
-    // Commands bound in the root bindings.
-    static int32_t  cmd_mouse_left_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
-    static int32_t  cmd_mouse_double_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
-    static int32_t  cmd_mouse_drag(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
-
 #ifdef DEBUG
     bool            is_done() const { return m_done; }
 #endif

@@ -527,6 +527,9 @@ void textlist_impl::addl_columns::clear()
 
 
 //------------------------------------------------------------------------------
+static const char c_mouse_input_command[] = "popup-list-mouse-input";
+
+//------------------------------------------------------------------------------
 static const struct
 {
     const char*     name;
@@ -553,11 +556,6 @@ static const struct
     { "popup-list-cancel",          bind_id_textlist_escape },
     { "popup-list-accept",          bind_id_textlist_enter },
     { "popup-list-insert",          bind_id_textlist_insert },
-    { "popup-list-left-click",      bind_id_textlist_leftclick },
-    { "popup-list-double-click",    bind_id_textlist_doubleclick },
-    { "popup-list-wheel-up",        bind_id_textlist_wheelup },
-    { "popup-list-wheel-down",      bind_id_textlist_wheeldown },
-    { "popup-list-drag",            bind_id_textlist_drag },
     { "popup-list-toggle-filter",   bind_id_textlist_togglefilter },
     { "popup-list-help",            bind_id_textlist_help },
     { "popup-list-self-insert",     bind_id_textlist_selfinsert },
@@ -605,11 +603,8 @@ static std::shared_ptr<tib::key_table> make_key_table()
     if (const char* esc = get_bindable_esc())
         bind(esc, "popup-list-cancel");                     // Esc
 
-    bind("\x1b[%#;%#$L", "popup-list-left-click", true);
-    bind("\x1b[%#;%#$D", "popup-list-double-click", true);
-    bind("\x1b[%#$A", "popup-list-wheel-up", true);
-    bind("\x1b[%#$B", "popup-list-wheel-down", true);
-    bind("\x1b[%#;%#$M", "popup-list-drag", true);
+    bind("\x1b[<%#;%#;%#M", c_mouse_input_command, true);
+    bind("\x1b[<%#;%#;%#m", c_mouse_input_command, true);
 
     bind("\x1bOS", "popup-list-toggle-filter");             // F4
     bind("\x1bOP", "popup-list-help");                      // F1
@@ -632,6 +627,12 @@ int32_t textlist_impl::dispatch(const tib::cstring& sequence, int32_t key, const
     if (m_active && binding && binding->get_type() == tib::binding_type::func)
     {
         const char* const name = binding->get_text();
+        if (_stricmp(c_mouse_input_command, name) == 0)
+        {
+            on_mouse_input(sequence, key, resolved);
+            return 0;
+        }
+
         for (const auto& command : c_textlist_commands)
         {
             if (_stricmp(command.name, name) == 0)
@@ -792,6 +793,12 @@ popup_results textlist_impl::activate(const char* title, const char** entries, i
     assert(!m_active);
     m_active = true;
     m_reset_history_index = false;
+    m_mouse_left_down = false;
+
+    // The popup list receives input now, so a drag must not continue a press
+    // that the editor handled before the popup list was activated.
+    if (g_tib)
+        tib::reset_mouse_input(*g_tib);
     update_display();
 
     // Dispatch input until a command or event ends the popup list.
@@ -862,7 +869,6 @@ bool textlist_impl::accepts_mouse_input(mouse_input_type type) const
     switch (type)
     {
     case mouse_input_type::left_click:
-    case mouse_input_type::double_click:
     case mouse_input_type::wheel:
     case mouse_input_type::drag:
         return true;
@@ -922,6 +928,34 @@ static uint32 get_param(const tib::binding_params* params, size_t index)
     if (!params || index >= params->size())
         return 0;
     return uint32(atoi((*params)[index].c_str()));
+}
+
+//------------------------------------------------------------------------------
+void textlist_impl::on_mouse_input(const tib::cstring& sequence, int32_t key, const tib::resolved_binding* resolved)
+{
+    const tib::binding_params* params = resolved ? &resolved->params : nullptr;
+
+    uint8 id;
+    switch (decode_mouse_action(key, get_param(params, 0)))
+    {
+    case mouse_action::left_click:
+        id = bind_id_textlist_leftclick;
+        m_mouse_left_down = true;
+        if (m_clicks.on_left_click(get_param(params, 1), get_param(params, 2)))
+            id = bind_id_textlist_doubleclick;
+        break;
+    case mouse_action::drag:
+        // Ignore drags unless a left click was received since activation.
+        if (!m_mouse_left_down)
+            return;
+        id = bind_id_textlist_drag;
+        break;
+    case mouse_action::wheel_up:        id = bind_id_textlist_wheelup; break;
+    case mouse_action::wheel_down:      id = bind_id_textlist_wheeldown; break;
+    default:                            return;
+    }
+
+    handle_input(id, sequence.c_str(), uint32(sequence.length()), params);
 }
 
 //------------------------------------------------------------------------------
@@ -1170,8 +1204,8 @@ do_insert:
             const uint32 now = m_scroll_helper.on_input();
 
             uint32 p0, p1;
-            p0 = get_param(params, 0);
-            p1 = get_param(params, 1);
+            p0 = get_param(params, 1);
+            p1 = get_param(params, 2);
             mouse_to_screen_buffer_pos(p0, p1);
             const uint32 rows = min<int32>(m_count, m_visible_rows);
 
@@ -1245,8 +1279,7 @@ do_insert:
     case bind_id_textlist_wheelup:
     case bind_id_textlist_wheeldown:
         {
-            uint32 p0;
-            p0 = get_param(params, 0);
+            const uint32 p0 = get_mouse_wheel_lines();
             if (id == bind_id_textlist_wheelup)
                 m_index -= min<uint32>(m_index, p0);
             else
@@ -2536,6 +2569,12 @@ bool standalone_input::is_bound(const char* seq, int32 len)
 //------------------------------------------------------------------------------
 bool standalone_input::accepts_mouse_input(mouse_input_type type)
 {
+    // Keyboard macro recording should be impossible in the standalone Lua
+    // interpreter, but in case that changes someday, block it explicitly.
+    assert(!g_terminal->is_recording_kbd_macro());
+    if (g_terminal->is_recording_kbd_macro())
+        return false;
+
     if (g_textlist && g_textlist->is_active())
         return g_textlist->accepts_mouse_input(type);
     return false;

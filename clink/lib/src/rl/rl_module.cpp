@@ -480,6 +480,7 @@ int32 read_key_direct(bool wait)
         return -1;
     }
 
+    // Allow all key input, but no mouse input.
     key_tester* old = s_direct_input->set_key_tester(nullptr);
 
     assert(g_terminal);
@@ -2457,50 +2458,16 @@ void initialise_readline(bool no_user)
 
 
 //------------------------------------------------------------------------------
-// Clink's private mouse input encoding reports (x, y).  tib::mouse_input()
-// expects SGR mouse parameters (button, x, y).  Both use the coordinate system
-// selected by TIB_USE_MOUSE_BUFFER_COORDS.
-static int32_t forward_mouse_input(tib::editor_context& ctx, uint32 button, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    if (!resolved || resolved->params.size() < 2)
-        return -1;
-
-    tib::cstring param;
-    param.printf("%u", button);
-
-    tib::resolved_binding translated(*resolved);
-    translated.params.insert(translated.params.begin(), std::move(param));
-    return tib::mouse_input(ctx, 'M', name, &translated);
-}
-
-//------------------------------------------------------------------------------
-int32_t rl_module::cmd_mouse_left_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return forward_mouse_input(ctx, 0, name, resolved);
-}
-int32_t rl_module::cmd_mouse_double_click(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    // tib::mouse_input() detects double clicks itself, from the timing and
-    // position of consecutive left button presses.
-    return forward_mouse_input(ctx, 0, name, resolved);
-}
-int32_t rl_module::cmd_mouse_drag(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
-{
-    return forward_mouse_input(ctx, 32, name, resolved);
-}
-
-//------------------------------------------------------------------------------
 // This table follows the edit mode's table in the root bindings, so these
-// bindings take priority over it.
+// bindings take priority over it.  See terminal/mouse_input.h for the mouse
+// input encoding.
 static std::shared_ptr<tib::key_table> get_mouse_bindings()
 {
     static std::shared_ptr<tib::key_table> s_mouse_bindings;
     if (!s_mouse_bindings)
     {
         s_mouse_bindings = std::make_shared<tib::key_table>();
-        s_mouse_bindings->add("\x1b[%#;%#$L", tib::binding_target_func("clink-mouse-left-click"), true);
-        s_mouse_bindings->add("\x1b[%#;%#$D", tib::binding_target_func("clink-mouse-double-click"), true);
-        s_mouse_bindings->add("\x1b[%#;%#$M", tib::binding_target_func("clink-mouse-drag"), true);
+        s_mouse_bindings->add("\x1b[<%#;%#;%#M", tib::binding_target_func("mouse-input"), true);
     }
     return s_mouse_bindings;
 }
@@ -2589,7 +2556,6 @@ bool rl_module::accepts_mouse_input(mouse_input_type type)
     switch (type)
     {
     case mouse_input_type::left_click:
-    case mouse_input_type::double_click:
     case mouse_input_type::drag:
         return true;
     }
