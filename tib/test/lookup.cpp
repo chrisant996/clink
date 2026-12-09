@@ -85,6 +85,39 @@ TEST_CASE("Binding lookup by key sequence")
     REQUIRE(context->fallbacks == 0);
 }
 
+TEST_CASE("Binding lookup through a lowercase_version binding")
+{
+    auto context = std::make_shared<lookup_context>();
+    context->initialize("original");
+    auto table = std::make_shared<tib::key_table>();
+    REQUIRE(table->add("\033x", tib::binding_target_func("forward-char")));
+    REQUIRE(table->add("\033X", tib::binding_target_lowercase_version()));
+    REQUIRE(table->add("\033Y", tib::binding_target_lowercase_version()));
+    REQUIRE(table->add("\n", tib::binding_target_func("accept-line")));
+    context->add_bindings(table, tib::binding_policy::exclusive);
+
+    auto resolved = context->lookup_keyseq(tib::live_bindings, "\033X");
+    REQUIRE(resolved.is_func_name("forward-char"));
+    REQUIRE(resolved.sequence == "\033x");
+
+    // No lowercase binding exists for the lowercase_version binding.
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "\033Y").outcome == tib::dispatch_outcome::miss);
+
+    // A retry that discards an unbound prefix is not a match for the whole
+    // sequence.
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "\033\n").outcome == tib::dispatch_outcome::miss);
+
+    // A retry can leave a prefix pending, and later input can complete a
+    // binding longer than one byte.  That is still not a match for the whole
+    // sequence.
+    REQUIRE(table->add("\030a", tib::binding_target_func("end-of-line")));
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "\030a").is_func_name("end-of-line"));
+    REQUIRE(context->lookup_keyseq(tib::live_bindings, "\033\030a").outcome == tib::dispatch_outcome::miss);
+
+    REQUIRE(context->get_text() == "original");
+    REQUIRE(context->dispatches == 0);
+}
+
 TEST_CASE("Binding lookup by command")
 {
     auto context = std::make_shared<lookup_context>();

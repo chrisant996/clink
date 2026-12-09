@@ -2113,7 +2113,9 @@ resolved_binding editor_context::lookup_keyseq(lookup_mode mode, const char* key
         case dispatch_outcome::match:
             // A shadow fallback or retry may have consumed only part of the
             // input.  A lookup must match the entire requested sequence.
-            if (i + 1 == len && resolved.sequence.equals(keyseq, len))
+            // Compare only the length:  a lowercase_version match reports the
+            // sequence with its final byte converted to lowercase.
+            if (i + 1 == len && resolved.sequence.length() == len)
                 return resolved;
             return {};
         default:
