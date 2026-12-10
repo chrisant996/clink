@@ -1769,6 +1769,7 @@ Command | Key | Description
 <a name="rlcmd-cua-next-screen-line"></a>`cua-next-screen-line` | <kbd>Shift</kbd>-<kbd>Down</kbd> | Extend the selection down one screen line.
 <a name="rlcmd-cua-previous-screen-line"></a>`cua-previous-screen-line` | <kbd>Shift</kbd>-<kbd>Up</kbd> | Extend the selection up one screen line.
 <a name="rlcmd-cua-select-all"></a>`cua-select-all` | | Extend the selection to the entire input line.
+<a name="rlcmd-cua-select-bigword"></a>`cua-select-bigword` | | Select the space delimited word at the cursor point.
 <a name="rlcmd-cua-select-word"></a>`cua-select-word` | | Select the word at the cursor point.
 <a name="rlcmd-edit-and-execute-command"></a>`edit-and-execute-command` | <kbd>Ctrl</kbd>-<kbd>x</kbd> <kbd>Ctrl</kbd>-<kbd>e</kbd> | Invoke an editor on the current input line, and execute the result as commands.  This attempts to invoke `%VISUAL%`, `%EDITOR%`, or `notepad.exe` as the editor, in that order.
 <a name="rlcmd-glob-complete-word"></a>`glob-complete-word` | <kbd>Alt</kbd>-<kbd>g</kbd> | Perform wildcard completion on the text before the cursor point, with a `*` implicitly appended.

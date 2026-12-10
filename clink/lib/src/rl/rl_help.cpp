@@ -381,7 +381,7 @@ static const func_desc c_func_descriptions[] =
     { "clink-toggle-suggestion-list", clink_toggle_suggestion_list, keycat_misc, "Toggle suggestion list mode on or off" },
     { "clink-up-directory", clink_up_directory, keycat_misc, "Execute 'cd ..' to move up one directory" },
     { "clink-what-is", clink_what_is, keycat_misc, "Show the key binding for the next key sequence input.  If a numeric argument is supplied, the raw key sequence string is shown instead of the friendly key name" },
-    { "cua-backward-bigword", tib::cua_backward_word, keycat_select, "Extend the selection backward one space delimited word" },
+    { "cua-backward-bigword", tib::cua_backward_bigword, keycat_select, "Extend the selection backward one space delimited word" },
     { "cua-backward-char", tib::cua_backward_char, keycat_select, "Extend the selection backward one character" },
     { "cua-backward-word", tib::cua_backward_word, keycat_select, "Extend the selection backward one word" },
     { "cua-beg-of-line", tib::cua_begin_of_line, keycat_select, "Extend selection to the beginning of the line" },
@@ -394,8 +394,8 @@ static const func_desc c_func_descriptions[] =
     { "cua-next-screen-line", tib::cua_screen_line_down, keycat_select, "Extend the selection down one screen line" },
     { "cua-previous-screen-line", tib::cua_screen_line_up, keycat_select, "Extend the selection up one screen line" },
     { "cua-select-all", tib::select_all, keycat_select, "Extend the selection to the entire input line" },
+    { "cua-select-bigword", tib::select_bigword, keycat_select, "Select the space delimited word at the cursor point" },
     { "cua-select-word", tib::select_word, keycat_select, "Select the word at the cursor point" },
-    { "cua-select-bigword", tib::select_word, keycat_select, "Select the space delimited word at the cursor point" }, // TODO-NEW!
     { "win-copy-history-number", win_f9, keycat_history, "Enter a history number and replace the input line with the history entry" },
     { "win-copy-up-to-char", win_f2, keycat_history, "Enter a character and copy up to it from the previous command" },
     { "win-copy-up-to-end", win_f3, keycat_history, "Copy the rest of the previous command" },
