@@ -325,9 +325,7 @@ bool suggestion_manager::can_suggest(const line_state& line)
     // during macro playback or recording because suggestions are generated
     // asynchronously so recorded keys won't behave as expected.
     if (g_tib->is_read_parameter() ||
-#ifdef TIB_TODO
-        RL_ISSTATE(RL_STATE_ISEARCH) ||         // incremental search
-#endif
+        is_inc_search_history_active() ||
         g_terminal->is_recording_kbd_macro() || // recording macro
         tib::term_has_macro_input())            // macro playback
     {
