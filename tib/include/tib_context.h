@@ -75,6 +75,8 @@ struct editor_quirks
     bool                bash_digit_argument = false;    // Bash makes it impossible to enter -2 or -2345:  Alt-Minus Alt-2 becomes -12.
 };
 
+typedef uint32_t undo_id;   // Identifies an undo entry; 0 means none.
+
 struct undo_entry
 {
                         undo_entry() = default;
@@ -87,6 +89,7 @@ struct undo_entry
     selection_state     m_sel_after;
     textpos_t           m_left = 0;
     int32_t             m_top = 0;
+    undo_id             m_id = 0;
 
     undo_entry*         m_prev = nullptr;
     undo_entry*         m_next = nullptr;
@@ -119,6 +122,7 @@ struct undo_history
     undo_entry*         m_tail = nullptr;
     undo_entry*         m_current = nullptr;
     undo_join_state     m_join;
+    undo_id             m_next_id = 1;      // Not reset by clear(), so ids are never reused.
     int16_t             m_grouping = 0;
     bool                m_defer_init = false;
 };
@@ -388,6 +392,15 @@ public:
     bool                undo();
     bool                undo_all();
     bool                redo();
+    // Each undo entry has an id, which is never reused.  get_current_undo_id
+    // returns the id of the current undo entry, or 0 if there is none or an
+    // undo group is open.  merge_undo_since collapses the undo entries after
+    // the entry with the given id, through the current undo entry, into a
+    // single undo entry.  It returns false if the id is 0 or its entry is no
+    // longer reachable (e.g. the undo history was cleared or the entry was
+    // undone and discarded), or if an undo group is open.
+    undo_id             get_current_undo_id();
+    bool                merge_undo_since(undo_id id);
 #ifdef DEBUG
     void                dump_undo_stack();
 #endif
@@ -397,6 +410,9 @@ public:
     // Self-insert optimization.
     bool                get_allow_optimized_self_insert() const { return m_allow_optimized_self_insert; }
     void                set_allow_optimized_self_insert(bool allow) { m_allow_optimized_self_insert = allow; }
+
+    // Cursor style.
+    void                set_cursor_emphasis(bool emphasize);
 
     // Error reporting.
     const char*         get_error_message(int32_t index) const;
@@ -511,6 +527,7 @@ struct editor_callbacks
     virtual bool        on_dispatch(editor_context& ctx, const char* name) { return false; }
     virtual void        on_dispatched(editor_context& ctx, const char* name) {}
     virtual void        on_binding_fallback(editor_context& ctx, const binding_handle& handle_crossed) {}
+    virtual void        on_cursor_emphasis(bool& emphasis) {}
 };
 
 } // namespace tib

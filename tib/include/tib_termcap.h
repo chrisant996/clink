@@ -12,6 +12,8 @@ namespace tib {
 
 extern const char c_hide_cursor[];
 extern const char c_show_cursor[];
+extern const char c_normal_cursor[];
+extern const char c_strong_cursor[];
 
 bool ensure_term_caps();
 void uninit_term_caps();

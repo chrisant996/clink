@@ -322,3 +322,88 @@ TEST_CASE("Undo all command after undo")
     context.redo();
     REQUIRE(context.get_text() == "one two three");
 }
+
+TEST_CASE("Undo merge since an undo id")
+{
+    tib::editor_context context;
+    context.initialize();
+    context.insert_text("start");
+
+    SECTION("Merges entries after the id's entry into one")
+    {
+        const tib::undo_id id = context.get_current_undo_id();
+        REQUIRE(id != 0);
+        context.insert_text(" one");
+        context.insert_text(" two");
+        context.insert_text(" three");
+        REQUIRE(context.merge_undo_since(id));
+        REQUIRE(context.get_text() == "start one two three");
+
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "start");
+        REQUIRE(context.get_selection_state().get_caret() == 5);
+
+        REQUIRE(context.redo());
+        REQUIRE(context.get_text() == "start one two three");
+        REQUIRE(context.get_selection_state().get_caret() == 19);
+
+        REQUIRE(context.undo());
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text().empty());
+    }
+
+    SECTION("No entries or one entry after the id's entry")
+    {
+        const tib::undo_id id = context.get_current_undo_id();
+        REQUIRE(context.merge_undo_since(id));
+        REQUIRE(context.get_text() == "start");
+        context.insert_text(" one");
+        REQUIRE(context.merge_undo_since(id));
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "start");
+    }
+
+    SECTION("Merges only through the current entry")
+    {
+        const tib::undo_id id = context.get_current_undo_id();
+        context.insert_text(" one");
+        context.insert_text(" two");
+        context.insert_text(" three");
+        REQUIRE(context.undo());
+        REQUIRE(context.merge_undo_since(id));
+        REQUIRE(context.get_text() == "start one two");
+
+        REQUIRE(context.redo());
+        REQUIRE(context.get_text() == "start one two three");
+        REQUIRE(context.undo());
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "start");
+    }
+
+    SECTION("Id of an entry undone past is unreachable")
+    {
+        context.insert_text(" one");
+        const tib::undo_id id = context.get_current_undo_id();
+        context.insert_text(" two");
+        REQUIRE(context.undo());
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "start");
+        REQUIRE(!context.merge_undo_since(id));
+    }
+
+    SECTION("Id invalid after clearing undo")
+    {
+        const tib::undo_id id = context.get_current_undo_id();
+        context.clear_undo();
+        context.insert_text(" one");
+        REQUIRE(!context.merge_undo_since(id));
+        REQUIRE(!context.merge_undo_since(0));
+    }
+
+    SECTION("No current id while an undo group is open")
+    {
+        context.begin_undo_group();
+        REQUIRE(context.get_current_undo_id() == 0);
+        context.end_undo_group();
+    }
+}

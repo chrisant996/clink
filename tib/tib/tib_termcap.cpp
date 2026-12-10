@@ -17,10 +17,15 @@
 
 namespace tib {
 
+#define CSI(x) "\x1b[" #x
+#define SS3(x) "\x1bO" #x
+
 #ifdef _WIN32
 
-const char c_hide_cursor[] = "\x1b[?25l";
-const char c_show_cursor[] = "\x1b[?25h";
+const char c_hide_cursor[]      = CSI(?25l);
+const char c_show_cursor[]      = CSI(?25h);
+const char c_normal_cursor[]    = CSI(?12l) CSI(?25h);  // "normal": not blinking.
+const char c_strong_cursor[]    = CSI(?12;25h);         // "very visible": blinking.
 
 bool ensure_term_caps()
 {
