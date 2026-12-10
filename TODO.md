@@ -15,7 +15,6 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 
 ## TIB
 
-- [ ] Visible bell works upon ding inside commands, but doesn't seem to reset the blink timer when a key binding doesn't resolve.
 - [ ] Signal handling.
 - [ ] History commands.
   - [x] History itself is relatively easy.
@@ -37,7 +36,7 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 - [x] Use tib binding resolver and overlay key bindings for `clink-select-complete`.  This would need a way to tell the dispatcher to forward the binding as though a miss had occurred, even though it didn't miss.  But that could get weird:  what if the fallback produces a miss?  The design might not be generalized enough yet to replace Clink's `bind_resolver` with tib's binding framework.
 - [ ] Need to swap `\x08` and `\x7f` again, oops.
 - [x] VI mode.
-- [ ] `_rl_show_mode_in_prompt` and emacs and vi modes.
+- [x] `_rl_show_mode_in_prompt` and emacs and vi modes.
 - [ ] Bracketed paste:  ON: `\x1b[?2004h`, OFF: `\x1b[?2004l`, BEGIN: `\x1b[200~`, END: `\x1b[201~`.  Supporting this everywhere correctly is non-trivial.
 - [ ] Self-insert count (numeric argument) could apply to graphemes.  Will require the ambiguous input timeout.  Could be constrained to apply only when count > 1, but everything else requires stateful inspection of _future_ input (e.g. A followed by a diacritic, or a codepoint followed by a ZWJ, or etc).
 

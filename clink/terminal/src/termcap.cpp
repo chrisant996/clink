@@ -225,7 +225,12 @@ void ecma48_terminal_out::visible_bell()
     HANDLE handle = get_std_handle(STD_OUTPUT_HANDLE);
 
     // Remember the cursor visibility.
-    int32 was_visible = cursor_style(handle, -1, -1);
+    const int32 was_visible = cursor_style(handle, -1, -1);
+
+    // The cursor has to be hidden first, in order to flash properly inside
+    // Windows Terminal.
+    if (was_visible)
+        show_cursor(false);
 
     // Use the opposite cursor style from whatever is currently active.
     const char* inverted = (enhanced ? tib::c_normal_cursor : tib::c_strong_cursor);
