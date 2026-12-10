@@ -601,13 +601,6 @@ static int32_t readstr_ding_cancel(tib::editor_context& ctx, int32_t key, const 
 
 
 //------------------------------------------------------------------------------
-int32 clink_newline(int32 count, int32 invoking_key)
-{
-    clink_accept_line(*g_tib, invoking_key, nullptr, nullptr);
-    return 0;
-}
-
-//------------------------------------------------------------------------------
 int32_t clink_accept_line(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
     ctx.set_mark_active(false);
@@ -1405,7 +1398,7 @@ ding:
 
             display_readline();
             if (results.m_result == popup_result::use)
-                clink_newline(1, 0);
+                clink_accept_line(ctx, 0, nullptr, nullptr);
         }
         break;
     }
@@ -2700,7 +2693,7 @@ ding:
 
             display_readline();
             if (results.m_result == popup_result::use)
-                clink_newline(1, 0);
+                clink_accept_line(ctx, 0, nullptr, nullptr);
         }
         break;
     }

@@ -25,7 +25,6 @@ int32_t clink_dump_macros(tib::editor_context& ctx, int32_t key, const char* nam
 int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
 
 //------------------------------------------------------------------------------
-int32   clink_newline(int32 count, int32 invoking_key); // TODO-TIB: temporary placeholder.
 int32_t clink_accept_line(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
 int32_t clink_reload(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
 int32_t clink_reset_line(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;

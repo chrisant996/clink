@@ -183,10 +183,7 @@ void override_last_command(const char* name, tib::editor_command_func_t func, bo
     {
         rollback<bool> rb_ignore(s_ignore_last_command_hook, true);
         g_tib->set_last_command(name, func);
-#ifdef TIB_TODO
-        // TODO-TIB: seems unnecessary anymore.
-        cua_after_command();
-#endif
+        // REVIEW-TIB: does this need to do cua_after_command()?
     }
 }
 
@@ -272,10 +269,7 @@ bool luafunc_hook_func(const char* name)
     if (raw_prev_mode != prev_mode[0])
         debug_show_console_mode();
 
-#ifdef TIB_TODO
-    // TODO-TIB: seems unnecessary anymore.
-    cua_after_command(!is_luafunc/*force_clear*/);
-#endif
+    // REVIEW-TIB: does this need to do cua_after_command()?
 
     return true;
 }
@@ -338,23 +332,6 @@ void clear_pending_lastfunc()
     s_has_override_last_command = false;
     s_override_last_command_name.clear();
     s_override_last_command_func = nullptr;
-}
-
-
-
-//------------------------------------------------------------------------------
-bool rl_has_queued_input()
-{
-#ifdef TIB_TODO
-    assertimplies(rl_pending_input, RL_ISSTATE(RL_STATE_INPUTPENDING));
-    assertimplies(_rl_peek_macro_key(), RL_ISSTATE(RL_STATE_MACROINPUT));
-    return ((RL_ISSTATE(RL_STATE_INPUTPENDING)) ||
-            (RL_ISSTATE(RL_STATE_MACROINPUT) && _rl_peek_macro_key()) ||
-            _rl_pushed_input_available());
-#else
-// TODO-TIB: this is a behavior change; it did not check live input before.
-    return tib::term_in_avail(0);
-#endif
 }
 
 

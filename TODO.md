@@ -8,6 +8,7 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 
 ### Soon
 - Undo stacks in history list.
+- rl_module, init_prompt, set_left_text can't handle wrapping.  I could add the \001 and \002 wrapping mechanism into tib, I suppose, and make set_left_text handle wrapping...  That's probably the right call, but it's annoying because I had gotten Clink to the point where it didn't need the \002 and \002 anymore.
 
 ### Scenarios
 - Make sure it's possible to consistently use a different background color for all Clink output, versus command output.  It's another way to "frame" command output.

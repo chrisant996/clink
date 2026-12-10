@@ -948,16 +948,6 @@ void init_prompt(const str_base& prompt, const str_base& rprompt)
     g_rprompt.concat(rprompt.c_str(), rprompt.length());
     refresh_prompt_mode_string();
     g_tib->set_right_text(g_rprompt.c_str(), cell_count(g_rprompt.c_str()));
-
-#if 0
-LOG("+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++");
-LOG("%s", transient ? "SET TRANSIENT PROMPT" : "SET NORMAL PROMPT");
-LOG("m_rl_prompt = \"%s\"", m_rl_prompt.c_str());
-LOG("m_rl_rprompt = \"%s\"", m_rl_rprompt.c_str());
-LOG("g_prompt_prefix = \"%s\"", g_prompt_prefix.c_str());
-LOG("g_prompt = \"%s\"", g_prompt.c_str());
-LOG("g_rprompt = \"%s\"", g_rprompt.c_str());
-#endif
 }
 
 //------------------------------------------------------------------------------

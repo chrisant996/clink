@@ -76,7 +76,6 @@ void    clear_macro_descriptions();
 bool    translate_keyseq(const char* keyseq, size_t len, char** key_name, bool friendly, int32& sort);
 
 //------------------------------------------------------------------------------
-bool    rl_has_queued_input();
 bool    has_saved_history();
 
 //------------------------------------------------------------------------------

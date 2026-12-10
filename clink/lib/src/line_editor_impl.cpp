@@ -471,9 +471,8 @@ bool line_editor_impl::edit(str_base& out, bool edit)
     else
     {
         update();
-// TODO-TIB: test this.
-        assert(false);
-        clink_newline(0, 0);
+        assert(false); // How to reach this to test it?
+        clink_accept_line(*g_tib, 0, nullptr, nullptr);
     }
 
     return get_line(out);

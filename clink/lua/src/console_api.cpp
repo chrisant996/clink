@@ -77,7 +77,6 @@ static int16 GetConsoleNumLines()
     {
         g_terminal->get_cursor_pos(cursor.X, cursor.Y);
     }
-// TODO-TIB: test this.
     cursor.Y -= get_relative_cursor_row();
     return cursor.Y + 1;
 }

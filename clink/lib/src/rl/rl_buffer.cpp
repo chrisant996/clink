@@ -118,9 +118,7 @@ uint32 rl_buffer::set_cursor(uint32 pos)
     pos = min(pos, get_length());
     if (m_override_line)
     {
-#ifdef TIB_TODO
-        assert(cua_get_anchor() < 0);
-#endif
+        assert(!g_tib->has_selection());
         return m_override_pos = pos;
     }
     g_tib->set_caret(tib::textpos_t(pos));
@@ -134,9 +132,6 @@ void rl_buffer::set_selection(uint32 anchor, uint32 pos)
     assert(!m_override_line);
     if (m_override_line)
         return;
-// TODO-TIB: maybe input_box::set_selection should clamp.
-    anchor = min(anchor, get_length());
-    pos = min(pos, get_length());
     g_tib->set_selection(tib::textpos_t(anchor), tib::textpos_t(pos));
 }
 
