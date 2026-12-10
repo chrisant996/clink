@@ -43,139 +43,11 @@
 #define RL_SIGINT_RECEIVED() (_rl_caught_signal == SIGINT)
 #define RL_SIGWINCH_RECEIVED() (_rl_caught_signal == SIGWINCH)
 
-#define CUSTOM_REDISPLAY_FUNC() (rl_redisplay_function != rl_redisplay)
-
 /*************************************************************************
  *									 *
  * Global structs undocumented in texinfo manual and not in readline.h   *
  *									 *
  *************************************************************************/
-/* search types */
-#define RL_SEARCH_ISEARCH	0x01		/* incremental search */
-#define RL_SEARCH_NSEARCH	0x02		/* non-incremental search */
-#define RL_SEARCH_CSEARCH	0x04		/* intra-line char search */
-
-/* search flags */
-#define SF_REVERSE		0x01
-#define SF_FOUND		0x02
-#define SF_FAILED		0x04
-#define SF_CHGKMAP		0x08
-#define SF_PATTERN		0x10
-#define SF_NOCASE		0x20		/* unused so far */
-
-typedef struct  __rl_search_context
-{
-  int type;
-  int sflags;
-
-  char *search_string;
-  int search_string_index;
-  int search_string_size;
-
-  char **lines;
-  char *allocated_line;
-  int hlen;
-  int hindex;
-
-  int save_point;
-  int save_mark;
-  int save_line;
-  int last_found_line;
-  char *prev_line_found;
-
-  UNDO_LIST *save_undo_list;
-
-  int history_pos;
-  int direction;
-
-  int prevc;
-  int lastc;
-#if defined (HANDLE_MULTIBYTE)
-  char mb[MB_LEN_MAX];
-  char pmb[MB_LEN_MAX];
-#endif
-
-  char *sline;
-  int sline_len;
-  int sline_index;
-
-  char  *search_terminators;
-} _rl_search_cxt;
-
-/* readstr flags */
-#define READSTR_NOSPACE	0x01	/* don't insert space, use for completion */
-
-typedef struct  __rl_readstr_context
-{
-  int flags;
-
-  int prevc;
-  int lastc;
-#if defined (HANDLE_MULTIBYTE)
-  char mb[MB_LEN_MAX];
-  char pmb[MB_LEN_MAX];
-#endif
-
-  int save_point;
-  int save_mark;
-  int save_line;
-
-  int (*compfunc) (struct __rl_readstr_context *, int);
-} _rl_readstr_cxt;
-
-struct _rl_cmd {
-  int count;
-  int key;
-  rl_command_func_t *func;
-};
-extern struct _rl_cmd _rl_pending_command;
-extern struct _rl_cmd *_rl_command_to_execute;
-
-/* Callback data for reading numeric arguments */
-#define NUM_SAWMINUS	0x01
-#define NUM_SAWDIGITS	0x02
-#define NUM_READONE	0x04
-
-typedef int _rl_arg_cxt;
-
-/* A context for reading key sequences longer than a single character when
-   using the callback interface. */
-#define KSEQ_DISPATCHED	0x01
-#define KSEQ_SUBSEQ	0x02
-#define KSEQ_RECURSIVE	0x04
-
-typedef struct __rl_keyseq_context
-{
-  int flags;
-  int subseq_arg;
-  int subseq_retval;		/* XXX */
-  int okey;
-
-  struct __rl_keyseq_context *ocxt;
-  int childval;
-} _rl_keyseq_cxt;
-
-/* vi-mode commands that use result of motion command to define boundaries */
-#define VIM_DELETE	0x01
-#define VIM_CHANGE	0x02
-#define VIM_YANK	0x04
-
-/* various states for vi-mode commands that use motion commands.  reflects
-   RL_READLINE_STATE */
-#define VMSTATE_READ	0x01
-#define VMSTATE_NUMARG	0x02
-
-typedef struct __rl_vimotion_context
-{
-  int op;
-  int state;
-  int flags;		/* reserved */
-  _rl_arg_cxt ncxt;
-  int numeric_arg;
-  int start, end;	/* rl_point, rl_end */
-  int key, motion;	/* initial key, motion command */
-} _rl_vimotion_cxt;
-
 /* fill in more as needed */
 /* `Generic' callback data and functions */
 typedef struct __rl_callback_generic_arg
@@ -214,14 +86,6 @@ extern int _rl_colored_completion_prefix;
 /* readline.c */
 extern int rl_line_buffer_len;
 extern int rl_arg_sign;
-extern int rl_visible_prompt_length;
-/* begin_clink_change */
-#if 0
-/* end_clink_change */
-extern int rl_byte_oriented;
-/* begin_clink_change */
-#endif
-/* end_clink_change */
 
 /* parens.c */
 extern int rl_blink_matching_paren;
@@ -231,9 +95,6 @@ extern int rl_blink_matching_paren;
  * Global functions and variables unused and undocumented		 *
  *									 *
  *************************************************************************/
-
-/* kill.c */
-extern int rl_set_retained_kills (int);
 
 /* terminal.c */
 extern void _rl_set_screen_size (int, int);
@@ -264,16 +125,6 @@ extern void readline_common_teardown (void);
 extern char *readline_internal_teardown (int);
 extern int readline_internal_char (void);
 
-extern _rl_keyseq_cxt *_rl_keyseq_cxt_alloc (void);
-extern void _rl_keyseq_cxt_dispose (_rl_keyseq_cxt *);
-extern void _rl_keyseq_chain_dispose (void);
-
-extern int _rl_dispatch_callback (_rl_keyseq_cxt *);
-
-/* callback.c */
-extern _rl_callback_generic_arg *_rl_callback_data_alloc (int);
-extern void _rl_callback_data_dispose (_rl_callback_generic_arg *);
-
 #endif /* READLINE_CALLBACKS */
 
 /* bind.c */
@@ -293,47 +144,8 @@ extern int _rl_display_matches_prompted;
 /* end_clink_change */
 
 /* display.c */
-extern char *_rl_strip_prompt (char *);
 extern void _rl_reset_prompt (void);
-extern char *_rl_make_prompt_for_search (int);
-extern void _rl_erase_at_end_of_line (int);
-extern void _rl_redisplay_after_sigwinch (void);
-extern void _rl_erase_entire_line (void);
-extern int _rl_current_display_line (void);
 extern void _rl_refresh_line (void);
-
-/* input.c */
-extern int _rl_any_typein (void);
-extern int _rl_input_available (void);
-extern int _rl_nchars_available (void);
-extern int _rl_input_queued (int);
-extern void _rl_insert_typein (int);
-extern int _rl_unget_char (int);
-extern int _rl_pushed_input_available (void);
-/* begin_clink_change */
-extern void rl_set_clink_input (const char *input, int len);
-extern int  rl_has_clink_input (void);
-extern int  rl_has_clink_input_ended (void);
-/* end_clink_change */
-
-#if defined (_POSIXSELECT_H_)
-/* use as a sentinel for fd_set, struct timeval,  and sigset_t definitions */
-
-#if defined (__MINGW32__)
-/* still doesn't work; no alarm() so we provide a non-working stub. */
-#  define RL_TIMEOUT_USE_SIGALRM
-#elif defined (HAVE_SELECT) || defined (HAVE_PSELECT)
-#  define RL_TIMEOUT_USE_SELECT
-#elif defined (_MSC_VER)
-/* can't use select/pselect or SIGALRM, so no timeouts */
-#else
-#  define RL_TIMEOUT_USE_SIGALRM
-#endif
-
-#endif
-#if defined (RL_TIMEOUT_USE_SELECT)
-extern int _rl_timeout_select (int, fd_set *, fd_set *, fd_set *, const struct timeval *, const sigset_t *);
-#endif
 
 /* kill.c */
 #ifndef BRACKETED_PASTE_DEFAULT
@@ -388,31 +200,17 @@ extern int _rl_output_character_function (int);
 extern void _rl_output_some_chars (const char *, int);
 extern void _rl_enable_meta_key (void);
 extern void _rl_disable_meta_key (void);
-extern void _rl_control_keypad (int);
-extern void _rl_set_cursor (int, int);
-extern void _rl_standout_on (void);
-extern void _rl_standout_off (void);
 extern int _rl_reset_region_color (int, const char *);
 extern void _rl_region_color_on (void);
 extern void _rl_region_color_off (void);
 
-/* undo.c */
-extern UNDO_LIST *_rl_copy_undo_entry (UNDO_LIST *);
-extern UNDO_LIST *_rl_copy_undo_list (UNDO_LIST *);
-extern void _rl_free_undo_list (UNDO_LIST *);
-
 /* util.c */
 extern void _rl_ttymsg (const char *, ...)  __attribute__((__format__ (printf, 1, 2)));
 extern void _rl_errmsg (const char *, ...)  __attribute__((__format__ (printf, 1, 2)));
-extern void _rl_trace (const char *, ...)  __attribute__((__format__ (printf, 1, 2)));
-extern void _rl_audit_tty (char *);
-
-extern int _rl_tropen (void);
 
 extern int _rl_null_function (int, int);
 extern char *_rl_strindex (const char *, const char *);
 extern int _rl_strcaseeqn (const char *, const char *, size_t, int);
-extern int _rl_charcasecmp (int, int, int);
 extern int _rl_qsort_string_compare (char **, char **);
 
 /* Use HS_HISTORY_VERSION as the sentinel to see if we've included history.h
@@ -464,17 +262,11 @@ extern int _rl_vi_cmd_modestr_len;
 /* isearch.c */
 extern char *_rl_isearch_terminators;
 
-extern _rl_search_cxt *_rl_iscxt;
 extern int _rl_search_case_fold;
-
-/* macro.c */
-extern char *_rl_executing_macro;
 
 /* misc.c */
 extern int _rl_history_preserve_point;
 extern int _rl_history_saved_point;
-
-extern _rl_arg_cxt _rl_argcxt;
 
 /* nls.c */
 extern int _rl_utf8locale;
@@ -494,16 +286,11 @@ extern char *_rl_comment_begin;
 extern unsigned char _rl_parsing_conditionalized_out;
 extern FILE *_rl_in_stream;
 extern FILE *_rl_out_stream;
-extern int _rl_last_command_was_kill;
 extern int _rl_eof_char;
 extern procenv_t _rl_top_level;
-extern _rl_keyseq_cxt *_rl_kscxt;
 extern int _rl_keyseq_timeout;
 
-extern size_t _rl_executing_keyseq_size;
-
 /* search.c */
-extern _rl_search_cxt *_rl_nscxt;
 extern int _rl_history_search_pos;
 /* begin_clink_change */
 extern int _rl_history_point_at_end_of_anchored_search;

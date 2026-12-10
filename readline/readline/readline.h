@@ -153,7 +153,6 @@ extern int rl_forced_update_display (void);
 extern int rl_reset_line_state (void);
 
 /* Terminal and tty mode management. */
-extern int rl_reset_terminal (const char *);
 extern void rl_set_screen_size (int, int);
 extern void rl_get_screen_size (int *, int *);
 extern void rl_reset_screen_size (void);

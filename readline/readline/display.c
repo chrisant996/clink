@@ -177,141 +177,12 @@ static int modmark;
 	PMT_MULTILINE	caller indicates that this is part of a multiline prompt
 */
 
-/* This approximates the number of lines the prompt will take when displayed */
-#define APPROX_DIV(n, d)	(((n) < (d)) ? 1 : ((n) / (d)) + 1)
-
+/* begin_clink_change */
 void
 _rl_reset_prompt (void)
 {
 #ifdef TIB_TODO
   rl_visible_prompt_length = rl_expand_prompt (rl_prompt);
-#endif
-}
-
-int
-rl_character_len (int c, int pos)
-{
-  unsigned char uc;
-
-  uc = (unsigned char)c;
-
-  if (META_CHAR (uc))
-    return (1);
-
-  if (uc == '\t')
-    {
-#if defined (DISPLAY_TABS)
-      return (((pos | 7) + 1) - pos);
-#else
-      return (2);
-#endif /* !DISPLAY_TABS */
-    }
-
-  if (CTRL_CHAR (c) || c == RUBOUT)
-    return (2);
-
-  return ((ISPRINT (uc)) ? 1 : 2);
-}
-
-static void
-rl_message_internal (int append, char* message)
-{
-#ifdef TIB_TODO
-  int bneed = 0;
-  int pmt_len = 0;
-  char* buf = 0;
-  const char* msg_color = (_rl_display_message_color && *_rl_display_message_color) ? _rl_display_message_color : _normal_color;
-  const char* end_color = (_rl_display_message_color && *_rl_display_message_color) ? _normal_color : "";
-
-  assert (message);
-  if (!message)
-    return;
-
-  if (append)
-    {
-      pmt_len = rl_prompt ? strlen (rl_prompt) : 0;
-    }
-  else
-    {
-      const char* end = rl_prompt ? strrchr (rl_prompt, '\n') : 0;
-      pmt_len = end ? (end + 1 - rl_prompt) : 0;
-    }
-
-  bneed += pmt_len;
-  bneed += 1 + strlen (msg_color) + 1;
-  bneed += strlen (message);
-  bneed += 1 + strlen (end_color) + 1;
-  ++bneed;
-
-  buf = xmalloc (bneed);
-  if (!buf)
-    return;
-
-  memcpy (buf, rl_prompt, pmt_len);
-  snprintf (buf + pmt_len, bneed - pmt_len, "%c%s%c%s%c%s%c",
-	RL_PROMPT_START_IGNORE, msg_color, RL_PROMPT_END_IGNORE,
-	message,
-	RL_PROMPT_START_IGNORE, end_color, RL_PROMPT_END_IGNORE);
-  assert (strlen (buf) < bneed);
-
-  xfree (msg_buf);
-  msg_buf = buf;
-
-  /* The Lua API clink.refilterprompt() can end up calling rl_set_prompt()
-     while a message from rl_message() is active.  _rl_current_message holds
-     a copy of the message so clink.refilterprompt() can reapply the current
-     message. */
-  xfree (_rl_current_message);
-  _rl_current_message = message;
-  _rl_current_message_append = append;
-
-  rl_display_prompt = msg_buf;
-  rl_expand_prompt (msg_buf);
-  (*rl_redisplay_function) ();
-#endif
-}
-
-static char*
-make_message (const char *format, va_list args)
-{
-#if !defined (HAVE_VSNPRINTF)
-#error vsnprintf is required.
-#endif
-
-  char* buf = 0;
-#ifdef TIB_TODO
-  int bneed;
-
-  bneed = vsnprintf (0, 0, format, args);
-  if (bneed < 0)
-    return 0;
-
-  ++bneed;
-  buf = xmalloc (bneed);
-  vsnprintf (buf, bneed, format, args);
-#endif
-  return buf;
-}
-
-void
-rl_message (const char *format, ...)
-{
-#ifdef TIB_TODO
-  va_list args;
-  va_start (args, format);
-  rl_message_internal (0, make_message(format, args));
-  va_end (args);
-#endif
-}
-
-void
-rl_message_append (const char *format, ...)
-{
-#ifdef TIB_TODO
-  va_list args;
-  va_start (args, format);
-  rl_message_internal (1, make_message(format, args));
-  va_end (args);
 #endif
 }
 /* end_clink_change */
@@ -330,15 +201,4 @@ rl_clear_message (void)
   (*rl_redisplay_function) ();
 #endif
   return 0;
-}
-
-char *
-_rl_make_prompt_for_search (int pchar)
-{
-/* begin_clink_change */
-  char *pmt = (char *)xmalloc (2);
-  pmt[0] = pchar;
-  pmt[1] = '\0';
-/* end_clink_change */
-  return pmt;
 }

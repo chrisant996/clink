@@ -221,31 +221,10 @@ int rl_num_chars_to_read = 0;
 char *rl_line_buffer = (char *)NULL;
 int rl_line_buffer_len = 0;
 
-/* Key sequence `contexts' */
-_rl_keyseq_cxt *_rl_kscxt = 0;
-
-int rl_executing_key;
-char *rl_executing_keyseq = 0;
-size_t _rl_executing_keyseq_size = 0;
-
-struct _rl_cmd _rl_pending_command;
-struct _rl_cmd *_rl_command_to_execute = (struct _rl_cmd *)NULL;
-
 /* Timeout (specified in milliseconds) when reading characters making up an
    ambiguous multiple-key sequence */
 int _rl_keyseq_timeout = 500;
 
-#define RESIZE_KEYSEQ_BUFFER() \
-  do \
-    { \
-      if (rl_key_sequence_length + 2 >= _rl_executing_keyseq_size) \
-	{ \
-	  _rl_executing_keyseq_size += 16; \
-	  rl_executing_keyseq = xrealloc (rl_executing_keyseq, _rl_executing_keyseq_size); \
-	} \
-    } \
-  while (0);
-        
 /* Forward declarations used by the display, termcap, and history code. */
 
 /* **************************************************************** */

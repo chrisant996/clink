@@ -241,21 +241,6 @@ int _rl_enable_meta = 1;
 /* Non-zero means this is an ANSI-compatible terminal; assume it is. */
 int _rl_term_isansi = RL_ANSI_TERM_DEFAULT;
 
-#if defined (__EMX__)
-static void
-_emx_get_screensize (int *swp, int *shp)
-{
-  int sz[2];
-
-  _scrsize (sz);
-
-  if (swp)
-    *swp = sz[0];
-  if (shp)
-    *shp = sz[1];
-}
-#endif
-
 #if defined (_WIN32)
 static void
 _win_get_screensize (int *swp, int *shp)
@@ -278,30 +263,6 @@ _win_get_screensize (int *swp, int *shp)
 }
 #endif
 
-int
-_rl_tcgetwinsize (int tty, struct winsize *wp)
-{
-#if defined (HAVE_TCGETWINSIZE)
-  return (tcgetwinsize (tty, wp));
-#elif defined (TIOCGWINSZ)
-  return (ioctl (tty, TIOCGWINSZ, wp));
-#else
-  return -1;
-#endif
-}
-
-void
-_rl_tcsetwinsize (int tty, struct winsize *wp)
-{
-#if defined (HAVE_TCGETWINSIZE)
-  tcsetwinsize (tty, wp);
-#elif defined (TIOCGWINSZ)
-  ioctl (tty, TIOCSWINSZ, wp);
-#else
-  ;
-#endif
-}
-
 /* Get readline's idea of the screen size.  TTY is a file descriptor open
    to the terminal.  If IGNORE_ENV is true, we do not pay attention to the
    values of $LINES and $COLUMNS.  The tests for TERM_STRING_BUFFER being
@@ -310,25 +271,11 @@ void
 _rl_get_screen_size (int tty, int ignore_env)
 {
   char *ss;
-#if defined (TIOCGWINSZ) || defined (HAVE_TCGETWINSIZE)
-  struct winsize window_size;
-#endif /* TIOCGWINSZ || HAVE_TCGETWINSIZE */
   int wr, wc;
 
   wr = wc = -1;
-#if defined (TIOCGWINSZ) || defined (HAVE_TCGETWINSIZE)
-  if (_rl_tcgetwinsize (tty, &window_size) == 0)
-    {
-      wc = (int) window_size.ws_col;
-      wr = (int) window_size.ws_row;
-    }
-#endif /* TIOCGWINSZ || HAVE_TCGETWINSIZE */
 
-#if defined (__EMX__)
-  _emx_get_screensize (&wc, &wr);
-#elif defined (_WIN32) && !defined (__CYGWIN__)
   _win_get_screensize (&wc, &wr);
-#endif
 
   if (ignore_env || rl_prefer_env_winsize == 0)
     {
@@ -349,13 +296,8 @@ _rl_get_screen_size (int tty, int ignore_env)
       if (_rl_screenwidth <= 0)
         _rl_screenwidth = wc;
 
-#if defined (__DJGPP__)
-      if (_rl_screenwidth <= 0)
-	_rl_screenwidth = ScreenCols ();
-#else
       if (_rl_screenwidth <= 0 && term_string_buffer)
 	_rl_screenwidth = tgetnum ("co");
-#endif
     }
 
   /* Environment variable LINES overrides setting of "li" if IGNORE_ENV
@@ -368,13 +310,8 @@ _rl_get_screen_size (int tty, int ignore_env)
       if (_rl_screenheight <= 0)
         _rl_screenheight = wr;
 
-#if defined (__DJGPP__)
-      if (_rl_screenheight <= 0)
-	_rl_screenheight = ScreenRows ();
-#else
       if (_rl_screenheight <= 0 && term_string_buffer)
 	_rl_screenheight = tgetnum ("li");
-#endif
     }
 
   /* If all else fails, default to 80x24 terminal. */
@@ -464,12 +401,10 @@ static const struct _tc_string tc_strings[] =
 static void
 get_term_capabilities (char **bp)
 {
-#if !defined (__DJGPP__)	/* XXX - doesn't DJGPP have a termcap library? */
   register int i;
 
   for (i = 0; i < NUM_TC_STRINGS; i++)
     *(tc_strings[i].tc_value) = tgetstr ((char *)tc_strings[i].tc_var, bp);
-#endif
   tcap_initialized = 1;
 }
 
@@ -549,34 +484,6 @@ _rl_init_terminal_io (const char *terminal_name)
 
   reset_region_colors = 1;
 
-#ifdef __MSDOS__
-  _rl_term_im = _rl_term_ei = _rl_term_ic = _rl_term_IC = (char *)NULL;
-  _rl_term_up = _rl_term_dc = _rl_term_DC = (char *)NULL;
-  _rl_term_ku = _rl_term_kd = _rl_term_kl = _rl_term_kr = (char *)NULL;
-  _rl_term_mm = _rl_term_mo = (char *)NULL;
-  _rl_terminal_can_insert = term_has_meta = _rl_term_autowrap = 0;
-  _rl_term_backspace = (char *)NULL;
-  _rl_term_ho = (char *)NULL;
-  _rl_term_goto = _rl_term_pc = _rl_term_ip = (char *)NULL;
-  _rl_term_ks = _rl_term_ke =_rl_term_vs = _rl_term_ve = (char *)NULL;
-  _rl_term_kh = _rl_term_kH = _rl_term_at7 = _rl_term_kI = (char *)NULL;
-  _rl_term_kN = _rl_term_kP = (char *)NULL;
-  _rl_term_so = _rl_term_se = (char *)NULL;
-  _rl_term_BD = _rl_term_BE = _rl_term_PE = _rl_term_PS = (char *)NULL;
-#if defined(HACK_TERMCAP_MOTION)
-  _rl_term_forward_char = (char *)NULL;
-#endif
-
-  _rl_get_screen_size (tty, 0);
-#else  /* !__MSDOS__ */
-  /* I've separated this out for later work on not calling tgetent at all
-     if the calling application has supplied a custom redisplay function,
-     (and possibly if the application has supplied a custom input function). */
-  if (CUSTOM_REDISPLAY_FUNC())
-    {
-      tgetent_ret = -1;
-    }
-  else
     {
       if (term_string_buffer == 0)
 	term_string_buffer = (char *)xmalloc(2032);
@@ -601,12 +508,7 @@ _rl_init_terminal_io (const char *terminal_name)
 	 rl_set_screen_size */
       if (_rl_screenwidth <= 0 || _rl_screenheight <= 0)
 	{
-#if defined (__EMX__)
-	  _emx_get_screensize (&_rl_screenwidth, &_rl_screenheight);
-	  _rl_screenwidth--;
-#else /* !__EMX__ */
 	  _rl_get_screen_size (tty, 0);
-#endif /* !__EMX__ */
 	}
 
       /* Defaults. */
@@ -679,7 +581,6 @@ _rl_init_terminal_io (const char *terminal_name)
   term_has_meta = TGETFLAG ("km");
   if (term_has_meta == 0)
     _rl_term_mm = _rl_term_mo = (char *)NULL;
-#endif /* !__MSDOS__ */
 
   if (dumbterm == 0 && _rl_term_isansi == 0)
     _rl_term_isansi = _rl_check_ansi_terminal (terminal_name);
@@ -714,60 +615,18 @@ rl_get_termcap (const char *cap)
   return ((char *)NULL);
 }
 
-/* Re-initialize the terminal considering that the TERM/TERMCAP variable
-   has changed. */
-int
-rl_reset_terminal (const char *terminal_name)
-{
-  _rl_screenwidth = _rl_screenheight = 0;
-  _rl_init_terminal_io (terminal_name);
-  return 0;
-}
-
 /* A function for the use of tputs () */
-#ifdef _MINIX
-void
-_rl_output_character_function (int c)
-{
-  putc (c, _rl_out_stream);
-}
-#else /* !_MINIX */
 int
 _rl_output_character_function (int c)
 {
   return putc (c, _rl_out_stream);
 }
-#endif /* !_MINIX */
 
 /* Write COUNT characters from STRING to the output stream. */
 void
 _rl_output_some_chars (const char *string, int count)
 {
   fwrite (string, 1, count, _rl_out_stream);
-}
-
-/* **************************************************************** */
-/*								    */
-/*		Entering and leaving terminal standout mode	    */
-/*								    */
-/* **************************************************************** */
-
-void
-_rl_standout_on (void)
-{
-#ifndef __MSDOS__
-  if (_rl_term_so && _rl_term_se)
-    tputs (_rl_term_so, 1, _rl_output_character_function);
-#endif
-}
-
-void
-_rl_standout_off (void)
-{
-#ifndef __MSDOS__
-  if (_rl_term_so && _rl_term_se)
-    tputs (_rl_term_se, 1, _rl_output_character_function);
-#endif
 }
 
 /* **************************************************************** */
@@ -816,19 +675,15 @@ _rl_reset_region_color (int which, const char *value)
 void
 _rl_region_color_on (void)
 {
-#ifndef __MSDOS__
   if (_rl_active_region_start_color && _rl_active_region_end_color)
     tputs (_rl_active_region_start_color, 1, _rl_output_character_function);
-#endif
 }
 
 void
 _rl_region_color_off (void)
 {
-#ifndef __MSDOS__
   if (_rl_active_region_start_color && _rl_active_region_end_color)
     tputs (_rl_active_region_end_color, 1, _rl_output_character_function);
-#endif
 }
 
 /* **************************************************************** */
@@ -842,61 +697,19 @@ static int enabled_meta = 0;	/* flag indicating we enabled meta mode */
 void
 _rl_enable_meta_key (void)
 {
-#if !defined (__DJGPP__)
   if (term_has_meta && _rl_term_mm)
     {
       tputs (_rl_term_mm, 1, _rl_output_character_function);
       enabled_meta = 1;
     }
-#endif
 }
 
 void
 _rl_disable_meta_key (void)
 {
-#if !defined (__DJGPP__)
   if (term_has_meta && _rl_term_mo && enabled_meta)
     {
       tputs (_rl_term_mo, 1, _rl_output_character_function);
       enabled_meta = 0;
     }
-#endif
-}
-
-void
-_rl_control_keypad (int on)
-{
-#if !defined (__DJGPP__)
-  if (on && _rl_term_ks)
-    tputs (_rl_term_ks, 1, _rl_output_character_function);
-  else if (!on && _rl_term_ke)
-    tputs (_rl_term_ke, 1, _rl_output_character_function);
-#endif
-}
-
-/* **************************************************************** */
-/*								    */
-/*	 		Controlling the Cursor			    */
-/*								    */
-/* **************************************************************** */
-
-/* Set the cursor appropriately depending on IM, which is one of the
-   insert modes (insert or overwrite).  Insert mode gets the normal
-   cursor.  Overwrite mode gets a very visible cursor.  Only does
-   anything if we have both capabilities. */
-void
-_rl_set_cursor (int im, int force)
-{
-#ifndef __MSDOS__
-  if (_rl_term_ve && _rl_term_vs)
-    {
-      if (force || im != rl_insert_mode)
-	{
-	  if (im == RL_IM_OVERWRITE)
-	    tputs (_rl_term_vs, 1, _rl_output_character_function);
-	  else
-	    tputs (_rl_term_ve, 1, _rl_output_character_function);
-	}
-    }
-#endif
 }

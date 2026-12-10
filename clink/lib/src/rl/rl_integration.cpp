@@ -37,6 +37,18 @@ extern "C" int _rl_search_case_fold = 1;
 extern "C" int _rl_history_point_at_end_of_anchored_search = 0;
 extern "C" int _rl_history_point_at_end_of_substring_search = 0;
 extern "C" char *_rl_isearch_terminators = nullptr;
+
+/* Try to read typeahead to improve performance when pasting, or when
+   replaying macros. */
+extern "C" int _rl_optimize_typeahead = 1;
+
+/* If non-zero, rl_get_previous_history and rl_get_next_history attempt
+   to preserve the value of rl_point from line to line. */
+extern "C" int _rl_history_preserve_point = 0;
+
+/* Saved target point for when _rl_history_preserve_point is set.  Special
+   value of -1 means that point is at the end of the line. */
+extern "C" int _rl_history_saved_point = -1;
 #endif
 
 //------------------------------------------------------------------------------
