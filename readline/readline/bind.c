@@ -2336,6 +2336,7 @@ _rl_get_string_variable_value (const char *name)
     }
   else if (_rl_stricmp (name, "keymap") == 0)
     {
+      assert(0);
       ret = rl_get_keymap_name (_rl_keymap);
       if (ret == 0)
 	ret = rl_get_keymap_name_from_edit_mode ();

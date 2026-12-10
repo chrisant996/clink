@@ -15,7 +15,6 @@
 
 //------------------------------------------------------------------------------
 extern setting_bool g_adjust_cursor_style;
-extern "C" char *tgetstr(const char* name, char** out);
 
 //------------------------------------------------------------------------------
 static uint8 s_rgb_cube[] = { 0x00, 0x5f, 0x87, 0xaf, 0xd7, 0xff };

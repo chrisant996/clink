@@ -16,6 +16,7 @@
 #include <terminal/ecma48_wrapper.h>
 #include <terminal/key_sequence_parser.h>
 #include "rl_commands.h"
+#include "rl_vi_mode.h"
 #include "rl_integration.h"
 #include "display_readline.h"
 #include "editor_module.h"
@@ -210,7 +211,7 @@ static const func_desc c_func_descriptions[] =
     { "dump-functions", dump_functions, keycat_misc, "Print all of the functions and their key bindings to the output stream.  If a numeric argument is supplied, formats the output so that it can be made part of an INPUTRC file" },
     { "dump-macros", dump_macros, keycat_misc, "Print all of the key sequences bound to macros and the strings they output.  If a numeric argument is supplied, formats the output so that it can be made part of an INPUTRC file" },
     { "dump-variables", dump_variables, keycat_misc, "Print all of the Readline variables and their values to the output stream.  If a numeric argument is supplied, formats the output so that it can be made part of an INPUTRC file" },
-    // { "emacs-editing-mode", rl_emacs_editing_mode, keycat_misc, "When in 'vi' command mode, this causes a switch to 'emacs' editing mode" },
+    { "emacs-editing-mode", emacs_editing_mode, keycat_misc, "When in 'vi' command mode, this causes a switch to 'emacs' editing mode" },
     { "end-kbd-macro", tib::end_kbd_macro, keycat_misc, "Stop saving the characters typed into the current keyboard macro and save the definition" },
     { "end-of-history", end_of_history, keycat_history, "Move to the end of the input history, i.e. the line currently being entered" },
     { "end-of-line", clink_end_of_line, keycat_basic, "Move to the end of the line, or insert suggestion" },
@@ -275,61 +276,54 @@ static const func_desc c_func_descriptions[] =
     { "yank-nth-arg", yank_nth_arg, keycat_history, "Insert the first argument from the previous history entry (e.g. second word on the line).  With an argument N, inserts the Nth word from the previous history entry (0 refers to the first word).  A negative argument inserts the Nth word from the end of the history entry.  The argument is extracted as if the '!N' history expansion had been specified" },
     { "yank-pop", yank_pop, keycat_killyank, "Rotate the kill-ring and yank the new top; but only if the prior command is 'yank' or 'yank-pop'" },
 
-#if defined (VI_MODE)
-#ifdef TIB_TODO
-    { "vi-append-eol", rl_vi_append_eol, keycat_misc, "Append after end of line" },
-    { "vi-append-mode", rl_vi_append_mode, keycat_misc, "Append after the cursor point" },
-    { "vi-arg-digit", rl_vi_arg_digit, keycat_misc, "Start or accumulate a numeric argument to a command, or 0 by itself moves to beginning of line" },
-    { "vi-back-to-indent", rl_vi_back_to_indent, keycat_cursor, "Move to first non-space character in the current line" },
-    { "vi-backward-bigword", rl_vi_bWord, keycat_cursor, "Move back to the start of the current or previous space delimited word" },
-    { "vi-backward-word", rl_vi_bword, keycat_cursor, "Move back to the start of the current or previous word" },
-    //{ "vi-bWord", rl_vi_bWord },	/* BEWARE: name matching is case insensitive */
-    //{ "vi-bword", rl_vi_bword },	/* BEWARE: name matching is case insensitive */
-    { "vi-change-case", rl_vi_change_case, keycat_misc, "Change the case of the character at the cursor point and move forward to the next character" },
-    { "vi-change-char", rl_vi_change_char, keycat_misc, "Replace the character at the cursor point with the next character typed" },
-    { "vi-change-to", rl_vi_change_to, keycat_misc, "Delete from the cursor point to the next movement command, and enter insert mode" },
-    { "vi-char-search", rl_vi_char_search, keycat_misc, "" },
-    { "vi-column", rl_vi_column, keycat_cursor, "Move to the column specified by the numeric argument" },
-    { "vi-complete", rl_vi_complete, keycat_completion, "" },
-    { "vi-delete", rl_vi_delete, keycat_basic, "Delete the character at the cursor point" },
-    { "vi-delete-to", rl_vi_delete_to, keycat_misc, "Delete from the cursor point to the next movement command" },
-    //{ "vi-eWord", rl_vi_eWord },
-    { "vi-editing-mode", rl_vi_editing_mode, keycat_misc, "When in 'emacs' editing mode, this causes a switch to 'vi' editing mode" },
-    { "vi-end-bigword", rl_vi_eWord, keycat_cursor, "Move forward to the end of the next space delimited word" },
-    { "vi-end-word", rl_vi_end_word, keycat_cursor, "Move forward to the end of the next word, or next space delimited word if bound to an uppercase key" },
-    { "vi-eof-maybe", rl_vi_eof_maybe, keycat_misc, "" },
-    { "vi-eword", rl_vi_eword, keycat_cursor, "Move forward to the end of the next word" },
-    //{ "vi-fWord", rl_vi_fWord },	/* BEWARE: name matching is case insensitive */
-    { "vi-fetch-history", rl_vi_fetch_history, keycat_history, "Move to the history entry matching the numeric argument, or to the beginning of the history" },
-    { "vi-first-print", rl_vi_first_print, keycat_cursor, "Move to first non-space character in the current line" },
-    { "vi-forward-bigword", rl_vi_fWord, keycat_cursor, "Move forward to the beginning of the next space delimited word" },
-    { "vi-forward-word", rl_vi_fword, keycat_cursor, "Move forward to the beginning of the next word" },
-    //{ "vi-fword", rl_vi_fword },	/* BEWARE: name matching is case insensitive */
-    { "vi-goto-mark", rl_vi_goto_mark, keycat_misc, "" },
-    { "vi-insert-beg", rl_vi_insert_beg, keycat_basic, "Move to the beginning of the line, and enter insert mode" },
-    { "vi-insertion-mode", rl_vi_insert_mode, keycat_basic, "Enter insert mode" },
-    { "vi-match", rl_vi_match, keycat_misc, "Match brackets" },
-    { "vi-movement-mode", rl_vi_movement_mode, keycat_basic, "Enter command mode (movement mode)" },
-    { "vi-next-word", rl_vi_next_word, keycat_cursor, "Move forward to the beginning of the next word, or next space delimited word if bound to an uppercase key" },
-    { "vi-overstrike", rl_vi_overstrike, keycat_misc, "Overwrites the character at the cursor point with the character this is bound to" },
-    { "vi-overstrike-delete", rl_vi_overstrike_delete, keycat_misc, "" },
-    { "vi-prev-word", rl_vi_prev_word, keycat_cursor, "Move back to the start of the current or previous word, or space delimited word if bound to an uppercase key" },
-    { "vi-put", rl_vi_put, keycat_killyank, "" },
-    { "vi-redo", rl_vi_redo, keycat_misc, "" },
-    { "vi-replace", rl_vi_replace, keycat_misc, "Enter replace mode, and ESC to enter command (movement) mode" },
-    { "vi-rubout", rl_vi_rubout, keycat_misc, "" },
-    { "vi-search", rl_vi_search, keycat_misc, "Perform a vi style search, if bound to '/' or '?'" },
-    { "vi-search-again", rl_vi_search_again, keycat_misc, "Search again for the last thing searched for, if bound to 'n' or 'N'" },
-    { "vi-set-mark", rl_vi_set_mark, keycat_misc, "" },
-    { "vi-subst", rl_vi_subst, keycat_misc, "" },
-    { "vi-tilde-expand", rl_vi_tilde_expand, keycat_completion, "Perform tilde expansion on the current word, and enter insert mode" },
-    { "vi-undo", rl_vi_undo, keycat_basic, "Incremental undo, separately remembered for each line" },
-    { "vi-unix-word-rubout", rl_vi_unix_word_rubout, keycat_killyank, "" },
-    { "vi-yank-arg", rl_vi_yank_arg, keycat_history, "Insert the last argument from the previous history entry.  With an argument N, inserts the Nth word from the previous history entry (1 refers to the first word).  A negative argument inserts the Nth word from the end of the history entry." },
-    { "vi-yank-pop", rl_vi_yank_pop, keycat_killyank, "" },
-    { "vi-yank-to", rl_vi_yank_to, keycat_killyank, "" },
-#endif
-#endif /* VI_MODE */
+    // Vi mode command names.
+
+    { "vi-append-eol", vi_append_eol, keycat_misc, "Append after end of line" },
+    { "vi-append-mode", vi_append_mode, keycat_misc, "Append after the cursor point" },
+    { "vi-arg-digit", vi_arg_digit, keycat_misc, "Start or accumulate a numeric argument to a command, or 0 by itself moves to beginning of line" },
+    { "vi-back-to-indent", vi_back_to_indent, keycat_cursor, "Move to first non-space character in the current line" },
+    { "vi-backward-bigword", vi_backward_bigword, keycat_cursor, "Move back to the start of the current or previous space delimited word" },
+    { "vi-backward-word", vi_backward_word, keycat_cursor, "Move back to the start of the current or previous word" },
+    { "vi-change-case", vi_change_case, keycat_misc, "Change the case of the character at the cursor point and move forward to the next character" },
+    { "vi-change-char", vi_change_char, keycat_misc, "Replace the character at the cursor point with the next character typed" },
+    { "vi-change-to", vi_change_to, keycat_misc, "Delete from the cursor point to the next movement command, and enter insert mode" },
+    { "vi-char-search", vi_char_search, keycat_misc, "A character is read and the cursor point is moved to (f/F) or next to (t/T) the next occurrence of that character, or repeat the last search (; and ,)" },
+    { "vi-column", vi_column, keycat_cursor, "Move to the column specified by the numeric argument" },
+    { "vi-complete", vi_complete, keycat_completion, "Perform completion (\\), list completions (=), or insert all completions (*), depending on the key it is bound to" },
+    { "vi-delete", vi_delete, keycat_basic, "Delete the character at the cursor point" },
+    { "vi-delete-to", vi_delete_to, keycat_misc, "Delete from the cursor point to the next movement command" },
+    { "vi-editing-mode", vi_editing_mode, keycat_misc, "When in 'emacs' editing mode, this causes a switch to 'vi' editing mode" },
+    { "vi-end-bigword", vi_end_bigword, keycat_cursor, "Move forward to the end of the next space delimited word" },
+    { "vi-end-word", vi_end_word, keycat_cursor, "Move forward to the end of the next word, or next space delimited word if bound to an uppercase key" },
+    { "vi-eof-maybe", vi_eof_maybe, keycat_misc, "Accept the input line" },
+    { "vi-eword", vi_eword, keycat_cursor, "Move forward to the end of the next word" },
+    { "vi-fetch-history", vi_fetch_history, keycat_history, "Move to the history entry matching the numeric argument, or to the beginning of the history" },
+    { "vi-first-print", vi_first_print, keycat_cursor, "Move to first non-space character in the current line" },
+    { "vi-forward-bigword", vi_forward_bigword, keycat_cursor, "Move forward to the beginning of the next space delimited word" },
+    { "vi-forward-word", vi_forward_word, keycat_cursor, "Move forward to the beginning of the next word" },
+    { "vi-goto-mark", vi_goto_mark, keycat_misc, "A character is read and the cursor point is moved to the mark with that name" },
+    { "vi-insert-beg", vi_insert_beg, keycat_basic, "Move to the beginning of the line, and enter insert mode" },
+    { "vi-insertion-mode", vi_insertion_mode, keycat_basic, "Enter insert mode" },
+    { "vi-match", vi_match, keycat_misc, "Match brackets" },
+    { "vi-movement-mode", vi_movement_mode, keycat_basic, "Enter command mode (movement mode)" },
+    { "vi-next-word", vi_next_word, keycat_cursor, "Move forward to the beginning of the next word, or next space delimited word if bound to an uppercase key" },
+    { "vi-overstrike", vi_overstrike, keycat_misc, "Overwrites the character at the cursor point with the character this is bound to" },
+    { "vi-overstrike-delete", vi_overstrike_delete, keycat_misc, "In replace mode, restore the character that was replaced before the cursor point" },
+    { "vi-prev-word", vi_prev_word, keycat_cursor, "Move back to the start of the current or previous word, or space delimited word if bound to an uppercase key" },
+    { "vi-put", vi_put, keycat_killyank, "Yank the top of the kill ring after the cursor point (p) or before the cursor point (P)" },
+    { "vi-redo", vi_redo, keycat_misc, "Repeat the last command that modified the input line" },
+    { "vi-replace", vi_replace, keycat_misc, "Enter replace mode, and ESC to enter command (movement) mode" },
+    { "vi-rubout", vi_rubout, keycat_misc, "Delete the character behind the cursor point" },
+    { "vi-search", vi_search, keycat_misc, "Perform a vi style search, if bound to '/' or '?'" },
+    { "vi-search-again", vi_search_again, keycat_misc, "Search again for the last thing searched for, if bound to 'n' or 'N'" },
+    { "vi-set-mark", vi_set_mark, keycat_misc, "A character is read and the cursor point is saved as the mark with that name" },
+    { "vi-subst", vi_subst, keycat_misc, "Substitute the character at the cursor point (s) or the whole line (S), and enter insert mode" },
+    { "vi-tilde-expand", vi_tilde_expand, keycat_completion, "Perform tilde expansion on the current word, and enter insert mode" },
+    { "vi-undo", vi_undo, keycat_basic, "Incremental undo, separately remembered for each line" },
+    { "vi-unix-word-rubout", vi_unix_word_rubout, keycat_killyank, "Kill the word behind the cursor point, using white space and punctuation as the word boundaries" },
+    { "vi-yank-arg", vi_yank_arg, keycat_history, "Insert the last argument from the previous history entry.  With an argument N, inserts the Nth word from the previous history entry (1 refers to the first word).  A negative argument inserts the Nth word from the end of the history entry." },
+    { "vi-yank-pop", vi_yank_pop, keycat_killyank, "Rotate the kill-ring and put the new top; but only if the prior command is 'vi-put' or 'vi-yank-pop'" },
+    { "vi-yank-to", vi_yank_to, keycat_killyank, "Copy the text from the cursor point to the next movement command into the kill ring" },
 
     // Clink commands names.
 
@@ -934,9 +928,7 @@ static Keyentry* collect_functions(
             seen_name.emplace(e.func_name);
     }
 
-#if defined (VI_MODE)
-    const bool is_vi_mode = (rl_editing_mode == vi_mode);
-#endif
+    const bool is_vi_mode = is_vi_editing_mode();
 
     for (const auto& walk : commands)
     {
@@ -951,7 +943,6 @@ static Keyentry* collect_functions(
 
         seen_name.emplace(name);
 
-#if defined (VI_MODE)
         // Only list vi commands in vi mode, since the commands are not designed
         // to be generally usable outside of vi mode or when bound to arbitrary
         // custom keys.
@@ -962,7 +953,6 @@ static Keyentry* collect_functions(
         {
             continue;
         }
-#endif /* VI_MODE */
 
         const char* desc;
         keycat cat = keycat_misc;

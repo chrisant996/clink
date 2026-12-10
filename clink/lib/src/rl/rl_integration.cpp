@@ -41,13 +41,15 @@ static bool s_force_reload_scripts = false;
 //------------------------------------------------------------------------------
 void reset_tib()
 {
-#ifdef TIB_TODO
-    rl_callback_handler_remove();
-#else
-// BUGBUG: for real?  What about clink-select-complete?
+// BUGBUG: is this right?
+    rl_clear_signals();
+
+// BUGBUG: for real?  What about clink-select-complete?  Or is this not needed anymore?
     end_inc_search_history();
     g_tib->initialize();
-#endif
+
+// TODO-TIB: this is glue for integrating with what little remains of Readline.
+    _rl_parsing_conditionalized_out = 0;
 }
 
 //------------------------------------------------------------------------------

@@ -5,6 +5,7 @@
 #include "rl_module.h"
 #include <tib.h>
 #include "rl_commands.h"
+#include "rl_vi_mode.h"
 #include "line_buffer.h"
 #include "line_state.h"
 #include "matches.h"
@@ -56,7 +57,6 @@ extern "C" {
 #include <readline/rlprivate.h>
 #include <readline/rldefs.h>
 #include <readline/histlib.h>
-#include <readline/keymaps.h>
 #include <readline/xmalloc.h>
 #include <compat/dirent.h>
 #include <readline/posixdir.h>
@@ -120,6 +120,10 @@ static suggestion_manager s_suggestion;
 static tib::binding_handle s_main_bindings_handle;
 static std::shared_ptr<tib::key_table_list> s_main_bindings;
 static std::shared_ptr<tib::key_table> s_emacs_standard_bindings;
+static std::shared_ptr<tib::key_table> s_vi_insertion_bindings;
+static std::shared_ptr<tib::key_table> s_vi_movement_bindings;
+static binding_table s_current_table = emacs_table;
+static bool s_current_replace = false;
 
 //------------------------------------------------------------------------------
 static std::shared_ptr<tib::key_table> get_mouse_bindings();
@@ -437,7 +441,7 @@ extern "C" int32 input_available_hook(void)
 
         // Any unread input available from stdin?
         // Passing -1 returns the current timeout without changing it.  The
-        // timeout is in microseconds (µsec) so divide by 1000 for milliseconds.
+        // timeout is in microseconds so divide by 1000 for milliseconds.
         const int32 timeout = rl_set_keyboard_input_timeout(-1);
         if (s_direct_input->available(timeout > 0 ? timeout / 1000 : 0))
         {
@@ -974,6 +978,35 @@ const char* get_last_prompt()
 }
 
 //------------------------------------------------------------------------------
+static bool s_suppress_mode_string = false;
+
+//------------------------------------------------------------------------------
+// Sets the left text to the editing mode string (if any) followed by the last
+// line of the prompt.
+void refresh_prompt_mode_string()
+{
+    if (!g_tib)
+        return;
+
+    static str_moveable s_left;
+    s_left.clear();
+    if (!s_suppress_mode_string)
+    {
+        // Strip the RL_PROMPT_START_IGNORE and RL_PROMPT_END_IGNORE markers.
+        if (const char* mode = get_editing_mode_string())
+        {
+            for (; *mode; ++mode)
+            {
+                if (*mode != RL_PROMPT_START_IGNORE && *mode != RL_PROMPT_END_IGNORE)
+                    s_left.concat(mode, 1);
+            }
+        }
+    }
+    s_left.concat(g_prompt.c_str(), g_prompt.length());
+    g_tib->set_left_text(s_left.c_str(), uint16_t(min<uint32>(cell_count(s_left.c_str()), tib::int16_max)));
+}
+
+//------------------------------------------------------------------------------
 void init_prompt(const str_base& prompt, const str_base& rprompt)
 {
 // TODO-TIB: keep track of the prompt pieces better; set_left_text can't handle wrapping.
@@ -985,7 +1018,7 @@ void init_prompt(const str_base& prompt, const str_base& rprompt)
     g_prompt_prefix.concat(prompt.c_str(), int32(last_line - prompt.c_str()));
     g_prompt = last_line;
     g_rprompt.concat(rprompt.c_str(), rprompt.length());
-    g_tib->set_left_text(g_prompt.c_str(), uint16_t(min<uint32>(cell_count(g_prompt.c_str()), tib::int16_max)));
+    refresh_prompt_mode_string();
     g_tib->set_right_text(g_rprompt.c_str(), cell_count(g_rprompt.c_str()));
 
 #if 0
@@ -1473,14 +1506,37 @@ void load_user_inputrc(const char* state_dir, bool no_user)
 //------------------------------------------------------------------------------
 static std::shared_ptr<tib::key_table> get_key_table(int table)
 {
-    std::shared_ptr<tib::key_table> t;
     switch (table)
     {
     case emacs_table:
         return s_emacs_standard_bindings;
+    case vi_insertion_table:
+        return s_vi_insertion_bindings;
+    case vi_movement_table:
+        return s_vi_movement_bindings;
     default:
         return nullptr;
     }
+}
+
+//------------------------------------------------------------------------------
+// Replace mode overlays the vi insertion table, so control keys fall through
+// to the vi insertion bindings.
+static std::shared_ptr<tib::key_table> get_vi_replace_bindings()
+{
+    static std::shared_ptr<tib::key_table> s_bindings;
+    if (!s_bindings)
+    {
+        s_bindings = std::make_shared<tib::key_table>();
+        s_bindings->add("%s", tib::binding_target_func("vi-overstrike"), true);
+        s_bindings->add("\x08", tib::binding_target_func("vi-overstrike-delete"));
+        s_bindings->add("\x7f", tib::binding_target_func("vi-overstrike-delete"));
+        if (const char* esc = get_bindable_esc())
+            s_bindings->add(esc, tib::binding_target_func("vi-movement-mode"));
+        else
+            s_bindings->add("\x1b", tib::binding_target_func("vi-movement-mode"));
+    }
+    return s_bindings;
 }
 
 //------------------------------------------------------------------------------
@@ -1530,13 +1586,17 @@ static void clink_bind_translated(int is_macro, const char* keys, int keys_len, 
 //------------------------------------------------------------------------------
 extern "C" void clink_bind_translated(int is_macro, const char* keys, int keys_len, const char* target, int table)
 {
+    if (!get_key_table(table))
+        return;
     clink_bind_translated(is_macro, keys, keys_len, target, get_key_table(table));
 }
 
 //------------------------------------------------------------------------------
-extern "C" void set_key_table(int table)
+static void set_key_table(binding_table table, bool replace_mode)
 {
     std::shared_ptr<tib::key_table> t = get_key_table(table);
+    if (!t)
+        return;
 
     if (!s_main_bindings_handle)
     {
@@ -1545,15 +1605,95 @@ extern "C" void set_key_table(int table)
         s_main_bindings_handle = g_tib->add_bindings(s_main_bindings);
     }
 
+    // Later tables have priority.
     s_main_bindings->clear();
     s_main_bindings->emplace_back(std::move(t));
+    if (replace_mode)
+        s_main_bindings->emplace_back(get_vi_replace_bindings());
     s_main_bindings->emplace_back(get_mouse_bindings());
+    s_current_table = table;
+    s_current_replace = replace_mode;
+
+    if (g_tib)
+        g_tib->set_overwrite_mode(g_tib->get_overwrite_mode()); // Refresh cursor style.
+}
+
+//------------------------------------------------------------------------------
+void set_key_table(binding_table table)
+{
+    set_key_table(table, false);
+}
+
+//------------------------------------------------------------------------------
+// Returns the binding_table for a Readline keymap name, or -1 if the name isn't
+// supported.
+int32 keymap_name_to_table(const char* name)
+{
+    if (!name)
+        return -1;
+    if (stricmp(name, "emacs") == 0 || stricmp(name, "emacs-standard") == 0)
+        return emacs_table;
+    if (stricmp(name, "vi") == 0 || stricmp(name, "vi-move") == 0 || stricmp(name, "vi-command") == 0)
+        return vi_movement_table;
+    if (stricmp(name, "vi-insert") == 0)
+        return vi_insertion_table;
+    return -1;
+}
+
+//------------------------------------------------------------------------------
+// Looks up a key sequence in the specified key table (rather than the current
+// one).
+tib::resolved_binding lookup_keyseq_in_table(binding_table table, const char* keyseq, size_t len)
+{
+    if (!g_tib || !get_key_table(table))
+        return {};
+
+    if (table == s_current_table && !s_current_replace)
+        return g_tib->lookup_keyseq(tib::root_bindings, keyseq, len);
+
+    // Temporarily swap in the requested table.
+    const auto saved_table = s_current_table;
+    const bool saved_replace = s_current_replace;
+    set_key_table(table, false);
+    tib::resolved_binding resolved = g_tib->lookup_keyseq(tib::root_bindings, keyseq, len);
+    set_key_table(saved_table, saved_replace);
+    return resolved;
 }
 
 //------------------------------------------------------------------------------
 extern "C" int get_key_table(void)
 {
-    return emacs_table;
+    return s_current_table;
+}
+
+//------------------------------------------------------------------------------
+// Selects the key table for the current editing mode and vi keymap.
+void select_editing_key_table(bool force=false)
+{
+    if (!g_tib)
+        return;
+
+    binding_table table = emacs_table;
+    bool replace_mode = false;
+
+    if (is_vi_editing_mode())
+    {
+        switch (get_vi_keymap())
+        {
+        case vi_keymap::command:
+            table = vi_movement_table;
+            break;
+        case vi_keymap::replace:
+            replace_mode = true;
+            __fallthrough;
+        default:
+            table = vi_insertion_table;
+            break;
+        }
+    }
+
+    if (table != s_current_table || force)
+        set_key_table(table, replace_mode);
 }
 
 //------------------------------------------------------------------------------
@@ -1611,11 +1751,8 @@ static void clink_bind(const char* keyseq, const char* target, std::shared_ptr<t
 //------------------------------------------------------------------------------
 extern "C" void clink_bind(const char* keyseq, const char* target, int table)
 {
-#ifdef TIB_TODO
-#else
-    if (table != emacs_table)
+    if (!get_key_table(table))
         return;
-#endif
     clink_bind(keyseq, target, get_key_table(table));
 }
 
@@ -1652,11 +1789,8 @@ out:
 //------------------------------------------------------------------------------
 extern "C" void clink_bind_macro(const char* keyseq, const char* target, int table)
 {
-#ifdef TIB_TODO
-#else
-    if (table != emacs_table)
+    if (!get_key_table(table))
         return;
-#endif
     clink_bind_macro(keyseq, target, get_key_table(table));
 }
 
@@ -1674,11 +1808,8 @@ static void clink_bind_list(const two_strings* list, std::shared_ptr<tib::key_ta
 //------------------------------------------------------------------------------
 extern "C" void clink_bind_list(const two_strings* list, int table)
 {
-#ifdef TIB_TODO
-#else
-    if (table != emacs_table)
+    if (!get_key_table(table))
         return;
-#endif
     clink_bind_list(list, get_key_table(table));
 }
 
@@ -1726,10 +1857,10 @@ static void init_emacs_standard_binds(bool force=false)
         // META KEY SEQUENCES
         { "\\M-\\C-g",      "abort" },                  // Alt-Ctrl-G
         { "\\M-\\C-h",      "backward-kill-word" },     // Alt-Ctrl-H
-        // { "\\M-\\C-i",      "tab-insert" },             // Alt-Ctrl-I
-        // { "\\M-\\C-j",      "vi-editing-mode" },        // Alt-Ctrl-J
+        { "\\M-\\C-i",      "tab-insert" },             // Alt-Ctrl-I
+        { "\\M-\\C-j",      "vi-editing-mode" },        // Alt-Ctrl-J
         { "\\M-\\C-l",      "clear-display" },          // Alt-Ctrl-L
-        // { "\\M-\\C-m",      "vi-editing-mode" },        // Alt-Ctrl-M
+        { "\\M-\\C-m",      "vi-editing-mode" },        // Alt-Ctrl-M
         { "\\M-\\C-r",      "revert-line" },            // Alt-Ctrl-R
         { "\\M-\\C-y",      "yank-nth-arg" },           // Alt-Ctrl-Y
         { "\\M-\\C-[",      "complete" },               // Alt-ESC / ESC,ESC
@@ -1842,6 +1973,163 @@ static void init_emacs_standard_binds(bool force=false)
 
     s_emacs_standard_bindings->add("%s", tib::binding_target_func("self-insert"), true);
     clink_bind_list(emacs_standard_binds, emacs_table);
+}
+
+//------------------------------------------------------------------------------
+// Mirrors vi_movement_keymap in vi_keymap.c.
+static void init_vi_movement_binds(bool force=false)
+{
+    if (s_vi_movement_bindings && !force)
+        return;
+
+    static constexpr const char* const vi_movement_binds[][2] = {
+        { "\\C-d",          "vi-eof-maybe" },
+        { "\\C-e",          "emacs-editing-mode" },
+        { "\\C-g",          "abort" },
+        { "\\C-h",          "backward-char" },
+        { "\\C-j",          "accept-line" },
+        { "\\C-k",          "kill-line" },
+        { "\\C-m",          "accept-line" },
+        { "\\C-n",          "next-history" },
+        { "\\C-p",          "previous-history" },
+        { "\\C-q",          "quoted-insert" },
+        { "\\C-r",          "reverse-search-history" },
+        { "\\C-s",          "forward-search-history" },
+        { "\\C-t",          "transpose-chars" },
+        { "\\C-u",          "unix-line-discard" },
+        { "\\C-v",          "quoted-insert" },
+        { "\\C-w",          "vi-unix-word-rubout" },
+        { "\\C-y",          "yank" },
+        { "\\C-_",          "vi-undo" },
+        { " ",              "forward-char" },
+        { "#",              "insert-comment" },
+        { "$",              "end-of-line" },
+        { "%",              "vi-match" },
+        { "&",              "vi-tilde-expand" },
+        { "*",              "vi-complete" },
+        { "+",              "next-history" },
+        { ",",              "vi-char-search" },
+        { "-",              "previous-history" },
+        { ".",              "vi-redo" },
+        { "/",              "vi-search" },
+        { "0",              "beginning-of-line" },
+        { "1",              "vi-arg-digit" },
+        { "2",              "vi-arg-digit" },
+        { "3",              "vi-arg-digit" },
+        { "4",              "vi-arg-digit" },
+        { "5",              "vi-arg-digit" },
+        { "6",              "vi-arg-digit" },
+        { "7",              "vi-arg-digit" },
+        { "8",              "vi-arg-digit" },
+        { "9",              "vi-arg-digit" },
+        { ";",              "vi-char-search" },
+        { "=",              "vi-complete" },
+        { "?",              "vi-search" },
+        { "A",              "vi-append-eol" },
+        { "B",              "vi-prev-word" },
+        { "C",              "vi-change-to" },
+        { "D",              "vi-delete-to" },
+        { "E",              "vi-end-word" },
+        { "F",              "vi-char-search" },
+        { "G",              "vi-fetch-history" },
+        { "I",              "vi-insert-beg" },
+        { "N",              "vi-search-again" },
+        { "P",              "vi-put" },
+        { "R",              "vi-replace" },
+        { "S",              "vi-subst" },
+        { "T",              "vi-char-search" },
+        { "U",              "revert-line" },
+        { "W",              "vi-next-word" },
+        { "X",              "vi-rubout" },
+        { "Y",              "vi-yank-to" },
+        { "\\\\",           "vi-complete" },
+        { "^",              "vi-first-print" },
+        { "_",              "vi-yank-arg" },
+        { "`",              "vi-goto-mark" },
+        { "a",              "vi-append-mode" },
+        { "b",              "vi-prev-word" },
+        { "c",              "vi-change-to" },
+        { "d",              "vi-delete-to" },
+        { "e",              "vi-end-word" },
+        { "f",              "vi-char-search" },
+        { "h",              "backward-char" },
+        { "i",              "vi-insertion-mode" },
+        { "j",              "next-history" },
+        { "k",              "previous-history" },
+        { "l",              "forward-char" },
+        { "m",              "vi-set-mark" },
+        { "n",              "vi-search-again" },
+        { "p",              "vi-put" },
+        { "r",              "vi-change-char" },
+        { "s",              "vi-subst" },
+        { "t",              "vi-char-search" },
+        { "u",              "vi-undo" },
+        { "w",              "vi-next-word" },
+        { "x",              "vi-delete" },
+        { "y",              "vi-yank-to" },
+        { "|",              "vi-column" },
+        { "~",              "vi-change-case" },
+        {}
+    };
+
+    if (!s_vi_movement_bindings)
+        s_vi_movement_bindings = std::make_shared<tib::key_table>();
+    else
+        s_vi_movement_bindings->clear();
+
+    clink_bind_list(vi_movement_binds, vi_movement_table);
+}
+
+//------------------------------------------------------------------------------
+// Mirrors vi_insertion_keymap in vi_keymap.c.
+static void init_vi_insertion_binds(bool force=false)
+{
+    if (s_vi_insertion_bindings && !force)
+        return;
+
+    static constexpr const char* const vi_insertion_binds[][2] = {
+        { "\\C-a",          "self-insert" },
+        { "\\C-b",          "self-insert" },
+        { "\\C-c",          "self-insert" },
+        { "\\C-d",          "vi-eof-maybe" },
+        { "\\C-e",          "self-insert" },
+        { "\\C-f",          "self-insert" },
+        { "\\C-g",          "self-insert" },
+        { "\\C-h",          "backward-delete-char" },
+        { "\\C-i",          "complete" },
+        { "\\C-j",          "accept-line" },
+        { "\\C-k",          "self-insert" },
+        { "\\C-l",          "self-insert" },
+        { "\\C-m",          "accept-line" },
+        { "\\C-n",          "menu-complete" },
+        { "\\C-o",          "self-insert" },
+        { "\\C-p",          "menu-complete-backward" },
+        { "\\C-q",          "self-insert" },
+        { "\\C-r",          "reverse-search-history" },
+        { "\\C-s",          "forward-search-history" },
+        { "\\C-t",          "transpose-chars" },
+        { "\\C-u",          "unix-line-discard" },
+        { "\\C-v",          "quoted-insert" },
+        { "\\C-w",          "vi-unix-word-rubout" },
+        { "\\C-x",          "self-insert" },
+        { "\\C-y",          "yank" },
+        { "\\C-z",          "self-insert" },
+        { "\\e",            "vi-movement-mode" },
+        { "\\C-\\\\",       "self-insert" },
+        { "\\C-]",          "self-insert" },
+        { "\\C-^",          "self-insert" },
+        { "\\C-_",          "vi-undo" },
+        { "\\C-?",          "backward-delete-char" },
+        {}
+    };
+
+    if (!s_vi_insertion_bindings)
+        s_vi_insertion_bindings = std::make_shared<tib::key_table>();
+    else
+        s_vi_insertion_bindings->clear();
+
+    s_vi_insertion_bindings->add("%s", tib::binding_target_func("self-insert"), true);
+    clink_bind_list(vi_insertion_binds, vi_insertion_table);
 }
 
 //------------------------------------------------------------------------------
@@ -2021,10 +2309,8 @@ static void save_restore_initial_state(const bool restore)
     if (restore)
     {
         init_emacs_standard_binds(true/*force*/);
-#ifdef TIB_TODO
         init_vi_movement_binds(true/*force*/);
         init_vi_insertion_binds(true/*force*/);
-#endif
     }
 
     // Config variables.
@@ -2036,7 +2322,7 @@ static void save_restore_initial_state(const bool restore)
         { &_rl_bell_preference                          },  // "bell-style"
         { &_rl_bind_stty_chars                          },  // "bind-tty-special-chars"
         { &rl_blink_matching_paren                      },  // "blink-matching-paren"
-        //{ &rl_byte_oriented                             },  // "byte-oriented"
+        // { &rl_byte_oriented                             },  // "byte-oriented"
         { &_rl_colored_completion_prefix                },  // "colored-completion-prefix"
         { &_rl_colored_stats                            },  // "colored-stats"
         { &rl_completion_auto_query_items               },  // "completion-auto-query-items"
@@ -2057,7 +2343,7 @@ static void save_restore_initial_state(const bool restore)
         { &_rl_history_point_at_end_of_anchored_search  },  // "history-point-at-end-of-anchored-search"
         { &_rl_history_point_at_end_of_substring_search },  // "history-point-at-end-of-substring-search"
         { &_rl_history_preserve_point                   },  // "history-preserve-point"
-        //{ nullptr                                       },  // "history-size"
+        // { nullptr                                       },  // "history-size"
         { &_rl_horizontal_scroll_mode                   },  // "horizontal-scroll-mode"
         // { &_rl_meta_flag                                },  // "input-meta"
         { &_rl_keyseq_timeout                           },  // "keyseq-timeout"
@@ -2104,7 +2390,7 @@ static void save_restore_initial_state(const bool restore)
         { &_rl_comment_begin                            },  // "comment-begin"
         { &_rl_emacs_mode_str                           },  // "emacs-mode-string"
         { &_rl_isearch_terminators                      },  // "isearch-terminators"
-        //{ nullptr                                       },  // "keymap"
+        // { nullptr                                       },  // "keymap"
         { &_rl_vi_cmd_mode_str                          },  // "vi-cmd-mode-string"
         { &_rl_vi_ins_mode_str                          },  // "vi-ins-mode-string"
     };
@@ -2190,6 +2476,8 @@ void initialise_readline(bool no_user)
 
         init_readline_hooks();
         init_emacs_standard_binds();
+        init_vi_movement_binds();
+        init_vi_insertion_binds();
 
         // Clink manages showing and hiding the cursor; tib should not.
         tib::g_show_hide_cursor = false;
@@ -2243,7 +2531,7 @@ void initialise_readline(bool no_user)
         { "\\M-f",          "forward-word" },            // alt-f (because of suggestions)
         { "\\M-g",          "glob-complete-word" },      // alt-g
         { "\\eOP",          "win-cursor-forward" },      // F1
-        //{ "\\eOQ",          "win-copy-up-to-char" },     // F2 (superseded by F2 for toggle suggestion list)
+        // { "\\eOQ",          "win-copy-up-to-char" },     // F2 (superseded by F2 for toggle suggestion list)
         { "\\eOR",          "win-copy-up-to-end" },      // F3
         { "\\eOS",          "win-delete-up-to-char" },   // F4
         { "\\e[15~",        "previous-history" },        // F5
@@ -2339,7 +2627,6 @@ void initialise_readline(bool no_user)
         {}
     };
 
-#ifdef TIB_TODO
     static constexpr const char* const vi_insertion_key_binds[][2] = {
         { "\\M-\\C-i",      "tab-insert" },              // alt-ctrl-i
         { "\\M-\\C-j",      "emacs-editing-mode" },      // alt-ctrl-j
@@ -2370,7 +2657,6 @@ void initialise_readline(bool no_user)
         { "\\M-\\C-m",      "emacs-editing-mode" },      // alt-ctrl-m
         {}
     };
-#endif
 
 #ifdef DEBUG
     static constexpr const char* const temporary_R_and_D[][2] = {
@@ -2392,13 +2678,9 @@ void initialise_readline(bool no_user)
         // do anything by itself (except in vi mode, where there's a hack to
         // make ESC + timeout drop into vi command mode).
         clink_bind("\\M-\\C-["/*alt-ctrl-[*/, nullptr, emacs_table);
-#ifdef TIB_TODO
         clink_bind("\\e", nullptr, vi_insertion_table);
-#endif
         clink_bind(bindableEsc, "clink-reset-line", emacs_table);
-#ifdef TIB_TODO
         clink_bind(bindableEsc, "vi-movement-mode", vi_insertion_table);
-#endif
         if (g_default_bindings.get() == 0/*bash*/)
         {
             str<16> tmp;
@@ -2423,13 +2705,10 @@ void initialise_readline(bool no_user)
     clink_bind("]", nullptr, emacs_table);
     clink_bind("}", nullptr, emacs_table);
 
-// TODO-TIB: vi modes.
-#ifdef TIB_TODO
     clink_bind_list(general_key_binds, vi_insertion_table);
     clink_bind_list(general_key_binds, vi_movement_table);
     clink_bind_list(vi_insertion_key_binds, vi_insertion_table);
     clink_bind_list(vi_movement_key_binds, vi_movement_table);
-#endif
 
     // Finally, load the inputrc file.
     load_user_inputrc(state_dir, no_user);
@@ -2441,13 +2720,14 @@ void initialise_readline(bool no_user)
         clink_bind(")", "insert-close", emacs_table);
         clink_bind("]", "insert-close", emacs_table);
         clink_bind("}", "insert-close", emacs_table);
+        clink_bind(")", "insert-close", vi_insertion_table);
+        clink_bind("]", "insert-close", vi_insertion_table);
+        clink_bind("}", "insert-close", vi_insertion_table);
     }
 
     // Override the effect of any 'set keymap' assignments in the inputrc file.
-    // This mimics what rl_initialize() does.
-    rl_set_keymap_from_edit_mode();
+    select_editing_key_table(true/*force*/);
 
-    set_key_table(emacs_table);
     g_tib->set_read_parameter_base_bindings(get_read_parameter_base_binds());
 }
 
@@ -2576,13 +2856,7 @@ bool rl_module::translate(const char* seq, int32 len, str_base& out)
                 return true;
         }
     }
-#ifdef TIB_TODO
-    else if (RL_ISSTATE(RL_SIMPLE_INPUT_STATES) ||
-             rl_is_insert_next_callback_pending() ||
-             is_char_reader_active())
-#else
     else if (is_quoted_insert_pending())
-#endif
     {
         if (is_bindable_esc(seq, len))
         {
@@ -2684,27 +2958,11 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool redispl
     rollback<bool> dmncr(g_display_manager_no_comment_row, transient || g_display_manager_no_comment_row);
 
     // Update the prompt.
-    if (transient)
-    {
-        // Make sure no mode strings in the transient prompt.
-#ifdef TIB_TODO
-        rollback<char*> ems(_rl_emacs_mode_str, const_cast<char*>(""));
-        rollback<char*> vims(_rl_vi_ins_mode_str, const_cast<char*>(""));
-        rollback<char*> vcms(_rl_vi_cmd_mode_str, const_cast<char*>(""));
-        rollback<int32> eml(_rl_emacs_modestr_len, 0);
-        rollback<int32> viml(_rl_vi_ins_modestr_len, 0);
-        rollback<int32> vcml(_rl_vi_cmd_modestr_len, 0);
-        rollback<int32> mml(_rl_mark_modified_lines, 0);
-#endif
-        fixup_prompt(m_rl_prompt);
-        fixup_rprompt(m_rl_rprompt);
-    }
-    else
-    {
-// TODO-TIB: expand prompt and inject mode string.
-        fixup_prompt(m_rl_prompt);
-        fixup_rprompt(m_rl_rprompt);
-    }
+    fixup_prompt(m_rl_prompt);
+    fixup_rprompt(m_rl_rprompt);
+
+    // Make sure no mode strings in the transient prompt.
+    s_suppress_mode_string = transient;
 
     init_prompt(m_rl_prompt, m_rl_rprompt);
 
@@ -2768,6 +3026,8 @@ bool rl_module::is_showing_argmatchers()
 void rl_module::initialise()
 {
     init_emacs_standard_binds();
+    init_vi_movement_binds();
+    init_vi_insertion_binds();
 }
 
 //------------------------------------------------------------------------------
@@ -2899,6 +3159,7 @@ void rl_module::on_begin_line(const context& context)
     rl_set_rprompt(m_rl_rprompt.length() ? m_rl_rprompt.c_str() : nullptr);
     rl_callback_handler_install(m_rl_prompt.c_str(), handler);
 #else
+    s_suppress_mode_string = false;
     init_prompt(m_rl_prompt, m_rl_rprompt);
     force_redisplay_readline();
     display_readline();
@@ -2915,7 +3176,7 @@ void rl_module::on_begin_line(const context& context)
 
 #ifndef TIB_TODO
     g_tib->initialize();
-    set_key_table(emacs_table);
+    vi_on_begin_line();
     g_tib->set_border(nullptr);
     // g_tib->set_border(&tib::c_light_border);
     g_tib->set_max_width(tib::int16_max);
@@ -2977,11 +3238,16 @@ void rl_module::on_end_line()
     if (!m_done)
         done(g_tib->get_text().c_str());
 
+    vi_on_end_line();
+
 #ifdef DEBUG
     ignore_column_in_uninit_display_readline();
 #endif
 
     uninit_display_readline();
+
+    // Restore cursor.
+    g_terminal->write(tib::c_normal_cursor, strlen(tib::c_normal_cursor));
 
 // TODO-TIB: ?
     m_active = false;
@@ -3121,7 +3387,6 @@ rl_module::dispatch_status rl_module::dispatch_key(uint8 key, const context& con
     {
         end_prompt(false);
         reset_cached_font(); // Force discarding cached font info.
-        readline_internal_teardown(true);
 
         // Force a new edit line so scripts can be reloaded.
         if (!was_force_reload_scripts)

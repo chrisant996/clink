@@ -19,6 +19,7 @@
 #include "suggestions.h"
 #include "recognizer.h"
 #include "hinter.h"
+#include "rl/rl_vi_mode.h"
 
 #ifdef DEBUG
 #include "ellipsify.h"
@@ -1150,6 +1151,8 @@ void line_editor_impl::do_display(tib::editor_context& ctx)
 //------------------------------------------------------------------------------
 bool line_editor_impl::on_dispatch(tib::editor_context& ctx, const char* name)
 {
+    if (vi_on_dispatch(ctx, name))
+        return true;
     return luafunc_hook_func(name);
 }
 
@@ -1157,6 +1160,16 @@ bool line_editor_impl::on_dispatch(tib::editor_context& ctx, const char* name)
 void line_editor_impl::on_dispatched(tib::editor_context& ctx, const char* name)
 {
     last_command_hook_func(!!name);
+    vi_on_dispatched(ctx, name);
+}
+
+//------------------------------------------------------------------------------
+void line_editor_impl::on_cursor_emphasis(bool& emphasize)
+{
+    // tib doesn't know about VI mode (at least not yet), so override its
+    // emphasis decision per VI mode.
+    emphasize = (g_tib->get_overwrite_mode() ||
+                 (is_vi_editing_mode() && (get_vi_keymap() == vi_keymap::command)));
 }
 
 //------------------------------------------------------------------------------

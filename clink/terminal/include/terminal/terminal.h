@@ -14,7 +14,7 @@ class input_idle;
 class tib_terminal_bridge;
 
 //------------------------------------------------------------------------------
-enum class bell_preference { none, visible, audible };
+enum class bell_preference { none, audible, visible };
 
 //------------------------------------------------------------------------------
 extern tib_terminal_bridge* g_terminal;
@@ -29,6 +29,7 @@ bool                init_terminal(terminal_in* in, terminal_out* out);
 bool                uninit_terminal();
 void                terminal_discover_config(terminal_in* in);
 bool                terminal_has_synchronize_output();
+extern "C" char*    tgetstr(const char* name, char** out);
 
 //------------------------------------------------------------------------------
 const char*         find_key_name(const char* keyseq, int32& len, int32& eqclass, int32& order);
@@ -117,6 +118,7 @@ private:
                         tib_terminal_bridge(bool cursor_visibility);
                         tib_terminal_bridge(terminal_in* in, terminal_out* out);
     void                init(bool cursor_visibility);
+    void                init_caps();
     void                apply_top_target();
 
 private:
@@ -126,6 +128,9 @@ private:
     terminal_out*       m_old_out = nullptr;
     bool                m_screen_owned = false;
     bool                m_inout_owned = false;
+
+    const char*         m_visible_bell = nullptr;
+    size_t              m_visible_bell_len = 0;
 
     // Shared by all tib targets, independently of Clink's module routing.
 // REVIEW: is this more like "m_target_stack"?

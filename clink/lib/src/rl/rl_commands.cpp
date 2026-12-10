@@ -8,6 +8,7 @@
 #include "popup.h"
 #include "editor_module.h"
 #include "rl_commands.h"
+#include "rl_vi_mode.h"
 #include "doskey.h"
 #include "textlist_impl.h"
 #include "history_db.h"
@@ -47,6 +48,8 @@ extern int32 find_streqn (const char *a, const char *b, int32 n);
 }
 
 #include <tib.h>
+
+#include <functional>
 
 #ifdef DEBUG
 #include <core/assert_improved.h>
@@ -412,6 +415,7 @@ history_infos::~history_infos()
     free(m_infos);
     if (m_restore)
     {
+#ifdef TIB_TODO
         if (m_saved_line)
         {
             assert(!rl_undo_list);
@@ -424,6 +428,7 @@ history_infos::~history_infos()
             }
         }
         else
+#endif
         {
             history_list* list = history_list::get();
             replace_from_history(list->get_index());
@@ -526,9 +531,11 @@ popup_results history_infos::activate_history_text_list(bool win_history)
 //------------------------------------------------------------------------------
 void history_infos::discard()
 {
+#ifdef TIB_TODO
     if (m_saved_line)
         _rl_free_undo_list(static_cast<UNDO_LIST*>(m_saved_line->data));
     _rl_free_history_entry(m_saved_line);
+#endif
     m_saved_line = nullptr;
     m_saved_point = -1;
     m_restore = false;
@@ -597,16 +604,7 @@ int32_t clink_accept_line(tib::editor_context& ctx, int32_t key, const char* nam
 
     ctx.set_done();
 
-#ifdef TIB_TODO
-#if defined (VI_MODE)
-    if (rl_editing_mode == vi_mode)
-    {
-        _rl_vi_done_inserting();
-        if (_rl_vi_textmod_command(_rl_vi_last_command) == 0)
-            _rl_vi_reset_last ();
-    }
-#endif /* VI_MODE */
-#endif
+    vi_on_accept_line(ctx);
 
     end_prompt(-1/*crlf*/);
     return 0;
@@ -1634,6 +1632,65 @@ static int32_t do_noninc_search_history(tib::editor_context& ctx, bool reverse) 
 }
 
 //------------------------------------------------------------------------------
+// Vi search accepts an empty search string to repeat the previous search, and
+// leaves the cursor at the beginning of the line.
+template<bool reverse>
+static int32_t vi_search_accept(tib::editor_context& ctx, int32_t, const char*, const tib::resolved_binding*) noexcept
+{
+    tib::cstring search_string;
+    if (!ctx.accept_read_parameter(search_string))
+    {
+        tib::ding();
+        return 0;
+    }
+
+    const auto count = reverse ? -1 : 1;
+    if (do_search_history(ctx, count, history_search_mode::noninc, search_string.empty() ? nullptr : &search_string))
+    {
+        ctx.set_caret(0);
+        ctx.set_mark(tib::textpos_t(ctx.get_length()));
+    }
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+int32 vi_noninc_search(tib::editor_context& ctx, bool reverse, char prompt_char)
+{
+    static const tib::editor_command c_commands[] =
+    {
+        { "readstr-ding-cancel", readstr_ding_cancel },
+        { "vi-search-reverse-accept", vi_search_accept<true> },
+        { "vi-search-forward-accept", vi_search_accept<false> },
+    };
+
+    auto bindings = std::make_shared<tib::key_table>();
+    const auto accept = tib::binding_target_func(reverse ? "vi-search-reverse-accept" : "vi-search-forward-accept");
+    bindings->add("\r", accept);
+    bindings->add("\n", accept);
+
+    auto tables = std::make_shared<tib::key_table_list>();
+    tables->push_back(std::move(bindings));
+    auto request = std::make_shared<tib::parameter_request>();
+    request->prompt.set(&prompt_char, 1);
+    request->bindings = std::move(tables);
+    request->set_commands(c_commands);
+    if (!ctx.start_read_parameter(request))
+        tib::ding();
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+int32 vi_noninc_search_again(tib::editor_context& ctx, bool reverse)
+{
+    if (do_search_history(ctx, reverse ? -1 : 1, history_search_mode::noninc))
+    {
+        ctx.set_caret(0);
+        ctx.set_mark(tib::textpos_t(ctx.get_length()));
+    }
+    return 0;
+}
+
+//------------------------------------------------------------------------------
 static int32 s_saved_history = -1; // History number to fetch at the next prompt.
 bool has_saved_history()
 {
@@ -1793,7 +1850,12 @@ int32_t fetch_history(tib::editor_context& ctx, int32_t key, const char* name, c
 
     if (index < 0 || index >= list->length())
     {
-        // TODO-VI: in vi mode, just ding if the index is out of range.
+        // In vi mode, just ding if the index is out of range.
+        if (is_vi_editing_mode())
+        {
+            tib::ding();
+            return 0;
+        }
         index = 0;
     }
 
@@ -3076,7 +3138,7 @@ int32_t yank(tib::editor_context& ctx, int32_t key, const char* name, const tib:
 }
 
 //------------------------------------------------------------------------------
-static int32_t do_yank_arg(tib::editor_context& ctx, int32_t count, int32_t history_skip) noexcept
+static int32_t do_yank_arg(tib::editor_context& ctx, int32_t count, int32_t history_skip, const std::function<void()>* before_insert=nullptr) noexcept
 {
     history_list* list = history_list::get();
     const char* line = list->get_line(list->get_index() - history_skip - 1);
@@ -3096,10 +3158,18 @@ static int32_t do_yank_arg(tib::editor_context& ctx, int32_t count, int32_t hist
 
     ctx.begin_undo_group();
     ctx.set_mark(ctx.get_caret());
+    if (before_insert && *before_insert)
+        (*before_insert)();
     ctx.insert_text(arg);
     ctx.end_undo_group();
     free(arg);
     return 0;
+}
+
+//------------------------------------------------------------------------------
+int32 vi_do_yank_arg(tib::editor_context& ctx, int32 count, const std::function<void()>& before_insert)
+{
+    return do_yank_arg(ctx, count, 0, &before_insert);
 }
 
 //------------------------------------------------------------------------------

@@ -251,6 +251,59 @@ static int32 expand_tilde(lua_State* state)
 }
 
 //------------------------------------------------------------------------------
+static const char* __get_rl_variable_value(const char* name)
+{
+    if (_stricmp(name, "keymap") == 0)
+    {
+        switch (get_key_table())
+        {
+        case emacs_table:           return "emacs";
+        case vi_movement_table:     return "vi";
+        case vi_insertion_table:    return "vi-insert";
+        }
+        return "none";
+    }
+
+    return rl_variable_value(name);
+}
+
+//------------------------------------------------------------------------------
+static int32 __set_rl_variable_value(const char* name, const char* value)
+{
+    if (_stricmp(name, "keymap") == 0)
+    {
+        static const struct { const char* name; binding_table table; } c_keymaps[] =
+        {
+            { "emacs",          emacs_table },
+            { "emacs-standard", emacs_table },
+            { "emacs-meta",     emacs_table },
+            { "vi",             vi_movement_table },
+            { "vi-move",        vi_movement_table },
+            { "vi-command",     vi_movement_table },
+            { "vi-insert",      vi_insertion_table },
+        };
+
+        for (const auto& k : c_keymaps)
+        {
+            if (_stricmp(k.name, value) == 0)
+            {
+                set_key_table(k.table);
+                return 0;
+            }
+        }
+
+        return 1;
+    }
+
+    const int32 r = rl_variable_bind(name, value);
+
+    // TODO-TIB: quick hack for now.
+    g_bell_preference = static_cast<bell_preference>(_rl_bell_preference);
+
+    return r;
+}
+
+//------------------------------------------------------------------------------
 /// -name:  rl.getvariable
 /// -ver:   1.1.6
 /// -arg:   name:string
@@ -263,7 +316,7 @@ static int32 get_rl_variable(lua_State* state)
     if (!name)
         return 0;
 
-    const char* rl_cvar = rl_variable_value(name);
+    const char* rl_cvar = __get_rl_variable_value(name);
     if (rl_cvar == nullptr)
         return 0;
 
@@ -292,19 +345,13 @@ static int32 set_rl_variable(lua_State* state)
     if (!name || !value)
         return 0;
 
-    const char* rl_cvar = rl_variable_value(name);
+    const char* rl_cvar = __get_rl_variable_value(name);
     if (rl_cvar == nullptr)
         return 0;
 
-    int32 failed = rl_variable_bind(name, value);
-
-// TODO-TIB: quick hack for now.
-    g_bell_preference = static_cast<bell_preference>(_rl_bell_preference);
+    const int32 failed = __set_rl_variable_value(name, value);
 
     lua_pushboolean(state, !failed);
-
-// TODO-TIB: quick hack for now.
-    g_bell_preference = static_cast<bell_preference>(_rl_bell_preference);
 
     return 1;
 }
@@ -381,9 +428,9 @@ static int32 get_rl_binding(lua_State* state)
     if (!_key)
         return 0;
 
-#ifdef TIB_TODO
-    Keymap map = keymap ? rl_get_keymap_by_name(keymap) : rl_get_keymap();
-#endif
+    const int32 table = keymap ? keymap_name_to_table(keymap) : get_key_table();
+    if (table < 0)
+        return 0;
 
     tib::resolved_binding resolved;
 
@@ -399,7 +446,7 @@ static int32 get_rl_binding(lua_State* state)
             return 0;
         }
 
-        resolved = g_tib->lookup_keyseq(tib::root_bindings, keyseq, keylen);
+        resolved = lookup_keyseq_in_table(binding_table(table), keyseq, keylen);
         free(keyseq);
     }
 
@@ -505,9 +552,12 @@ static int32 set_rl_binding(lua_State* state)
     if (!_key || !binding)
         return 0;
 
-#ifdef TIB_TODO
-    Keymap map = keymap ? rl_get_keymap_by_name(keymap) : rl_get_keymap();
-#endif
+    const int32 table = keymap ? keymap_name_to_table(keymap) : get_key_table();
+    if (table < 0)
+    {
+        lua_pushboolean(state, false);
+        return 1;
+    }
 
     str<> keys;
     unquote_keys(_key, keys);
@@ -515,7 +565,7 @@ static int32 set_rl_binding(lua_State* state)
     int32 result = -1;
     if (!binding)
     {
-        clink_bind(keys.c_str(), nullptr, emacs_table);
+        clink_bind(keys.c_str(), nullptr, table);
     }
     else if (binding[0] == '\'' || binding[0] == '"')
     {
@@ -524,13 +574,13 @@ static int32 set_rl_binding(lua_State* state)
         if (tmp.length() && tmp.c_str()[tmp.length() - 1] == binding[0])
             tmp.truncate(tmp.length() - 1);
 
-        clink_bind_macro(keys.c_str(), tmp.c_str(), emacs_table);
+        clink_bind_macro(keys.c_str(), tmp.c_str(), table);
     }
     else
     {
         if (tib::editor_context::lookup_registered_command(binding))
         {
-            clink_bind(keys.c_str(), binding, emacs_table);
+            clink_bind(keys.c_str(), binding, table);
             result = 0;
         }
     }
@@ -1016,13 +1066,16 @@ static int32 get_prompt_info(lua_State* state)
 /// also sets typing insertion mode on or off accordingly.
 static int32 getset_insert_mode(lua_State* state)
 {
+    if (!g_tib)
+        return 0;
+
     if (lua_gettop(state) > 0)
     {
         bool ins = lua_toboolean(state, 1);
-        _rl_set_insert_mode(ins ? RL_IM_INSERT : RL_IM_OVERWRITE, 0);
+        g_tib->set_overwrite_mode(!ins);
     }
 
-    lua_pushboolean(state, !!(rl_insert_mode & RL_IM_INSERT));
+    lua_pushboolean(state, !g_tib->get_overwrite_mode());
     return 1;
 }
 

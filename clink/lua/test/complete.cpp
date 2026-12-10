@@ -254,3 +254,39 @@ TEST_CASE("Lua binding lookup uses input patterns")
     tester.feed_input("abx!");
     REQUIRE(g_tib->get_text() == "!ab");
 }
+
+//------------------------------------------------------------------------------
+TEST_CASE("Lua binding keymap argument")
+{
+    lua_state lua;
+    test_host host(lua);
+    line_editor::desc desc(&host);
+    line_editor_tester tester(desc, "&|", nullptr);
+    REQUIRE(tester.get_editor()->update());
+
+    REQUIRE_LUA_DO_STRING(lua, R"(
+        local b, t = rl.getbinding('x', 'emacs')
+        assert(b == 'self-insert' and t == 'function')
+        b, t = rl.getbinding('x', 'vi-command')
+        assert(b == 'vi-delete' and t == 'function')
+        b, t = rl.getbinding('x', 'vi-move')
+        assert(b == 'vi-delete' and t == 'function')
+        b, t = rl.getbinding('x', 'vi')
+        assert(b == 'vi-delete' and t == 'function')
+        b, t = rl.getbinding('x', 'vi-insert')
+        assert(b == 'self-insert' and t == 'function')
+        b, t = rl.getbinding('x', 'bogus')
+        assert(b == nil)
+        assert(rl.setbinding('x', 'bogus-command', 'vi-command') == false)
+        assert(rl.setbinding('x', 'beginning-of-line', 'bogus') == false)
+    )");
+
+    MAKE_CLEANUP([]() { clink_bind("z", nullptr, vi_movement_table); });
+    REQUIRE_LUA_DO_STRING(lua, R"(
+        assert(rl.setbinding('z', 'vi-delete', 'vi-command'))
+        local b, t = rl.getbinding('z', 'vi-command')
+        assert(b == 'vi-delete' and t == 'function')
+        b, t = rl.getbinding('z', 'emacs')
+        assert(b == 'self-insert' and t == 'function')
+    )");
+}

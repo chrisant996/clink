@@ -73,8 +73,6 @@ extern "C" {
 
 extern void (*rl_fwrite_function)(FILE*, const char*, int);
 extern void (*rl_fflush_function)(FILE*);
-
-extern char* tgetstr(const char*, char**);
 } // extern "C"
 
 #ifndef HANDLE_MULTIBYTE

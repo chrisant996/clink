@@ -13,6 +13,7 @@
 #include <core/os.h>
 
 #include <tib_display.h>
+#include <tib_termcap.h>
 
 #include <assert.h>
 
@@ -25,8 +26,6 @@ threadlocal static char gt_termcap_buffer[64];
 //------------------------------------------------------------------------------
 #define CSI(x) "\x1b[" #x
 #define SS3(x) "\x1bO" #x
-static const char c_default_term_ve[] = CSI(?12l) CSI(?25h);
-static const char c_default_term_vs[] = CSI(?12;25h);
 static const char c_default_term_vb[] = "\x1bg";
 static wstr_moveable s_term_ve;
 static wstr_moveable s_term_vs;
@@ -198,12 +197,12 @@ bool ecma48_terminal_out::do_termcap_intercept(const char* chars)
     //              Note:  Windows Terminal redefined Ps = 0 as follows:
     //              Ps = 0  -> default cursor shape configured by the user.
 
-    if (chars == c_default_term_ve)
+    if (chars == tib::c_normal_cursor)
     {
         g_enhanced_cursor = false;
         show_cursor(true);
     }
-    else if (chars == c_default_term_vs)
+    else if (chars == tib::c_strong_cursor)
     {
         g_enhanced_cursor = true;
         show_cursor(true);
@@ -229,13 +228,11 @@ void ecma48_terminal_out::visible_bell()
     int32 was_visible = cursor_style(handle, -1, -1);
 
     // Use the opposite cursor style from whatever is currently active.
-    if (enhanced)
-        terminal_out::write(c_default_term_ve);
-    else
-        terminal_out::write(c_default_term_vs);
+    const char* inverted = (enhanced ? tib::c_normal_cursor : tib::c_strong_cursor);
+    write(inverted, strlen(inverted));
 
-    // Not sure why the cursor position gets refreshed here.  Maybe it resets
-    // the blink timer?
+    // Set the cursor position to refresh the blink timer so the cursor is
+    // guaranteed to be visible during the sleep, to achieve the flash effect.
     CONSOLE_SCREEN_BUFFER_INFO csbi;
     GetConsoleScreenBufferInfo(handle, &csbi);
     COORD xy = { csbi.dwCursorPosition.X, csbi.dwCursorPosition.Y };
@@ -245,10 +242,8 @@ void ecma48_terminal_out::visible_bell()
     Sleep(20);
 
     // Restore the previous cursor style.  Also shows the cursor.
-    if (enhanced)
-        terminal_out::write(c_default_term_vs);
-    else
-        terminal_out::write(c_default_term_ve);
+    const char* normal = (enhanced ? tib::c_strong_cursor : tib::c_normal_cursor);
+    write(normal, strlen(normal));
 
     // If the cursor was not previously visible, hide it.
     if (!was_visible)
@@ -396,8 +391,8 @@ char* tgetstr(const char* name, char** out)
     case 'rc': str = CSI(u); break;
 
     // Cursor style.
-    case 've': str = c_default_term_ve; break;
-    case 'vs': str = c_default_term_vs; break;
+    case 've': str = tib::c_normal_cursor; break;
+    case 'vs': str = tib::c_strong_cursor; break;
 
     // Visual bell.
     case 'vb': str = c_default_term_vb; break;

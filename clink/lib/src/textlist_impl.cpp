@@ -1417,6 +1417,8 @@ update_needle:
                         update_display();
                     break;
                 }
+// BUGBUG: AI thought this was a valid implementation to keep for tib?!
+#ifdef TIB_TODO
                 if (_rl_optimize_typeahead &&
                     (m_filter || any_invalid_utf8(m_needle.c_str())) &&
                     (!RL_ISSTATE(RL_STATE_INPUTPENDING)) &&
@@ -1430,6 +1432,7 @@ update_needle:
                     m_pending_find_advance_before = advance_before_find;
                     break;
                 }
+#endif
                 goto find;
             }
             else if (m_needle_is_number)
