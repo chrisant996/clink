@@ -40,6 +40,8 @@ extern int _rl_print_completions_horizontally;
 #include <tib.h>
 
 #include <vector>
+#include <string>
+#include <unordered_set>
 #include <algorithm>
 #include <assert.h>
 
@@ -723,6 +725,23 @@ bool translate_keyseq(const char* keyseq, size_t len, char** key_name, bool frie
 }
 
 //------------------------------------------------------------------------------
+// Tracks key sequences already visited while walking a key_table_list.  Key
+// sequences can contain NUL bytes (e.g. C-@), so they're stored with their
+// lengths rather than as C strings.
+class keyseq_seen_set
+{
+public:
+    // Returns true the first time a sequence is seen, false thereafter.
+    bool first_time(const tib::cstring& sequence)
+    {
+        return m_seen.emplace(sequence.c_str(), sequence.length()).second;
+    }
+
+private:
+    std::unordered_set<std::string> m_seen;
+};
+
+//------------------------------------------------------------------------------
 static Keyentry* collect_keymap(
     std::shared_ptr<const tib::key_table_list> bindings,
     Keyentry* collector,
@@ -732,7 +751,7 @@ static Keyentry* collect_keymap(
     bool categories,
     std::vector<str_moveable>* warnings)
 {
-    str_unordered_set seen_keyseq;
+    keyseq_seen_set seen_keyseq;
 
     for (size_t i = bindings->size(); i--;)
     {
@@ -743,9 +762,8 @@ static Keyentry* collect_keymap(
                 continue;
 
             // Later tables override earlier tables.
-            if (seen_keyseq.find(b.sequence.c_str()) != seen_keyseq.end())
+            if (!seen_keyseq.first_time(b.sequence))
                 continue;
-            seen_keyseq.emplace(b.sequence.c_str());
 
             // Exclude certain functions.
             if (b.target.get_type() == tib::binding_type::func)
@@ -838,72 +856,131 @@ static Keyentry* collect_keymap(
 }
 
 //------------------------------------------------------------------------------
-struct filter_keymap { tib::editor_command_func_t command; const char* macro; };
+// Matches key bindings against either a command or a macro.
+class command_binding_filter
+{
+public:
+    void            set_command(tib::editor_command_func_t command);
+    void            set_macro(const char* macro);
+    bool            matches(const tib::binding_target& target) const;
+
+private:
+    bool            matches_macro(const char* text, size_t len) const;
+
+    std::vector<const char*> m_names;   // All names (incl. aliases) for the command.
+    std::string     m_macro;            // Translated macro bytes.
+    bool            m_has_macro = false;
+};
+
+//------------------------------------------------------------------------------
+// Match by function address (like Readline keymaps did) so that aliases match.
+// Bindings refer to commands by name, so resolve the command to the set of
+// names for it once up front.
+void command_binding_filter::set_command(tib::editor_command_func_t command)
+{
+    m_names.clear();
+    if (!command)
+        return;
+
+    for (const auto& entry : *s_pmap_keydesc)
+    {
+        if (entry.second.func == command)
+            m_names.push_back(entry.second.name);
+    }
+}
+
+//------------------------------------------------------------------------------
+// The macro is in INPUTRC syntax.  It's translated to raw bytes up front so
+// that different spellings of the same bytes compare equal (e.g. \e vs \033).
+void command_binding_filter::set_macro(const char* macro)
+{
+    m_macro.clear();
+    m_has_macro = false;
+    if (!macro)
+        return;
+
+    int len = 0;
+    std::vector<char> buffer(2 * strlen(macro) + 1);
+    if (rl_translate_keyseq(macro, buffer.data(), &len))
+        return;
+
+    m_macro.assign(buffer.data(), len);
+    m_has_macro = true;
+}
+
+//------------------------------------------------------------------------------
+bool command_binding_filter::matches(const tib::binding_target& target) const
+{
+    switch (target.get_type())
+    {
+    case tib::binding_type::func:
+        {
+            const char* name = target.get_text();
+            // Readline stored luafunc: bindings as macros, so callers still
+            // query them as quoted macro strings.
+            if (is_luafunc_command(name))
+                return matches_macro(name, strlen(name));
+            for (const char* n : m_names)
+            {
+                if (target.is_func_name(n))
+                    return true;
+            }
+            return false;
+        }
+
+    case tib::binding_type::macro:
+        return matches_macro(target.get_text(), target.get_length());
+
+    default:
+        return false;
+    }
+}
+
+//------------------------------------------------------------------------------
+bool command_binding_filter::matches_macro(const char* text, size_t len) const
+{
+    return (m_has_macro &&
+            len == m_macro.length() &&
+            memcmp(text, m_macro.c_str(), len) == 0);
+}
+
+//------------------------------------------------------------------------------
 struct command_binding { str_moveable key; int32 sort; };
 static void collect_command_bindings(
     std::shared_ptr<const tib::key_table_list> bindings,
-    const filter_keymap& filter,
+    const command_binding_filter& filter,
     bool friendly,
-    str<32>& keyseq,
     std::vector<command_binding>& out)
 {
-#ifdef TIB_TODO
-    for (int32 i = 0; i < KEYMAP_SIZE; ++i)
+    keyseq_seen_set seen_keyseq;
+
+    for (size_t i = bindings->size(); i--;)
     {
-        const bool prefix = (i == ANYOTHERKEY);
-        const KEYMAP_ENTRY& entry = map[i];
-        if (entry.function == nullptr)
-            continue;
-
-        // Recursively chain to another keymap.
-        if (entry.type == ISKMAP)
+        for (const auto& b : *bindings->at(i))
         {
-            uint32 old_len = keyseq.length();
-            concat_key_string(i, keyseq);
-            collect_command_bindings((Keymap)entry.function, filter, friendly, keyseq, out);
-            keyseq.truncate(old_len);
-            continue;
-        }
-
-        if (entry.type == ISFUNC)
-        {
-            if (!filter.command || filter.command != entry.function)
+            // Ignore patterns.
+            if (b.pattern)
                 continue;
-        }
-        else if (entry.type == ISMACR)
-        {
-            if (!filter.macro)
+
+            // Later tables override earlier tables.
+            if (!seen_keyseq.first_time(b.sequence))
                 continue;
-            char* macro_text = _rl_untranslate_macro_value((char *)entry.function, 0);
-            const bool skip = (strcmp(macro_text, filter.macro) != 0);
-            free(macro_text);
-            if (skip)
+
+            if (!filter.matches(b.target))
                 continue;
-        }
-        else
-        {
-            assert(false);
-            continue;
-        }
 
-        uint32 old_len = keyseq.length();
-        if (!prefix)
-            concat_key_string(i, keyseq);
-
-        int32 sort;
-        char* key_name = nullptr;
-        if (translate_keyseq(keyseq.c_str(), keyseq.length(), &key_name, friendly, sort))
-        {
-            command_binding binding;
-            binding.key = key_name;
-            binding.sort = sort;
-            out.emplace_back(std::move(binding));
+            int32 sort;
+            char* key_name = nullptr;
+            if (translate_keyseq(b.sequence.c_str(), b.sequence.length(), &key_name, friendly, sort))
+            {
+                command_binding binding;
+                binding.key = key_name;
+                binding.sort = sort;
+                out.emplace_back(std::move(binding));
+            }
+            free(key_name);
         }
-        free(key_name);
-
-        keyseq.truncate(old_len);
     }
-#endif
 }
 
 //------------------------------------------------------------------------------
@@ -1596,13 +1673,12 @@ bool get_command_bindings(const char* command, bool friendly, str_base& _desc, s
     _desc = desc;
     _category = c_headings[cat];
 
-    filter_keymap filter;
-    filter.command = func;
-    filter.macro = lookup_macro ? macro.c_str() : nullptr;
+    command_binding_filter filter;
+    filter.set_command(func);
+    filter.set_macro(lookup_macro ? macro.c_str() : nullptr);
 
-    str<32> keyseq;
     std::vector<command_binding> bindings;
-    collect_command_bindings(get_current_bindings(), filter, friendly, keyseq, bindings);
+    collect_command_bindings(get_current_bindings(), filter, friendly, bindings);
 
     std::sort(bindings.begin(), bindings.end(), cmp_sort_command_bindings);
 
