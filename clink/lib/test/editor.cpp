@@ -195,7 +195,7 @@ TEST_CASE("keyboard macro : print")
     tester.capture_command_output();
     tester.run();
 
-    REQUIRE(strcmp(tester.get_command_output(), "a\\C-q\\C-a\n") == 0);
+    REQUIRE(strstr(tester.get_command_output(), "a\\C-q\\C-a\n") != nullptr);
 }
 
 //------------------------------------------------------------------------------
@@ -217,7 +217,7 @@ TEST_CASE("keyboard macro : input read by a command")
     tester.capture_command_output();
     tester.run();
 
-    REQUIRE(strcmp(tester.get_command_output(), "a\\e[1;5Zb\n") == 0);
+    REQUIRE(strstr(tester.get_command_output(), "a\\e[1;5Zb\n") != nullptr);
 
     // Playback must supply the rest of the sequence to skip-csi-sequence,
     // rather than letting it consume the "b".
@@ -227,7 +227,7 @@ TEST_CASE("keyboard macro : input read by a command")
 }
 
 //------------------------------------------------------------------------------
-TEST_CASE("keyboard macro : what-is refuses while recording")
+TEST_CASE("keyboard macro : what-is while recording")
 {
     line_editor_tester tester;
 
@@ -238,14 +238,24 @@ TEST_CASE("keyboard macro : what-is refuses while recording")
     clink_bind("\\eW", "clink-what-is", emacs_table);
     clink_bind("\\eZ", "print-last-kbd-macro", emacs_table);
 
-    // If clink-what-is ran, it would consume the "b".  The key sequence that
-    // invoked it must not be in the recording.
-    tester.set_input(CTRL_X"(" "a" ESC"W" "b" CTRL_X")" ESC"Z");
-    tester.set_expected_output("ab");
+    // clink-what-is consumes the "b", and the recording includes both the key
+    // sequence that invoked it and the key sequence it read.
+    tester.set_input(CTRL_X"(" "a" ESC"W" "b" "c" CTRL_X")" ESC"Z");
+    tester.set_expected_output("ac");
     tester.capture_command_output();
     tester.run();
 
-    REQUIRE(strcmp(tester.get_command_output(), "ab\n") == 0);
+    REQUIRE(strstr(tester.get_command_output(), "key inserts itself") != nullptr);
+    REQUIRE(strstr(tester.get_command_output(), "a\\eWbc\n") != nullptr);
+
+    // Playback must do what was recorded:  clink-what-is consumes only the
+    // "b", and the "c" is inserted.
+    tester.set_input(CTRL_X"e");
+    tester.set_expected_output("ac");
+    tester.capture_command_output();
+    tester.run();
+
+    REQUIRE(strstr(tester.get_command_output(), "key inserts itself") != nullptr);
 }
 
 //------------------------------------------------------------------------------

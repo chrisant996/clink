@@ -760,11 +760,11 @@ TEST_CASE("what-is recognizes input pattern bindings")
     }
     SECTION("unbound prefix is not discarded")
     {
-        // The resolver retries "\x1b\n" as "\n", but what-is must report the
-        // whole key sequence, not the binding for "\n".
-        tester.feed_input("\x1b?\x1b\n");
+        // The resolver retries "\x1b\x10" (M-C-p) as "\x10" (C-p), but what-is
+        // must report the whole key sequence, not the binding for "\x10".
+        tester.feed_input("\x1b?\x1b\x10");
         REQUIRE(strstr(tester.get_command_output(), "key is not bound") != nullptr);
-        REQUIRE(strstr(tester.get_command_output(), "accept-line") == nullptr);
+        REQUIRE(strstr(tester.get_command_output(), "previous-history") == nullptr);
         REQUIRE(g_tib->get_text().empty());
         return;
     }
@@ -824,5 +824,30 @@ TEST_CASE("what-is during macro playback")
     // rest of the unbound key sequence, and leave the "b" to be inserted.
     tester.feed_input("\x1bY");
     REQUIRE(strstr(tester.get_command_output(), "key is not bound") != nullptr);
+    REQUIRE(g_tib->get_text() == "b");
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("what-is during macro playback : ambiguous key sequence")
+{
+    line_editor_tester tester;
+    REQUIRE(tester.get_editor()->update());
+    tester.capture_command_output();
+
+    MAKE_CLEANUP([]() {
+        clink_bind_macro("a", nullptr, emacs_table);
+        clink_bind_macro("aa", nullptr, emacs_table);
+        clink_bind_macro("\\eY", nullptr, emacs_table);
+    });
+    clink_bind_macro("a", "ABC", emacs_table);
+    clink_bind_macro("aa", "XYZ", emacs_table);
+    clink_bind_macro("\\eY", "\\e?ab", emacs_table);
+
+    // Typed input would end the ambiguous "a" when input runs out.  Playback
+    // must end it at the key sequence boundary, rather than reading on into
+    // "ab" because more input is available.
+    tester.feed_input("\x1bY");
+    REQUIRE(strstr(tester.get_command_output(), "ABC") != nullptr);
+    REQUIRE(strstr(tester.get_command_output(), "XYZ") == nullptr);
     REQUIRE(g_tib->get_text() == "b");
 }

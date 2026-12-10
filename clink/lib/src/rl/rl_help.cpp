@@ -1825,15 +1825,6 @@ int32_t dump_macros(tib::editor_context& ctx, int32_t key, const char* name, con
 //------------------------------------------------------------------------------
 int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    // Refuse while recording a keyboard macro, and remove the key sequence
-    // that invoked this command from the recording.
-    if (auto recorder = resolved ? resolved->get_macro_recorder_if_recording() : nullptr)
-    {
-        recorder->discard_last_recorded_keyseq();
-        tib::ding();
-        return 0;
-    }
-
     // Move cursor past the input line.
     end_prompt(true/*crlf*/);
 
@@ -1845,9 +1836,12 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
     resolver.add_target(ctx.weak_from_this());
     const bool friendly = !ctx.has_numeric_argument() || !ctx.get_numeric_argument();
 
-    // Finds where the key sequence ends, for macro playback (see below).
+    // Typed input arrives one key sequence at a time, but macro playback has
+    // no key sequence boundaries.  During playback, the parser finds the key
+    // sequence boundaries.  Where typed input would end the loop by running
+    // out of input, playback ends the loop at a key sequence boundary.
     key_sequence_parser parser;
-    auto parsed = key_sequence_parser::result::more;
+    bool boundary = false;
 
     str<> s;
     while (true)
@@ -1882,33 +1876,36 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
             break;
 
         concat_key_string(key, keyseq);
-        if (parsed == key_sequence_parser::result::more)
-            parsed = parser.next(uint8(key));
+        auto parsed = parser.next(uint8(key));
+        if (parsed == key_sequence_parser::result::invalid)
+            parsed = parser.next(uint8(key)); // The key begins a new key sequence.
+        boundary = (parsed == key_sequence_parser::result::done);
 
         // The resolver only determines where the key sequence ends.  Its
         // result can be a fallback binding with input left to replay, or a
         // retry that discarded the start of the input, so the lookup below
         // determines what the whole key sequence is bound to.
         auto resolved = resolver.step(key);
-        if (resolved.ambiguous() && !tib::term_in_avail(g_ambiguous_keyseq_timeout))
-            resolved = resolver.resolve_pending();
+        if (resolved.ambiguous())
+        {
+            // An ambiguous key sequence ends when typed input runs out, or at
+            // a key sequence boundary during playback.
+            if (tib::term_has_macro_input() ? boundary : !tib::term_in_avail(g_ambiguous_keyseq_timeout))
+                resolved = resolver.resolve_pending();
+        }
         if (resolved.more())
             continue;
 
         lookup = ctx.lookup_keyseq(tib::live_bindings, keyseq.c_str(), keyseq.length());
         if (lookup.outcome != tib::dispatch_outcome::match)
         {
-            // Read the rest of the key sequence.  Typed input arrives one key
-            // sequence at a time, so read until no more input.  Macro playback
-            // has no key sequence boundaries, so reading until no more input
-            // would consume the rest of the macro; instead use the parser to
-            // find where the key sequence ends.
-            const bool playback = tib::term_has_macro_input();
+            // Read the rest of the key sequence:  until typed input runs out,
+            // or until a key sequence boundary during playback.
             while (true)
             {
-                if (playback)
+                if (tib::term_has_macro_input())
                 {
-                    if (parsed != key_sequence_parser::result::more)
+                    if (boundary)
                         break;
                     const int32 peeked = tib::term_in_peek();
                     if (!terminal_in::is_input_byte(peeked))
@@ -1916,6 +1913,7 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
                     parsed = parser.next(uint8(peeked));
                     if (parsed == key_sequence_parser::result::invalid)
                         break;
+                    boundary = (parsed == key_sequence_parser::result::done);
                 }
 
                 key = read_key_direct(false/*wait*/);
