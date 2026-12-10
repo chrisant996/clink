@@ -149,8 +149,6 @@ static char *rl_quote_filename (char *, int, char *);
 static void _rl_complete_sigcleanup (int, void *);
 
 static void set_completion_defaults (int);
-static int get_y_or_n (int);
-static int _rl_internal_pager (int);
 static char *printable_part (char *);
 
 static char **gen_completion_matches (char *, int, int, rl_compentry_func_t *, int, int);
@@ -825,73 +823,6 @@ is_orig_or_unchanged (const char *orig, int origlen, const char *repl, int repll
 	  are_paths_equivalent (orig_text_for_completion, orig_text_len_for_completion, repl, repllen));
 }
 /* end_clink_change */
-
-/* The user must press "y" or "n". Non-zero return means "y" pressed. */
-/* begin_clink_change */
-//static int
-int
-/* end_clink_change */
-get_y_or_n (int for_pager)
-{
-  int c;
-
-  /* For now, disable pager in callback mode, until we later convert to state
-     driven functions.  Have to wait until next major version to add new
-     state definition, since it will change value of RL_STATE_DONE. */
-#if defined (READLINE_CALLBACKS)
-  if (RL_ISSTATE (RL_STATE_CALLBACK))
-/* begin_clink_change */
-    //return 1;
-    {
-      if (!rl_read_key_hook)
-	return 1;
-      for (;;)
-	{
-	  RL_SETSTATE(RL_STATE_MOREINPUT);
-	  c = rl_read_key_hook ();
-	  RL_UNSETSTATE(RL_STATE_MOREINPUT);
-
-	  if (c == 'y' || c == 'Y' || c == ' ')
-	    return (1);
-	  if (c == 'n' || c == 'N' || c == RUBOUT || c == ESC)
-	    return (0);
-	  if (c == ABORT_CHAR || c < 0)
-	    _rl_abort_internal ();
-	  if (for_pager && (c == '?'))
-	    return (4);
-	  if (for_pager && (c == 'd' || c == 'D'))
-	    return (3);
-	  if (for_pager && (c == TAB))
-	    return (1);
-	  if (for_pager && (c == NEWLINE || c == RETURN))
-	    return (2);
-	  if (for_pager && (c == 'q' || c == 'Q'))
-	    return (0);
-	  rl_ding ();
-	}
-    }
-/* end_clink_change */
-#endif
-
-  for (;;)
-    {
-      RL_SETSTATE(RL_STATE_MOREINPUT);
-      c = rl_read_key ();
-      RL_UNSETSTATE(RL_STATE_MOREINPUT);
-
-      if (c == 'y' || c == 'Y' || c == ' ')
-	return (1);
-      if (c == 'n' || c == 'N' || c == RUBOUT)
-	return (0);
-      if (c == ABORT_CHAR || c < 0)
-	_rl_abort_internal ();
-      if (for_pager && (c == NEWLINE || c == RETURN))
-	return (2);
-      if (for_pager && (c == 'q' || c == 'Q'))
-	return (0);
-      rl_ding ();
-    }
-}
 
 static int
 path_isdir (const char *filename)
@@ -2498,8 +2429,10 @@ rl_complete_internal (int what_to_do)
 	  matches = 0;		/* Both already freed by _rl_complete_sigcleanup */
 	  saved_line_buffer = 0;
 	  _rl_complete_display_matches_interrupt = 0;
+#ifdef TIB_TODO
 	  if (rl_signal_event_hook)
 	    (*rl_signal_event_hook) ();
+#endif
 	}
       _rl_sigcleanup = 0;
       _rl_sigcleanarg = 0;
@@ -3565,11 +3498,6 @@ rl_insert_match (const char* match, char* orig_text, int orig_start, int delimit
 void __set_completion_defaults (int what_to_do)
 {
   set_completion_defaults (what_to_do);
-}
-
-int __get_y_or_n (int for_pager)
-{
-  return get_y_or_n (for_pager);
 }
 
 char *__printable_part (char* pathname)

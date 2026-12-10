@@ -13,7 +13,6 @@
 #include <lua/lua_script_loader.h>
 #include <lua/lua_state.h>
 #include <readline/readline.h>
-#include <readline/keymaps.h>
 
 //------------------------------------------------------------------------------
 static const char script[] =

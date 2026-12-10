@@ -121,13 +121,9 @@ extern int _rl_compare_chars (const char *, int, mbstate_t *, const char *, int,
 extern int _rl_get_char_len (const char *, mbstate_t *);
 extern int _rl_adjust_point (const char *, int, mbstate_t *);
 
-extern int _rl_read_mbchar (char *, int);
-extern int _rl_read_mbstring (int, char *, int);
-
 extern int _rl_is_mbchar_matched (const char *, int, int, char *, int);
 
 extern WCHAR_T _rl_char_value (const char *, int);
-extern int _rl_walphabetic (WCHAR_T);
 
 extern int _rl_mb_strcaseeqn (const char *, size_t, const char *, size_t, size_t, int);
 extern int _rl_mb_charcasecmp (const char *, mbstate_t *, const char *, mbstate_t *, int);
@@ -226,8 +222,6 @@ _rl_wcwidth (WCHAR_T wc)
 #define _rl_find_next_mbchar(b, i1, i2, f)	((i1) + (i2))
 
 #define _rl_char_value(buf,ind)	((buf)[(ind)])
-
-#define _rl_walphabetic(c)	(rl_alphabetic (c))
 
 #define _rl_to_wupper(c)	(_rl_to_upper (c))
 #define _rl_to_wlower(c)	(_rl_to_lower (c))

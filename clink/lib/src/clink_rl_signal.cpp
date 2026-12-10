@@ -23,7 +23,6 @@ void (*after_signal_hook_fn)() = nullptr;
 //------------------------------------------------------------------------------
 static void clink_reset_event_hook()
 {
-    rl_signal_event_hook = nullptr;
     clink_set_signaled(0);
     clink_rl_cleanup_needed = false;
 }
@@ -49,7 +48,9 @@ static int32 clink_event_hook()
 //------------------------------------------------------------------------------
 static void clink_set_event_hook()
 {
+#ifdef TIB_TODO
     rl_signal_event_hook = clink_event_hook;
+#endif
 }
 
 //------------------------------------------------------------------------------
@@ -68,9 +69,11 @@ bool clink_maybe_handle_signal()
     const bool signaled = clink_is_signaled();
     if (signaled)
     {
+#ifdef TIB_TODO
         if (rl_signal_event_hook)
             (*rl_signal_event_hook)();
         else
+#endif
             clink_reset_event_hook();
     }
     return signaled;

@@ -88,14 +88,6 @@ extern int errno;
 static char *readline_internal (void);
 static void readline_initialize_everything (void);
 
-static void bind_bracketed_paste_prefix (void);
-
-static void readline_default_bindings (void);
-static void reset_default_bindings (void);
-
-static int _rl_subseq_result (int, Keymap, int, int);
-static int _rl_subseq_getchar (int);
-
 /* **************************************************************** */
 /*								    */
 /*			Line editing input utility		    */
@@ -109,9 +101,11 @@ int rl_readline_version = RL_READLINE_VERSION;
 /* True if this is `real' readline as opposed to some stub substitute. */
 int rl_gnu_readline_p = 1;
 
+#if 0
 /* A pointer to the keymap that is currently in use.
    By default, it is the standard emacs keymap. */
 Keymap _rl_keymap = emacs_standard_keymap;
+#endif
 
 /* The current style of editing. */
 int rl_editing_mode = emacs_mode;
@@ -201,10 +195,11 @@ int _rl_mark_modified_lines = 0;
 /* The style of `bell' notification preferred.  This can be set to NO_BELL,
    AUDIBLE_BELL, or VISIBLE_BELL. */
 int _rl_bell_preference = AUDIBLE_BELL;
-     
+
 /* String inserted into the line by rl_insert_comment (). */
 char *_rl_comment_begin;
 
+#if 0
 /* Keymap holding the function currently being executed. */
 Keymap rl_executing_keymap;
 
@@ -213,6 +208,7 @@ rl_command_func_t *_rl_executing_func;
 
 /* Keymap we're currently using to dispatch. */
 Keymap _rl_dispatching_keymap;
+#endif
 
 /* Non-zero means to erase entire line, including prompt, on empty input lines. */
 int rl_erase_empty_line = 0;
@@ -293,6 +289,7 @@ int _rl_enable_active_region = BRACKETED_PASTE_DEFAULT;
 #  define STATIC_CALLBACK static
 #endif
 
+#if 0
 STATIC_CALLBACK void
 readline_internal_setup (void)
 {
@@ -318,7 +315,9 @@ readline_internal_setup (void)
 
   RL_CHECK_SIGNALS ();
 }
+#endif
 
+#if 0
 STATIC_CALLBACK void
 readline_common_teardown (void)
 {
@@ -351,7 +350,9 @@ readline_common_teardown (void)
   if (rl_undo_list)
     rl_free_undo_list ();
 }
-	
+#endif
+
+#if 0
 STATIC_CALLBACK char *
 readline_internal_teardown (int eof)
 {
@@ -372,12 +373,14 @@ readline_internal_teardown (int eof)
 
   return (eof ? (char *)NULL : savestring (the_line));
 }
+#endif
 
 /* begin_clink_change */
 static int s_in_internal_char = 0;
 static int s_displayed = 0;
 /* end_clink_change */
 
+#if 0
 void
 _rl_internal_char_cleanup (void)
 {
@@ -429,7 +432,9 @@ _rl_internal_char_cleanup (void)
     _rl_output_some_chars ("\r\x1b[K", 4);
 /* end_clink_change */
 }
+#endif
 
+#if 0
 #if defined (READLINE_CALLBACKS)
 static int readline_internal_char_internal (void);
 STATIC_CALLBACK int
@@ -634,479 +639,7 @@ readline_internal_charloop (void)
   return (eof_found);
 #endif
 }
-
-#if defined (READLINE_CALLBACKS)
-static int
-readline_internal_charloop (void)
-{
-  int eof = 1;
-
-  while (rl_done == 0)
-    eof = readline_internal_char ();
-  return (eof);
-}
-#endif /* READLINE_CALLBACKS */
-
-/* Read a line of input from the global rl_instream, doing output on
-   the global rl_outstream. */
-static char *
-readline_internal (void)
-{
-  readline_internal_setup ();
-  rl_eof_found = readline_internal_charloop ();
-  return (readline_internal_teardown (rl_eof_found));
-}
-
-void
-_rl_init_line_state (void)
-{
-  rl_point = rl_end = rl_mark = 0;
-  the_line = rl_line_buffer;
-  the_line[0] = 0;
-}
-
-void
-_rl_set_the_line (void)
-{
-  the_line = rl_line_buffer;
-}
-
-#if defined (READLINE_CALLBACKS)
-_rl_keyseq_cxt *
-_rl_keyseq_cxt_alloc (void)
-{
-  _rl_keyseq_cxt *cxt;
-
-  cxt = (_rl_keyseq_cxt *)xmalloc (sizeof (_rl_keyseq_cxt));
-
-  cxt->flags = cxt->subseq_arg = cxt->subseq_retval = 0;
-
-  cxt->okey = 0;
-  cxt->ocxt = _rl_kscxt;
-  cxt->childval = 42;		/* sentinel value */
-
-  return cxt;
-}
-
-void
-_rl_keyseq_cxt_dispose (_rl_keyseq_cxt *cxt)
-{
-  xfree (cxt);
-}
-
-void
-_rl_keyseq_chain_dispose (void)
-{
-  _rl_keyseq_cxt *cxt;
-
-  while (_rl_kscxt)
-    {
-      cxt = _rl_kscxt;
-      _rl_kscxt = _rl_kscxt->ocxt;
-      _rl_keyseq_cxt_dispose (cxt);
-    }
-}
 #endif
-
-static int
-_rl_subseq_getchar (int key)
-{
-  int k;
-
-  if (key == ESC)
-    RL_SETSTATE(RL_STATE_METANEXT);
-  RL_SETSTATE(RL_STATE_MOREINPUT);
-  k = rl_read_key ();
-  RL_UNSETSTATE(RL_STATE_MOREINPUT);
-  if (key == ESC)
-    RL_UNSETSTATE(RL_STATE_METANEXT);
-
-  return k;
-}
-
-#if defined (READLINE_CALLBACKS)
-int
-_rl_dispatch_callback (_rl_keyseq_cxt *cxt)
-{
-  int nkey, r;
-
-  /* For now */
-  /* The first time this context is used, we want to read input and dispatch
-     on it.  When traversing the chain of contexts back `up', we want to use
-     the value from the next context down.  We're simulating recursion using
-     a chain of contexts. */
-  if ((cxt->flags & KSEQ_DISPATCHED) == 0)
-    {
-      nkey = _rl_subseq_getchar (cxt->okey);
-      if (nkey < 0)
-	{
-	  _rl_abort_internal ();
-	  return -1;
-	}
-      r = _rl_dispatch_subseq (nkey, cxt->dmap, cxt->subseq_arg);
-      cxt->flags |= KSEQ_DISPATCHED;
-    }
-  else
-    r = cxt->childval;
-
-  /* For now */
-  if (r != -3)	/* don't do this if we indicate there will be other matches */
-    r = _rl_subseq_result (r, cxt->oldmap, cxt->okey, (cxt->flags & KSEQ_SUBSEQ));
-
-  RL_CHECK_SIGNALS ();
-  /* We only treat values < 0 specially to simulate recursion. */
-  if (r >= 0 || (r == -1 && (cxt->flags & KSEQ_SUBSEQ) == 0))	/* success! or failure! */
-    {
-      _rl_keyseq_chain_dispose ();
-      RL_UNSETSTATE (RL_STATE_MULTIKEY);
-      return r;
-    }
-
-  if (r != -3)			/* magic value that says we added to the chain */
-    _rl_kscxt = cxt->ocxt;
-  if (_rl_kscxt)
-    _rl_kscxt->childval = r;
-  if (r != -3)
-    _rl_keyseq_cxt_dispose (cxt);
-
-  return r;
-}
-#endif /* READLINE_CALLBACKS */
-  
-/* Do the command associated with KEY in MAP.
-   If the associated command is really a keymap, then read
-   another key, and dispatch into that map. */
-int
-_rl_dispatch (register int key, Keymap map)
-{
-  _rl_dispatching_keymap = map;
-  return _rl_dispatch_subseq (key, map, 0);
-}
-
-int
-_rl_dispatch_subseq (register int key, Keymap map, int got_subseq)
-{
-  int r, newkey;
-  char *macro;
-  rl_command_func_t *func;
-#if defined (READLINE_CALLBACKS)
-  _rl_keyseq_cxt *cxt;
-#endif
-
-  if (RL_ISSTATE (RL_STATE_MACRODEF))
-    _rl_add_macro_char (key);
-
-  r = 0;
-  switch (map[key].type)
-    {
-    case ISFUNC:
-      func = map[key].function;
-      if (func)
-	{
-	  /* Special case rl_do_lowercase_version (). */
-	  if (func == rl_do_lowercase_version)
-	    {
-	      /* Should we do anything special if key == ANYOTHERKEY? */
-	      newkey = _rl_to_lower ((unsigned char)key);
-	      if (newkey != key)
-		return (_rl_dispatch (newkey, map));
-	      else
-		{
-		  rl_ding ();		/* gentle failure */
-		  return 0;
-		}
-	    }
-
-	  rl_executing_keymap = map;
-	  rl_executing_key = key;
-
-	  _rl_executing_func = func;
-
-	  RESIZE_KEYSEQ_BUFFER();
-	  rl_executing_keyseq[rl_key_sequence_length++] = key;
-	  rl_executing_keyseq[rl_key_sequence_length] = '\0';
-
-	  rl_dispatching = 1;
-	  RL_SETSTATE(RL_STATE_DISPATCHING);
-	  r = (*func) (rl_numeric_arg * rl_arg_sign, key);
-	  RL_UNSETSTATE(RL_STATE_DISPATCHING);
-	  rl_dispatching = 0;
-
-	  /* If we have input pending, then the last command was a prefix
-	     command.  Don't change the state of rl_last_func.  Otherwise,
-	     remember the last command executed in this variable. */
-#if defined (VI_MODE)
-	  if (rl_pending_input == 0 && map[key].function != rl_digit_argument && map[key].function != rl_vi_arg_digit)
-#else
-	  if (rl_pending_input == 0 && map[key].function != rl_digit_argument)
-#endif
-	    {
-	      rl_last_func = map[key].function;
-	    }
-
-	  RL_CHECK_SIGNALS ();
-	}
-      else if (map[ANYOTHERKEY].function)
-	{
-	  /* OK, there's no function bound in this map, but there is a
-	     shadow function that was overridden when the current keymap
-	     was created.  Return -2 to note  that. */
-	  if (RL_ISSTATE (RL_STATE_MACROINPUT))
-	    _rl_prev_macro_key ();
-	  else
-	    _rl_unget_char  (key);
-	  if (rl_key_sequence_length > 0)
-	    rl_executing_keyseq[--rl_key_sequence_length] = '\0';
-	  return -2;
-	}
-      else if (got_subseq)
-	{
-	  /* Return -1 to note that we're in a subsequence, but  we don't
-	     have a matching key, nor was one overridden.  This means
-	     we need to back up the recursion chain and find the last
-	     subsequence that is bound to a function. */
-	  if (RL_ISSTATE (RL_STATE_MACROINPUT))
-	    _rl_prev_macro_key ();
-	  else
-	    _rl_unget_char (key);
-	  if (rl_key_sequence_length > 0)
-	    rl_executing_keyseq[--rl_key_sequence_length] = '\0';
-	  return -1;
-	}
-      else
-	{
-#if defined (READLINE_CALLBACKS)
-	  RL_UNSETSTATE (RL_STATE_MULTIKEY);
-	  _rl_keyseq_chain_dispose ();
-#endif
-	  _rl_abort_internal ();
-	  return -1;
-	}
-      break;
-
-    case ISKMAP:
-      if (map[key].function != 0)
-	{
-/* begin_clink_change
- * This is trying to work around the ambiguity of detecting when the ESC key by
- * itself is pressed.  With the bindableEsc approach Clink uses, there's no need
- * to work around that, and in fact trying to work around it creates problems.
- */
-#ifndef MISSING_INPUT_AVAILABLE
-/* end_clink_change */
-#if defined (VI_MODE)
-	  /* The only way this test will be true is if a subsequence has been
-	     bound starting with ESC, generally the arrow keys.  What we do is
-	     check whether there's input in the queue, which there generally
-	     will be if an arrow key has been pressed, and, if there's not,
-	     just dispatch to (what we assume is) rl_vi_movement_mode right
-	     away.  This is essentially an input test with a zero timeout (by
-	     default) or a timeout determined by the value of `keyseq-timeout' */
-	  /* _rl_keyseq_timeout specified in milliseconds; _rl_input_queued
-	     takes microseconds, so multiply by 1000 */
-	  if (rl_editing_mode == vi_mode && key == ESC && map == vi_insertion_keymap &&
-	      (RL_ISSTATE (RL_STATE_INPUTPENDING|RL_STATE_MACROINPUT) == 0) &&
-              _rl_pushed_input_available () == 0 &&
-	      _rl_input_queued ((_rl_keyseq_timeout > 0) ? _rl_keyseq_timeout*1000 : 0) == 0)
-	    return (_rl_dispatch (ANYOTHERKEY, FUNCTION_TO_KEYMAP (map, key)));
-	  /* This is a very specific test.  It can possibly be generalized in
-	     the future, but for now it handles a specific case of ESC being
-	     the last character in a keyboard macro. */
-	  if (rl_editing_mode == vi_mode && key == ESC && map == vi_insertion_keymap &&
-	      (RL_ISSTATE (RL_STATE_INPUTPENDING) == 0) &&
-	      (RL_ISSTATE (RL_STATE_MACROINPUT) && _rl_peek_macro_key () == 0) &&
-	      _rl_pushed_input_available () == 0 &&
-	      _rl_input_queued ((_rl_keyseq_timeout > 0) ? _rl_keyseq_timeout*1000 : 0) == 0)
-	    return (_rl_dispatch (ANYOTHERKEY, FUNCTION_TO_KEYMAP (map, key)));	      
-#endif
-/* begin_clink_change */
-#endif
-/* end_clink_change */
-
-	  RESIZE_KEYSEQ_BUFFER ();
-	  rl_executing_keyseq[rl_key_sequence_length++] = key;
-	  _rl_dispatching_keymap = FUNCTION_TO_KEYMAP (map, key);
-
-	  /* Allocate new context here.  Use linked contexts (linked through
-	     cxt->ocxt) to simulate recursion */
-#if defined (READLINE_CALLBACKS)
-#  if defined (VI_MODE)
-	  /* If we're redoing a vi mode command and we know there is a shadowed
-	     function corresponding to this key, just call it -- all the redoable
-	     vi mode commands already have all the input they need, and rl_vi_redo
-	     assumes that one call to rl_dispatch is sufficient to complete the
-	     command. */
-	  if (_rl_vi_redoing && RL_ISSTATE (RL_STATE_CALLBACK) &&
-	      map[ANYOTHERKEY].function != 0)
-	    return (_rl_subseq_result (-2, map, key, got_subseq));
-#  endif
-	  if (RL_ISSTATE (RL_STATE_CALLBACK))
-	    {
-	      /* Return 0 only the first time, to indicate success to
-		 _rl_callback_read_char.  The rest of the time, we're called
-		 from _rl_dispatch_callback, so we return -3 to indicate
-		 special handling is necessary. */
-	      r = RL_ISSTATE (RL_STATE_MULTIKEY) ? -3 : 0;
-	      cxt = _rl_keyseq_cxt_alloc ();
-
-	      if (got_subseq)
-		cxt->flags |= KSEQ_SUBSEQ;
-	      cxt->okey = key;
-	      cxt->oldmap = map;
-	      cxt->dmap = _rl_dispatching_keymap;
-	      cxt->subseq_arg = got_subseq || cxt->dmap[ANYOTHERKEY].function;
-
-	      RL_SETSTATE (RL_STATE_MULTIKEY);
-	      _rl_kscxt = cxt;
-
-	      return r;		/* don't indicate immediate success */
-	    }
-#endif
-
-	  /* Tentative inter-character timeout for potential multi-key
-	     sequences?  If no input within timeout, abort sequence and
-	     act as if we got non-matching input. */
-	  /* _rl_keyseq_timeout specified in milliseconds; _rl_input_queued
-	     takes microseconds, so multiply by 1000 */
-	  if (_rl_keyseq_timeout > 0 &&
-	  	(RL_ISSTATE (RL_STATE_INPUTPENDING|RL_STATE_MACROINPUT) == 0) &&
-	  	_rl_pushed_input_available () == 0 &&
-		_rl_dispatching_keymap[ANYOTHERKEY].function &&
-		_rl_input_queued (_rl_keyseq_timeout*1000) == 0)
-	    {
-	      if (rl_key_sequence_length > 0)
-		rl_executing_keyseq[--rl_key_sequence_length] = '\0';
-	      return (_rl_subseq_result (-2, map, key, got_subseq));
-	    }
-
-	  newkey = _rl_subseq_getchar (key);
-	  if (newkey < 0)
-	    {
-	      _rl_abort_internal ();
-	      return -1;
-	    }
-
-	  r = _rl_dispatch_subseq (newkey, _rl_dispatching_keymap, got_subseq || map[ANYOTHERKEY].function);
-	  return _rl_subseq_result (r, map, key, got_subseq);
-	}
-      else
-	{
-	  _rl_abort_internal ();	/* XXX */
-	  return -1;
-	}
-      break;
-
-    case ISMACR:
-      if (map[key].function != 0)
-	{
-	  rl_executing_keyseq[rl_key_sequence_length] = '\0';
-/* begin_clink_change */
-#ifdef TIB_TODO
-	  rl_executing_keymap = map;
-	  rl_executing_key = key;
-	  if (rl_macro_hook_func && rl_macro_hook_func ((const char *)map[key].function))
-	    return 0;
-#endif
-/* end_clink_change */
-	  macro = savestring ((char *)map[key].function);
-	  _rl_with_macro_input (macro);
-	  return 0;
-	}
-      break;
-    }
-
-#if defined (VI_MODE)
-  if (rl_editing_mode == vi_mode && _rl_keymap == vi_movement_keymap &&
-      key != ANYOTHERKEY &&
-      _rl_dispatching_keymap == vi_movement_keymap &&
-      _rl_vi_textmod_command (key))
-    _rl_vi_set_last (key, rl_numeric_arg, rl_arg_sign);
-#endif
-
-  return (r);
-}
-
-static int
-_rl_subseq_result (int r, Keymap map, int key, int got_subseq)
-{
-  Keymap m;
-  int type, nt;
-  rl_command_func_t *func, *nf;
-
-  if (r == -2)
-    /* We didn't match anything, and the keymap we're indexed into
-       shadowed a function previously bound to that prefix.  Call
-       the function.  The recursive call to _rl_dispatch_subseq has
-       already taken care of pushing any necessary input back onto
-       the input queue with _rl_unget_char. */
-    {
-      m = _rl_dispatching_keymap;
-      type = m[ANYOTHERKEY].type;
-      func = m[ANYOTHERKEY].function;
-      if (type == ISFUNC && func == rl_do_lowercase_version)
-	{
-	  int newkey = _rl_to_lower ((unsigned char)key);
-	  /* check that there is actually a lowercase version to avoid infinite recursion */
-	  r = (newkey != key) ? _rl_dispatch (newkey, map) : 1;
-	}
-      else if (type == ISFUNC)
-	{
-	  /* If we shadowed a function, whatever it is, we somehow need a
-	     keymap with map[key].func == shadowed-function.
-	     Let's use this one.  Then we can dispatch using the original
-	     key, since there are commands (e.g., in vi mode) for which it
-	     matters. */
-/* begin_clink_change */
-	  /* Use a temporary variable; otherwise if a "show help" function
-	     is bound to a shadowed key, then the "show help" function
-	     will report this key inaccurately. */
-	  KEYMAP_ENTRY_ARRAY tmpmap;
-	  m = tmpmap;
-/* end_clink_change */
-	  nt = m[key].type;
-	  nf = m[key].function;
-
-	  m[key].type = type;
-	  m[key].function = func;
-	  /* Don't change _rl_dispatching_keymap, set it here */
-	  _rl_dispatching_keymap = map;		/* previous map */
-	  r = _rl_dispatch_subseq (key, m, 0);
-	  m[key].type = nt;
-	  m[key].function = nf;
-	}
-      else
-	/* We probably shadowed a keymap, so keep going. */
-	r = _rl_dispatch (ANYOTHERKEY, m);
-    }
-  else if (r < 0 && map[ANYOTHERKEY].function)
-    {
-      /* We didn't match (r is probably -1), so return something to
-	 tell the caller that it should try ANYOTHERKEY for an
-	 overridden function. */
-      if (RL_ISSTATE (RL_STATE_MACROINPUT))
-	_rl_prev_macro_key ();
-      else
-	_rl_unget_char (key);
-      if (rl_key_sequence_length > 0)
-	rl_executing_keyseq[--rl_key_sequence_length] = '\0';
-      _rl_dispatching_keymap = map;
-      return -2;
-    }
-  else if (r < 0 && got_subseq)		/* XXX */
-    {
-      /* OK, back up the chain. */
-      if (RL_ISSTATE (RL_STATE_MACROINPUT))
-	_rl_prev_macro_key ();
-      else
-	_rl_unget_char (key);
-      if (rl_key_sequence_length > 0)
-	rl_executing_keyseq[--rl_key_sequence_length] = '\0';
-      _rl_dispatching_keymap = map;
-      return -1;
-    }
-
-  return r;
-}
 
 /* **************************************************************** */
 /*								    */
@@ -1118,9 +651,6 @@ _rl_subseq_result (int r, Keymap map, int key, int got_subseq)
 int
 rl_initialize (void)
 {
-  /* Initialize the timeout first to get the precise start time. */
-  _rl_timeout_init ();
-
   /* If we have never been called before, initialize the
      terminal and data structures. */
   if (rl_initialized == 0)
@@ -1137,25 +667,8 @@ rl_initialize (void)
   rl_eof_found = 0;
   RL_UNSETSTATE(RL_STATE_DONE|RL_STATE_TIMEOUT|RL_STATE_EOF);
 
-  /* Tell the history routines what is going on. */
-  _rl_start_using_history ();
-
-  /* Make the display buffer match the state of the line. */
-  rl_reset_line_state ();
-
-  /* No such function typed yet. */
-  rl_last_func = (rl_command_func_t *)NULL;
-
   /* Parsing of key-bindings begins in an enabled state. */
   _rl_parsing_conditionalized_out = 0;
-
-#if defined (VI_MODE)
-  if (rl_editing_mode == vi_mode)
-    _rl_vi_initialize_line ();
-#endif
-
-  /* Each line starts in insert mode (the default). */
-  _rl_set_insert_mode (RL_IM_DEFAULT, 1);
 
   return 0;
 }
@@ -1177,17 +690,6 @@ readline_initialize_everything (void)
   _rl_in_stream = rl_instream;
   _rl_out_stream = rl_outstream;
 
-  /* Initialize the function names. */
-  rl_initialize_funmap ();
-
-  /* Override the effect of any `set keymap' assignments in the
-     inputrc file. */
-  rl_set_keymap_from_edit_mode ();
-
-  /* Bind the bracketed paste prefix assuming that the user will enable
-     it on terminals that support it. */
-  bind_bracketed_paste_prefix ();
-
   /* If the completion parser's default word break characters haven't
      been set yet, then do so now. */
   if (rl_completer_word_break_characters == 0)
@@ -1197,95 +699,4 @@ readline_initialize_everything (void)
   if (_rl_colored_stats || _rl_colored_completion_prefix)
     _rl_parse_colors ();
 #endif
-
-  rl_executing_keyseq = xmalloc (_rl_executing_keyseq_size = 16);
-  rl_executing_keyseq[rl_key_sequence_length = 0] = '\0';
-}
-
-/* If this system allows us to look at the values of the regular
-   input editing characters, then bind them to their readline
-   equivalents, iff the characters are not bound to keymaps. */
-static void
-readline_default_bindings (void)
-{
-  if (_rl_bind_stty_chars)
-    rl_tty_set_default_bindings (_rl_keymap);
-}
-
-#if defined (DEBUG)
-/* Reset the default bindings for the terminal special characters we're
-   interested in back to rl_insert and read the new ones. */
-static void
-reset_default_bindings (void)
-{
-  if (_rl_bind_stty_chars)
-    {
-      rl_tty_unset_default_bindings (_rl_keymap);
-      rl_tty_set_default_bindings (_rl_keymap);
-    }
-}
-#endif
-
-static void
-bind_bracketed_paste_prefix (void)
-{
-  Keymap xkeymap;
-
-  xkeymap = _rl_keymap;
-
-#ifdef TIB_TODO
-  _rl_keymap = emacs_standard_keymap;
-  rl_bind_keyseq_if_unbound (BRACK_PASTE_PREF, rl_bracketed_paste_begin);
-
-#if defined (VI_MODE)
-  _rl_keymap = vi_insertion_keymap;
-  rl_bind_keyseq_if_unbound (BRACK_PASTE_PREF, rl_bracketed_paste_begin);
-  /* XXX - is there a reason to do this in the vi command keymap? */
-#endif
-#endif
-
-  _rl_keymap = xkeymap;
-}
-  
-/* **************************************************************** */
-/*								    */
-/*		Saving and Restoring Readline's state		    */
-/*								    */
-/* **************************************************************** */
-
-/* Functions to manage the string that is the current key sequence. */
-
-void
-_rl_init_executing_keyseq (void)
-{
-  rl_executing_keyseq[rl_key_sequence_length = 0] = '\0';
-}
-
-void
-_rl_term_executing_keyseq (void)
-{
-  rl_executing_keyseq[rl_key_sequence_length] = '\0';
-}
-
-void
-_rl_end_executing_keyseq (void)
-{
-  if (rl_key_sequence_length > 0)
-    rl_executing_keyseq[--rl_key_sequence_length] = '\0';
-}
-
-void
-_rl_add_executing_keyseq (int key)
-{
-  RESIZE_KEYSEQ_BUFFER ();
-  rl_executing_keyseq[rl_key_sequence_length++] = key;
-}
-
-/* `delete' the last character added to the executing key sequence. Use this
-   before calling rl_execute_next to avoid keys being added twice. */
-void
-_rl_del_executing_keyseq (void)
-{
-  if (rl_key_sequence_length > 0)
-    rl_key_sequence_length--;
 }

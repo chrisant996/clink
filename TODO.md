@@ -15,6 +15,8 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 
 ## TIB
 
+- [ ] Visible bell works upon ding inside commands, but doesn't seem to reset the blink timer when a key binding doesn't resolve.
+- [ ] Signal handling.
 - [ ] History commands.
   - [x] History itself is relatively easy.
   - [ ] Undo stack saving/restoring is the unclear part.

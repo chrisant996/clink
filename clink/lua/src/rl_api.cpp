@@ -276,7 +276,6 @@ static int32 __set_rl_variable_value(const char* name, const char* value)
         {
             { "emacs",          emacs_table },
             { "emacs-standard", emacs_table },
-            { "emacs-meta",     emacs_table },
             { "vi",             vi_movement_table },
             { "vi-move",        vi_movement_table },
             { "vi-command",     vi_movement_table },
@@ -1554,16 +1553,6 @@ static int32 get_inputrc_file_name(lua_State* state)
         extern void initialise_readline(bool no_user);
         initialise_readline(no_user);
     }
-#if 0
-    else
-    {
-        _rl_disable_meta_key();
-        _rl_set_insert_mode(RL_IM_INSERT, 0);
-
-// TODO:  This is insufficient; load_user_inputrc() does more than just that.
-        rl_re_read_init_file(0, 0);
-    }
-#endif
 
     // May return nullptr, which turns into nil, which is intended.
     lua_pushstring(state, rl_get_last_init_file());

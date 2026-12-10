@@ -34,10 +34,6 @@
  *									 *
  *************************************************************************/
 
-#define EMACS_MODE()		(rl_editing_mode == emacs_mode)
-#define VI_COMMAND_MODE()	(rl_editing_mode == vi_mode && _rl_keymap == vi_movement_keymap)
-#define VI_INSERT_MODE()	(rl_editing_mode == vi_mode && _rl_keymap == vi_insertion_keymap)
-
 #define RL_CHECK_SIGNALS() \
 	do { \
 	  if (_rl_caught_signal) _rl_signal_handler (_rl_caught_signal); \
@@ -48,7 +44,6 @@
 #define RL_SIGWINCH_RECEIVED() (_rl_caught_signal == SIGWINCH)
 
 #define CUSTOM_REDISPLAY_FUNC() (rl_redisplay_function != rl_redisplay)
-#define CUSTOM_INPUT_FUNC() (rl_getc_function != rl_getc)
 
 /*************************************************************************
  *									 *
@@ -90,9 +85,6 @@ typedef struct  __rl_search_context
 
   UNDO_LIST *save_undo_list;
 
-  Keymap keymap;	/* used when dispatching commands in search string */
-  Keymap okeymap;	/* original keymap */
-
   int history_pos;
   int direction;
 
@@ -132,7 +124,6 @@ typedef struct  __rl_readstr_context
 } _rl_readstr_cxt;
 
 struct _rl_cmd {
-  Keymap map;
   int count;
   int key;
   rl_command_func_t *func;
@@ -159,9 +150,6 @@ typedef struct __rl_keyseq_context
   int subseq_arg;
   int subseq_retval;		/* XXX */
   int okey;
-
-  Keymap dmap;
-  Keymap oldmap;
 
   struct __rl_keyseq_context *ocxt;
   int childval;
@@ -250,9 +238,6 @@ extern int rl_set_retained_kills (int);
 /* terminal.c */
 extern void _rl_set_screen_size (int, int);
 
-/* undo.c */
-extern int _rl_fix_last_undo_of_type (int, int, int);
-
 /* util.c */
 extern char *_rl_savestring (const char *);
 
@@ -331,13 +316,6 @@ extern int  rl_has_clink_input (void);
 extern int  rl_has_clink_input_ended (void);
 /* end_clink_change */
 
-extern int _rl_timeout_init (void);
-extern int _rl_timeout_handle_sigalrm (void);
-/* begin_clink_change */
-//#if defined (_POSIXSELECT_H_) && !defined (__MINGW32__) && (defined (HAVE_SELECT) || defined (HAVE_PSELECT))
-//#if defined (_POSIXSELECT_H_) && (defined (HAVE_SELECT) || defined (HAVE_PSELECT))
-/* end_clink_change */
-
 #if defined (_POSIXSELECT_H_)
 /* use as a sentinel for fd_set, struct timeval,  and sigset_t definitions */
 
@@ -357,16 +335,6 @@ extern int _rl_timeout_handle_sigalrm (void);
 extern int _rl_timeout_select (int, fd_set *, fd_set *, fd_set *, const struct timeval *, const sigset_t *);
 #endif
 
-/* isearch.c */
-extern _rl_search_cxt *_rl_scxt_alloc (int, int);
-extern void _rl_scxt_dispose (_rl_search_cxt *, int);
-
-extern int _rl_isearch_dispatch (_rl_search_cxt *, int);
-extern int _rl_isearch_callback (_rl_search_cxt *);
-extern int _rl_isearch_cleanup (_rl_search_cxt *, int);
-
-extern int _rl_search_getchar (_rl_search_cxt *);
-
 /* kill.c */
 #ifndef BRACKETED_PASTE_DEFAULT
 #  define BRACKETED_PASTE_DEFAULT	1	/* XXX - for now */
@@ -381,28 +349,7 @@ extern int _rl_search_getchar (_rl_search_cxt *);
 #define BRACK_PASTE_INIT	"\033[?2004h"
 #define BRACK_PASTE_FINI	"\033[?2004l\r"
 
-extern int _rl_read_bracketed_paste_prefix (int);
-extern char *_rl_bracketed_text (size_t *);
-extern int _rl_bracketed_read_key (void);
-extern int _rl_bracketed_read_mbstring (char *, int);
-
-/* macro.c */
-extern void _rl_with_macro_input (char *);
-extern int _rl_peek_macro_key (void);
-extern int _rl_next_macro_key (void);
-extern int _rl_prev_macro_key (void);
-extern void _rl_push_executing_macro (void);
-extern void _rl_pop_executing_macro (void);
-extern void _rl_add_macro_char (int);
-extern void _rl_kill_kbd_macro (void);
-
 /* misc.c */
-extern int _rl_arg_overflow (void);
-extern void _rl_arg_init (void);
-extern int _rl_arg_getchar (void);
-extern int _rl_arg_callback (_rl_arg_cxt);
-extern void _rl_reset_argument (void);
-
 extern void _rl_start_using_history (void);
 #if defined (HIST_ENTRY_DEFINED)
 extern HIST_ENTRY *_rl_alloc_saved_line (void);
@@ -412,42 +359,12 @@ extern void _rl_unsave_line (HIST_ENTRY *);
 extern int _rl_free_saved_history_line (void);
 extern int _rl_maybe_replace_line (int);
 
-extern void _rl_set_insert_mode (int, int);
-
-extern void _rl_revert_previous_lines (void);
-extern void _rl_revert_all_lines (void);
-
 /* parens.c */
 extern void _rl_enable_paren_matching (int);
-
-/* readline.c */
-extern void _rl_init_line_state (void);
-extern void _rl_set_the_line (void);
-extern int _rl_dispatch (int, Keymap);
-extern int _rl_dispatch_subseq (int, Keymap, int);
-extern void _rl_internal_char_cleanup (void);
-
-extern void _rl_init_executing_keyseq (void);
-extern void _rl_term_executing_keyseq (void);
-extern void _rl_end_executing_keyseq (void);
-extern void _rl_add_executing_keyseq (int);
-extern void _rl_del_executing_keyseq (void);
-
-extern rl_command_func_t *_rl_executing_func;
 
 /* rltty.c */
 extern int _rl_disable_tty_signals (void);
 extern int _rl_restore_tty_signals (void);
-
-/* search.c */
-extern int _rl_nsearch_callback (_rl_search_cxt *);
-extern int _rl_nsearch_cleanup (_rl_search_cxt *, int);
-extern int _rl_nsearch_sigcleanup (_rl_search_cxt *, int);
-/* begin_clink_change */
-extern int rl_get_history_search_pos (void);
-/* end_clink_change */
-
-extern void _rl_free_saved_search_line (void);
 
 /* signals.c */
 extern void _rl_signal_handler (int);
@@ -479,37 +396,6 @@ extern int _rl_reset_region_color (int, const char *);
 extern void _rl_region_color_on (void);
 extern void _rl_region_color_off (void);
 
-/* text.c */
-extern void _rl_fix_point (int);
-extern void _rl_fix_mark (void);
-extern int _rl_replace_text (const char *, int, int);
-extern int _rl_forward_char_internal (int);
-extern int _rl_backward_char_internal (int);
-extern int _rl_insert_char (int, int);
-extern int _rl_overwrite_char (int, int);
-extern int _rl_overwrite_rubout (int, int);
-extern int _rl_rubout_char (int, int);
-#if defined (HANDLE_MULTIBYTE)
-extern int _rl_char_search_internal (int, int, char *, int);
-#else
-extern int _rl_char_search_internal (int, int, int);
-#endif
-extern int _rl_set_mark_at_pos (int);
-
-extern _rl_readstr_cxt *_rl_rscxt_alloc (int);
-extern void _rl_rscxt_dispose (_rl_readstr_cxt *, int);
-extern void _rl_free_saved_readstr_line (void);
-extern void _rl_unsave_saved_readstr_line (void);
-extern _rl_readstr_cxt *_rl_readstr_init (int, int);
-extern int _rl_readstr_cleanup (_rl_readstr_cxt *, int);
-extern int _rl_readstr_sigcleanup (_rl_readstr_cxt *, int);
-extern void _rl_readstr_restore (_rl_readstr_cxt *);
-extern int _rl_readstr_getchar (_rl_readstr_cxt *);
-extern int _rl_readstr_dispatch (_rl_readstr_cxt *, int);
-/* begin_clink_change */
-extern int _rl_readstr_pchar;  /* Only valid during RL_STATE_READSTR. */
-/* end_clink_change */
-
 /* undo.c */
 extern UNDO_LIST *_rl_copy_undo_entry (UNDO_LIST *);
 extern UNDO_LIST *_rl_copy_undo_list (UNDO_LIST *);
@@ -523,29 +409,11 @@ extern void _rl_audit_tty (char *);
 
 extern int _rl_tropen (void);
 
-extern int _rl_abort_internal (void);
 extern int _rl_null_function (int, int);
 extern char *_rl_strindex (const char *, const char *);
 extern int _rl_strcaseeqn (const char *, const char *, size_t, int);
 extern int _rl_charcasecmp (int, int, int);
 extern int _rl_qsort_string_compare (char **, char **);
-extern int (_rl_uppercase_p) (int);
-extern int (_rl_lowercase_p) (int);
-extern int (_rl_pure_alphabetic) (int);
-extern int (_rl_digit_p) (int);
-extern int (_rl_to_lower) (int);
-extern int (_rl_to_upper) (int);
-extern int (_rl_digit_value) (int);
-
-/* vi_mode.c */
-extern void _rl_vi_initialize_line (void);
-extern void _rl_vi_reset_last (void);
-extern void _rl_vi_set_last (int, int, int);
-extern int _rl_vi_textmod_command (int);
-extern int _rl_vi_motion_command (int);
-extern void _rl_vi_done_inserting (void);
-extern int _rl_vi_domove_callback (_rl_vimotion_cxt *);
-extern int _rl_vi_domove_motion_cleanup (int, _rl_vimotion_cxt *);
 
 /* Use HS_HISTORY_VERSION as the sentinel to see if we've included history.h
    and so can use HIST_ENTRY */
@@ -624,7 +492,6 @@ extern char *_rl_active_region_start_color;
 extern char *_rl_active_region_end_color;
 extern char *_rl_comment_begin;
 extern unsigned char _rl_parsing_conditionalized_out;
-extern Keymap _rl_keymap;
 extern FILE *_rl_in_stream;
 extern FILE *_rl_out_stream;
 extern int _rl_last_command_was_kill;
@@ -676,21 +543,9 @@ extern int _rl_term_autowrap;
 
 /* text.c */
 extern int _rl_optimize_typeahead;
-/* begin_clink_change */
-extern int _rl_reading_for_typeahead;
-/* end_clink_change */
-extern int _rl_keep_mark_active;
-
-extern _rl_readstr_cxt *_rl_rscxt;
-
-/* undo.c */
-extern int _rl_doing_an_undo;
-extern int _rl_undo_group_level;
 
 /* vi_mode.c */
 extern int _rl_vi_last_command;
-extern int _rl_vi_redoing;
-extern _rl_vimotion_cxt *_rl_vimvcxt;
 
 /* Use HS_HISTORY_VERSION as the sentinel to see if we've included history.h
    and so can use HIST_ENTRY */

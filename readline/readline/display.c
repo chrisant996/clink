@@ -157,31 +157,6 @@ static int forced_display;
    lines and the current line is so marked. */
 static int modmark;
 
-/* Return a string indicating the editing mode, for use in the prompt. */
-
-static char *
-prompt_modestr (int *lenp)
-{
-  if (rl_editing_mode == emacs_mode)
-    {
-      if (lenp)
-	*lenp = _rl_emacs_mode_str ? _rl_emacs_modestr_len : RL_EMACS_MODESTR_DEFLEN;
-      return _rl_emacs_mode_str ? _rl_emacs_mode_str : RL_EMACS_MODESTR_DEFAULT;
-    }
-  else if (_rl_keymap == vi_insertion_keymap)
-    {
-      if (lenp)
-	*lenp = _rl_vi_ins_mode_str ? _rl_vi_ins_modestr_len : RL_VI_INS_MODESTR_DEFLEN;
-      return _rl_vi_ins_mode_str ? _rl_vi_ins_mode_str : RL_VI_INS_MODESTR_DEFAULT;		/* vi insert mode */
-    }
-  else
-    {
-      if (lenp)
-	*lenp = _rl_vi_cmd_mode_str ? _rl_vi_cmd_modestr_len : RL_VI_CMD_MODESTR_DEFLEN;
-      return _rl_vi_cmd_mode_str ? _rl_vi_cmd_mode_str : RL_VI_CMD_MODESTR_DEFAULT;		/* vi command mode */
-    }
-}
-
 /* Expand the prompt string S and return the number of visible
    characters in *LP, if LP is not null.  This is currently more-or-less
    a placeholder for expansion.  LIP, if non-null is a place to store the

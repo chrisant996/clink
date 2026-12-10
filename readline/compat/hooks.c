@@ -285,17 +285,3 @@ int hooked_fstat(int fid, struct hooked_stat* out)
 
     return ret;
 }
-
-//------------------------------------------------------------------------------
-void wait_for_input(unsigned long timeout)
-{
-    DWORD dummy;
-    HANDLE h = get_std_handle(STD_INPUT_HANDLE);
-    if (h && GetConsoleMode(h, &dummy))
-    {
-        int was_visible = show_cursor(1);
-        _rl_input_queued(timeout);
-        if (!was_visible)
-            show_cursor(0);
-    }
-}

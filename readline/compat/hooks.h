@@ -48,7 +48,6 @@ void rl_end_prompt(int crlf);
 void lock_against_suggestions(int lock);
 void clear_suggestion_list_index(void);
 int get_suggestion_list_selected_history_index();
-void wait_for_input(unsigned long timeout);
 
 // These are implemented in rl_commands.cpp.
 extern const int c_clink_version;
@@ -74,6 +73,10 @@ extern void prevent_COMDAT_folding(const char*);
 #ifndef PREVENT_COMDAT_FOLDING
 #define PREVENT_COMDAT_FOLDING() prevent_COMDAT_folding(__FUNCTION__)
 #endif
+
+// Glue for complete.c
+extern int _rl_rubout_char(int, int);
+extern void rl_ding();
 
 // Glue for histexpand.c
 extern int get_history_base();

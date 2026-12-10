@@ -630,13 +630,9 @@ void terminal_fflush_thunk(FILE* stream)
 }
 
 //------------------------------------------------------------------------------
-extern int32 terminal_getc_thunk(FILE* stream);
-extern void terminal_log_read_key(int c, const char* _src);
 void init_rl_terminal_thunks()
 {
     const bool log = g_debug_log_terminal.get();
-    rl_getc_function = terminal_getc_thunk;
-    rl_log_read_key_hook = log ? terminal_log_read_key : nullptr;
     rl_fwrite_function = log ? terminal_log_fwrite_thunk : terminal_fwrite_thunk;
     rl_fflush_function = terminal_fflush_thunk;
     rl_instream = thunk_in_stream;

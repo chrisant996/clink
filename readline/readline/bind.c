@@ -97,6 +97,8 @@ static const char *string_varname (int);
 static char *_rl_get_string_variable_value (const char *);
 static int substring_member_of_array (const char *, const char * const *);
 
+typedef enum { null_keymap, emacs_standard_keymap, vi_movement_keymap, vi_insertion_keymap } Keymap;
+
 static int _rl_get_keymap_by_name (const char *);
 static int _rl_get_keymap_by_map (Keymap);
 
@@ -105,6 +107,10 @@ const char *rl_get_last_init_file (void);
 /* end_clink_change */
 
 static int currently_reading_init_file;
+static Keymap _rl_keymap = emacs_standard_keymap;
+
+static Keymap rl_get_keymap_by_name (const char *name);
+static void rl_set_keymap (Keymap map);
 
 /* used only in this file */
 static int _rl_prefer_visible_bell = 1;
@@ -467,16 +473,6 @@ _rl_read_file (char *filename, size_t *sizep)
     *sizep = i;
 
   return (buffer);
-}
-
-/* Re-read the current keybindings file. */
-int
-rl_re_read_init_file (int count, int ignore)
-{
-  int r;
-  r = rl_read_init_file ((const char *)NULL);
-  rl_set_keymap_from_edit_mode ();
-  return r;
 }
 
 /* Do key bindings from a file.  If FILENAME is NULL it defaults
@@ -1436,22 +1432,6 @@ rl_parse_and_bind (char *string)
 
       clink_bind_macro (useq, &funname[1], rl_keymap_to_table (_rl_keymap));
     }
-#if defined (PREFIX_META_HACK)
-#if 0
-  /* Ugly, but working hack to keep prefix-meta around. */
-  else if (_rl_stricmp (funname, "prefix-meta") == 0)
-    {
-/* begin_clink_change */
-      //char seq[2];
-
-      //seq[0] = key;
-      //seq[1] = '\0';
-      char* seq = keyseq;
-/* end_clink_change */
-      rl_generic_bind (ISKMAP, seq, (char *)emacs_meta_keymap, _rl_keymap);
-    }
-#endif
-#endif /* PREFIX_META_HACK */
   else
     clink_bind (keyseq, funname, rl_keymap_to_table (_rl_keymap));
 
@@ -2076,15 +2056,15 @@ struct name_and_keymap {
 static struct name_and_keymap builtin_keymap_names[] = {
   { "emacs", emacs_standard_keymap },
   { "emacs-standard", emacs_standard_keymap },
-  { "emacs-meta", emacs_meta_keymap },
-  { "emacs-ctlx", emacs_ctlx_keymap },
+//   { "emacs-meta", emacs_meta_keymap },
+//   { "emacs-ctlx", emacs_ctlx_keymap },
 #if defined (VI_MODE)
   { "vi", vi_movement_keymap },
   { "vi-move", vi_movement_keymap },
   { "vi-command", vi_movement_keymap },
   { "vi-insert", vi_insertion_keymap },
 #endif /* VI_MODE */
-  { (char *)0x0, (Keymap)0x0 }
+  { (char *)0x0, null_keymap }
 };
 
 /* -1 for NULL entry */
@@ -2103,13 +2083,13 @@ _rl_get_keymap_by_name (const char *name)
   return -1;
 }
 
-Keymap
+static Keymap
 rl_get_keymap_by_name (const char *name)
 {
   int i;
 
   i = _rl_get_keymap_by_name (name);
-  return ((i >= 0) ? keymap_names[i].map : (Keymap) NULL);
+  return ((i >= 0) ? keymap_names[i].map : null_keymap);
 }
 
 static int
@@ -2177,12 +2157,12 @@ rl_set_keymap_name (const char *name, Keymap map)
   keymap_names[i].map = map;
 
   keymap_names[i+1].name = NULL;
-  keymap_names[i+1].map = NULL;
+  keymap_names[i+1].map = null_keymap;
 
   return i;
 }
 
-void
+static void
 rl_set_keymap (Keymap map)
 {
   if (map)

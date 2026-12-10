@@ -409,17 +409,29 @@ private:
 };
 
 //------------------------------------------------------------------------------
+static HIST_ENTRY* alloc_saved_line(void)
+{
+    HIST_ENTRY* saved = new HIST_ENTRY;
+    saved->line = copystring(g_tib->get_text().c_str());
+    saved->timestamp = nullptr;
+    saved->data = nullptr; // TODO-TIB: ...
+    return saved;
+}
+
+//------------------------------------------------------------------------------
 history_infos::~history_infos()
 {
     free(m_history);
     free(m_infos);
     if (m_restore)
     {
-#ifdef TIB_TODO
         if (m_saved_line)
         {
+#ifdef TIB_TODO
             assert(!rl_undo_list);
             _rl_unsave_line(m_saved_line);
+#endif
+            free(m_saved_line);
             m_saved_line = nullptr;
             if (m_saved_point >= 0)
             {
@@ -428,7 +440,6 @@ history_infos::~history_infos()
             }
         }
         else
-#endif
         {
             history_list* list = history_list::get();
             replace_from_history(list->get_index());
@@ -452,12 +463,14 @@ bool history_infos::make(const char* prefix, int32 search_len, int32 orig_pos)
     if (list->get_index() > 0)
     {
         m_in_history_entry = true;
+#ifdef TIB_TODO // BUGBUG: ...
         rl_maybe_replace_line();
+#endif
     }
     else
     {
         m_in_history_entry = false;
-        m_saved_line = _rl_alloc_saved_line();
+        m_saved_line = alloc_saved_line();
         m_saved_point = rl_point;
     }
     rl_undo_list = 0;
@@ -509,7 +522,8 @@ popup_results history_infos::activate_history_text_list(bool win_history)
             if (m_in_history_entry)
             {
                 discard();
-                rl_replace_line("", 1);
+// BUGBUG: AI got this wrong -- this is not tib at all...
+                // rl_replace_line("", 1);
                 history_list* list = history_list::get();
                 list->reset_cursor();
             }
@@ -536,6 +550,7 @@ void history_infos::discard()
         _rl_free_undo_list(static_cast<UNDO_LIST*>(m_saved_line->data));
     _rl_free_history_entry(m_saved_line);
 #endif
+    free(m_saved_line);
     m_saved_line = nullptr;
     m_saved_point = -1;
     m_restore = false;

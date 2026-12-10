@@ -64,7 +64,12 @@ void capture_sticky_search_position()
     // Temporarily capture the search position (e.g. on each input), so that
     // by the time rl_newline() is invoked the most recent history search
     // position has been cached.
+#ifdef TIB_TODO
     int32 pos = rl_get_history_search_pos();
+#else
+// BUGBUG: AI missed porting the rl_get_history_search_pos() behavior.
+    int32 pos = 0;
+#endif
     if (pos >= 0)
         s_history_search_pos = pos;
 }

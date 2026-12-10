@@ -54,6 +54,8 @@
 _rl_callback_func_t *_rl_callback_func = 0;
 _rl_callback_generic_arg *_rl_callback_data = 0;
 
+#if 0
+
 /* **************************************************************** */
 /*								    */
 /*			Callback Readline Functions		    */
@@ -404,4 +406,6 @@ rl_callback_sigcleanup (void)
 
   _rl_callback_func = 0;
 }
+#endif
+
 #endif

@@ -229,8 +229,10 @@ _rl_handle_signal (int sig)
 	 setting block_sig to 1 without modifying SET. */
       _rl_reset_completion_state ();
       rl_free_line_state ();
+#ifdef TIB_TODO
 #if defined (READLINE_CALLBACKS)
       rl_callback_sigcleanup ();
+#endif
 #endif
 
       /* FALLTHROUGH */
@@ -289,7 +291,9 @@ _rl_handle_signal (int sig)
       move_to_end_of_display (1);
       fflush (rl_outstream);
       rl_restart_output (1, 0);
+#ifdef TIB_TODO
       rl_clear_pending_input ();
+#endif
       rl_clear_signals ();
 
       /* At this point, the application's signal handler, if any, is the
@@ -606,12 +610,14 @@ rl_reset_after_signal (void)
 void
 _rl_state_sigcleanup (void)
 {
+#ifdef TIB_TODO
   if (RL_ISSTATE (RL_STATE_ISEARCH))		/* incremental search */
     _rl_isearch_cleanup (_rl_iscxt, 0);
   else if (RL_ISSTATE (RL_STATE_NSEARCH))	/* non-incremental search */
     _rl_nsearch_sigcleanup (_rl_nscxt, 0);
   else if (RL_ISSTATE (RL_STATE_READSTR))	/* reading a string */
     _rl_readstr_sigcleanup (_rl_rscxt, 0);
+#endif
 }
 
 /* Free up the readline variable line state for the current line (undo list,
@@ -626,15 +632,19 @@ rl_free_line_state (void)
   if (RL_ISSTATE (RL_STATE_CALLBACK) == 0)
     _rl_state_sigcleanup ();
 
+#ifdef TIB_TODO
   rl_free_undo_list ();
+#endif
 
   entry = current_history ();
   if (entry)
     entry->data = (char *)NULL;
 
+#ifdef TIB_TODO
   _rl_kill_kbd_macro ();
   rl_clear_message ();
   _rl_reset_argument ();
+#endif
 }
 
 int

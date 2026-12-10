@@ -424,41 +424,8 @@ public:
 };
 
 //------------------------------------------------------------------------------
-extern "C" int32 input_available_hook(void)
-{
-    assert(s_direct_input);
-    if (s_direct_input)
-    {
-        // These are in order of next-ness:
-
-        // Any remaining read-but-not-processed bytes in input chord?
-        if (rl_has_clink_input())
-            return true;
-
-        // Any pending input from Readline?
-        if (rl_has_queued_input())
-            return true;
-
-        // Any unread input available from stdin?
-        // Passing -1 returns the current timeout without changing it.  The
-        // timeout is in microseconds so divide by 1000 for milliseconds.
-        const int32 timeout = rl_set_keyboard_input_timeout(-1);
-        if (s_direct_input->available(timeout > 0 ? timeout / 1000 : 0))
-        {
-            // Buffers the available input so it's available to Readline for
-            // reading.  Clink's terminal_getc_thunk is designed to require a
-            // loop of select() and read() in order to control how/when/whether
-            // Readline sees input.  It's necessary to call select here so
-            // that win_terminal_in has the input queued, otherwise rl_read_key
-            // won't be able to receive the available input.
-            s_direct_input->select(nullptr, 0);
-            return true;
-        }
-    }
-    return false;
-}
-
-//------------------------------------------------------------------------------
+// BUGBUG: AI found this and reused it, but it needs cleanup and a name change,
+// and possibly a rewrite (e.g. s_direct_input may not need to exist anymore).
 extern "C" int32 read_key_hook(void)
 {
     assert(s_direct_input);
@@ -476,6 +443,8 @@ extern "C" int32 read_key_hook(void)
 }
 
 //------------------------------------------------------------------------------
+// BUGBUG: AI found this and reused it, but it needs cleanup and a name change,
+// and possibly a rewrite (e.g. s_direct_input may not need to exist anymore).
 int32 read_key_direct(bool wait)
 {
     if (!s_direct_input)
@@ -541,47 +510,6 @@ extern "C" void terminal_end_command()
     str<> s;
     if (make_ftsc("133;D", s))
         clink_write(s.c_str(), s.length());
-}
-
-//------------------------------------------------------------------------------
-int32 terminal_getc_thunk(FILE* stream)
-{
-    if (stream == thunk_in_stream)
-    {
-#ifdef TIB_TODO
-        assert(s_direct_input);
-        if (rl_has_clink_input())
-        {
-            return rl_read_key();
-        }
-        else
-        {
-            assert(!rl_has_queued_input());
-            assertimplies(_rl_reading_for_typeahead, s_direct_input->available(0));
-            s_direct_input->select();
-            return s_direct_input->read();
-        }
-#else
-retry:
-        auto c = tib::term_in();
-        if (c == terminal_in::input_none)
-        {
-            s_direct_input->select();
-            c = tib::term_in();
-        }
-        if (c < 0 || c == tib::c_input_eof || c == tib::c_input_error)
-            return EOF;
-        if (terminal_in::is_input_event(c))
-            goto retry;
-        return c;
-#endif
-    }
-
-    if (stream == thunk_null_stream)
-        return 0;
-
-    assert(false);
-    return fgetc(stream);
 }
 
 //------------------------------------------------------------------------------
@@ -1153,26 +1081,6 @@ static bool ensure_matches_size(char**& matches, int32 count, int32& reserved)
         reserved = new_reserve;
     }
     return true;
-}
-
-//------------------------------------------------------------------------------
-static void buffer_changing(int32 event)
-{
-    // Reset the history position for the next input line prompt, upon changing
-    // the input text at all.
-    if (event != CHG_REPLACE && event != CHG_REPLACEEMPTY && has_sticky_search_position())
-    {
-        clear_sticky_search_position();
-        if (!g_tib->get_length())
-        {
-            assert(!_rl_saved_line_for_history);
-            using_history();
-        }
-    }
-
-    // Lock against suggestions when rl_replace_text() is used.
-    if (event == CHG_REPLACE || event == CHG_REPLACEEMPTY)
-        lock_against_suggestions(event == CHG_REPLACE);
 }
 
 //------------------------------------------------------------------------------
@@ -2192,15 +2100,6 @@ static void init_readline_hooks()
         return;
     s_first_time = false;
 
-    // Input event hooks.
-    rl_input_available_hook = input_available_hook;
-    rl_read_key_hook = read_key_hook;
-    rl_buffer_changing_hook = buffer_changing;
-    rl_can_concat_undo_hook = can_concat_undo_hook;
-
-    // History hooks.
-    rl_on_replace_from_history_hook = suppress_suggestions;
-
     // Match completion.
     rl_lookup_match_type = lookup_match_type;
     rl_override_match_append = override_match_append;
@@ -2244,61 +2143,6 @@ static void init_readline_hooks()
     // Completion and match display.
     rl_ignore_completion_duplicates = 0; // We'll handle de-duplication.
     rl_sort_completion_matches = 0; // We'll handle sorting.
-}
-
-//------------------------------------------------------------------------------
-static void safe_replace_keymap(Keymap replace, Keymap with)
-{
-    Keymap to, from;
-
-    for (uint32 i = 0; i < KEYMAP_SIZE; i++)
-    {
-        switch (replace[i].type)
-        {
-        case ISKMAP:
-            {
-                Keymap target = FUNCTION_TO_KEYMAP(replace, i);
-                assert(target != vi_movement_keymap);
-                assert(target != vi_insertion_keymap);
-                assert(target != emacs_standard_keymap);
-                if (target && target != emacs_meta_keymap && target != emacs_ctlx_keymap)
-                    rl_free_keymap(target);
-            }
-            break;
-        case ISMACR:
-            free((void*)replace[i].function);
-            break;
-        }
-
-        replace[i].type = with[i].type;
-        switch (with[i].type)
-        {
-        case ISFUNC:
-            replace[i].function = with[i].function;
-            break;
-        case ISKMAP:
-            {
-                from = FUNCTION_TO_KEYMAP(with, i);
-                assert(from != vi_movement_keymap);
-                assert(from != vi_insertion_keymap);
-                assert(from != emacs_standard_keymap);
-                if (from && from != emacs_meta_keymap && from != emacs_ctlx_keymap)
-                {
-                    to = rl_make_bare_keymap();
-                    safe_replace_keymap(to, from);
-                }
-                else
-                {
-                    to = from;
-                }
-                replace[i].function = KEYMAP_TO_FUNCTION(to);
-            }
-            break;
-        case ISMACR:
-            replace[i].function = KEYMAP_TO_FUNCTION(savestring((const char*)with[i].function));
-            break;
-        }
-    }
 }
 
 //------------------------------------------------------------------------------
@@ -2965,16 +2809,6 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool redispl
     s_suppress_mode_string = transient;
 
     init_prompt(m_rl_prompt, m_rl_rprompt);
-
-    // Restore message during RL_STATE_READSTR.
-#ifdef TIB_TODO
-    if (RL_ISSTATE(RL_STATE_READSTR))
-    {
-        char* p = _rl_make_prompt_for_search(_rl_readstr_pchar);
-        rl_message_append("%s", p);
-        xfree(p);
-    }
-#endif
 
     // Display the prompt.
 // TODO-TIB: why was m_active added?

@@ -746,21 +746,6 @@ _rl_output_some_chars (const char *string, int count)
   fwrite (string, 1, count, _rl_out_stream);
 }
 
-/* Move to the start of the next line. */
-int
-rl_crlf (void)
-{
-  tputs ("\r\n", 1, _rl_output_character_function);
-  return 0;
-}
-
-/* Ring the terminal bell. */
-int
-rl_ding (void)
-{
-  return 0;
-}
-
 /* **************************************************************** */
 /*								    */
 /*		Entering and leaving terminal standout mode	    */

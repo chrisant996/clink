@@ -1519,7 +1519,6 @@ bool line_editor_impl::maybe_handle_signal()
 
 // TODO-TIB: hmm...
         clink_set_signaled(0);
-        rl_signal_event_hook = nullptr;
         if (tib::term_in_peek() == terminal_in::input_abort)
             tib::term_in();
 

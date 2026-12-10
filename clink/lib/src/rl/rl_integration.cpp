@@ -31,6 +31,15 @@ extern int rl_reset_line_state(void);
 #include <tib.h>
 
 //------------------------------------------------------------------------------
+#ifdef TIB_TODO
+#else
+extern "C" int _rl_search_case_fold = 1;
+extern "C" int _rl_history_point_at_end_of_anchored_search = 0;
+extern "C" int _rl_history_point_at_end_of_substring_search = 0;
+extern "C" char *_rl_isearch_terminators = nullptr;
+#endif
+
+//------------------------------------------------------------------------------
 std::shared_ptr<tib::input_box> g_tib;
 std::shared_ptr<textlist_impl> g_textlist;
 str_moveable g_prompt_prefix;
@@ -466,4 +475,18 @@ bool defer_refilter(bool defer)
 {
     s_refilter_deferred = defer;
     return s_refilter_deferred;
+}
+
+//------------------------------------------------------------------------------
+extern "C" int _rl_rubout_char(int, int)
+{
+    // REVIEW: is this correct for what complete.c needs?
+    g_tib->backspace();
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+extern "C" void rl_ding()
+{
+    tib::ding();
 }
