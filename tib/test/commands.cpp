@@ -2864,6 +2864,35 @@ TEST_CASE("Contextual mode names are optional debug information")
     REQUIRE(!second);
 }
 
+TEST_CASE("Contextual modes are reported by count_modes")
+{
+    auto context = std::make_shared<tib::editor_context>();
+    REQUIRE(context->count_modes() == 0);
+
+    const auto outer = context->add_mode(make_contextual_test_mode(), "outer");
+    REQUIRE(outer);
+    REQUIRE(context->count_modes() == 1);
+    const auto inner = context->add_mode(make_contextual_test_mode(), "inner");
+    REQUIRE(inner);
+    REQUIRE(context->count_modes() == 2);
+    context->end_mode(inner, false);
+    REQUIRE(context->count_modes() == 1);
+    context->end_mode(outer, true);
+    REQUIRE(context->count_modes() == 0);
+
+    const auto quoted = context->start_quoted_insert();
+    REQUIRE(quoted);
+    REQUIRE(context->count_modes() == 1);
+    context->cancel_modes();
+    REQUIRE(context->count_modes() == 0);
+
+    auto request = std::make_shared<tib::parameter_request>();
+    REQUIRE(context->start_read_parameter(request));
+    REQUIRE(context->count_modes() == 1);
+    context->cancel_read_parameter();
+    REQUIRE(context->count_modes() == 0);
+}
+
 TEST_CASE("Contextual modes require supplied binding tables")
 {
     auto context = std::make_shared<tib::editor_context>();

@@ -367,6 +367,9 @@ public:
     void                end_mode(const binding_handle& handle, bool canceled) noexcept;
     void                cancel_inner_modes(const binding_handle& handle) noexcept;
     void                cancel_modes() noexcept;
+    // The number of active contextual modes, including the ones tib starts
+    // itself (read parameter and quoted insert).
+    size_t              count_modes() const noexcept { return m_modes.size(); }
 
     binding_handle      start_quoted_insert();
     bool                is_quoted_insert_pending() const noexcept { return bool(m_quoted_insert_mode); }
