@@ -87,8 +87,10 @@ int32 input_echo(int32 argc, char** argv)
         bool need_quote = true;
         while (1)
         {
+            // Anything other than an input byte (input_none, a resize, etc)
+            // ends the key sequence.
             int32 c = input.read();
-            if (c < 0)
+            if (!terminal_in::is_input_byte(c))
                 break;
 
             if (need_quote)
