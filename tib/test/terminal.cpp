@@ -46,6 +46,99 @@ TEST_CASE("Terminal read key logging")
     REQUIRE(s_logged_key_count == 3);
 }
 
+static void reset_queued_input()
+{
+    tib::term_clear_playback();
+    while (tib::term_in_avail(0))
+        tib::term_in();
+}
+
+TEST_CASE("Queued input and macro playback")
+{
+    reset_queued_input();
+    MAKE_CLEANUP([]() { reset_queued_input(); });
+
+    SECTION("macro text is read before older queued input")
+    {
+        test_input_stream input("L");
+        REQUIRE(tib::term_push_playback(false/*is_macro*/, "rq") > 0);
+        REQUIRE(!tib::term_has_macro_input());
+        REQUIRE(tib::term_push_playback(true/*is_macro*/, "M") > 0);
+        REQUIRE(tib::term_has_macro_input());
+        REQUIRE(tib::term_in() == 'M');
+        REQUIRE(!tib::term_has_macro_input());
+        REQUIRE(tib::term_in() == 'r');
+        REQUIRE(tib::term_in() == 'q');
+        REQUIRE(tib::term_in() == 'L');
+    }
+
+    SECTION("replay of macro text remains macro input")
+    {
+        test_input_stream input("");
+        REQUIRE(tib::term_push_playback(false/*is_macro*/, "q") > 0);
+        REQUIRE(tib::term_push_playback(true/*is_macro*/, "ab") > 0);
+        REQUIRE(tib::term_in() == 'a');
+        REQUIRE(tib::term_in() == 'b');
+        REQUIRE(!tib::term_has_macro_input());
+        REQUIRE(tib::term_push_playback(false/*is_macro*/, "ab") > 0);
+        REQUIRE(tib::term_has_macro_input());
+        REQUIRE(tib::term_in() == 'a');
+        REQUIRE(tib::term_in() == 'b');
+        REQUIRE(!tib::term_has_macro_input());
+        REQUIRE(tib::term_in() == 'q');
+    }
+
+    SECTION("clearing playback with macro input queued clears all queued input")
+    {
+        test_input_stream input("L");
+        REQUIRE(tib::term_push_playback(false/*is_macro*/, "q") > 0);
+        REQUIRE(tib::term_push_playback(true/*is_macro*/, "M") > 0);
+        tib::term_clear_playback();
+        REQUIRE(!tib::term_has_macro_input());
+        REQUIRE(tib::term_in() == 'L');
+    }
+
+    SECTION("clearing playback without macro input keeps queued input")
+    {
+        test_input_stream input("");
+        REQUIRE(tib::term_push_playback(false/*is_macro*/, "q") > 0);
+        tib::term_clear_playback();
+        REQUIRE(tib::term_in() == 'q');
+    }
+
+    SECTION("a macro pushed after the previous one is consumed is nested")
+    {
+        test_input_stream input("LL");
+        for (int32_t i = 0; i < tib::c_max_playback_depth; ++i)
+        {
+            REQUIRE(tib::term_push_playback(true/*is_macro*/, "M") > 0);
+            REQUIRE(tib::term_in() == 'M');
+        }
+        REQUIRE(tib::term_push_playback(true/*is_macro*/, "M") < 0);
+        REQUIRE(!tib::term_has_macro_input());
+        REQUIRE(tib::term_in() == 'L');
+
+        // Reading live input ends the nesting.
+        REQUIRE(tib::term_push_playback(true/*is_macro*/, "M") > 0);
+        REQUIRE(tib::term_in() == 'M');
+        REQUIRE(tib::term_in() == 'L');
+    }
+
+    SECTION("a peek that reads live input ends the nesting")
+    {
+        test_input_stream input("L");
+        for (int32_t i = 0; i < tib::c_max_playback_depth; ++i)
+        {
+            REQUIRE(tib::term_push_playback(true/*is_macro*/, "M") > 0);
+            REQUIRE(tib::term_in() == 'M');
+        }
+        REQUIRE(tib::term_in_peek() == 'L');
+        REQUIRE(tib::term_push_playback(true/*is_macro*/, "M") > 0);
+        REQUIRE(tib::term_in() == 'M');
+        REQUIRE(tib::term_in() == 'L');
+    }
+}
+
 TEST_CASE("Terminal output interface")
 {
     tib::cstring output;

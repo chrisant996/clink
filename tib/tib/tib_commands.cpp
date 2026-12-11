@@ -471,7 +471,7 @@ ding:
         const auto batch_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
         if (resolved)
         {
-            binding_resolver probe(resolved);
+            binding_prober probe(resolved);
             cstring input(sequence, sequence_length);
             cstring pending;
             int32_t peek = term_in_peek();

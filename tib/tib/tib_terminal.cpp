@@ -25,17 +25,20 @@ hook_new_terminal_out_func_t hook_new_terminal_out = nullptr;
 hook_input_trace_func_t hook_input_trace = nullptr;
 hook_log_read_key_func_t hook_log_read_key = nullptr;
 
-struct playback
-{
-    cstring             m_text;
-    size_t              m_index = 0;
-    bool                m_is_macro = true;
-    playback*           m_next = nullptr;
-};
-
+// All queued input is in s_pushed, and reading always takes from its front.
+// Playback text (macro text, and replay text that is pushed back after being
+// read) is pushed at the front.  The terminal_in appends what it translates
+// from OS input, which only happens when the queue is empty.  Live input is
+// only read when the queue is empty.
+//
+// Each element of s_macro_frames is the queue size beneath a pushed macro
+// text, i.e. how many queued values follow it.  A frame ends when a read
+// finds that the queue size no longer exceeds it, or when live input enters
+// the queue.  A macro pushed by the last key sequence of another macro is
+// nested within it, so tail recursion still accumulates frames.
 static pushed_input s_pushed;
-static playback* s_playback = nullptr;
-static int32_t s_playback_depth[2/*is_macro*/] = {};
+static size_t s_macro_frames[c_max_playback_depth];
+static int32_t s_macro_depth = 0;
 
 static terminal_in* s_terminal_in = nullptr;
 static terminal_out* s_terminal_out = nullptr;
@@ -100,6 +103,19 @@ bool pushed_input::push(const char* text, size_t len) noexcept
     if (len > first)
         str_to_int16_memcpy(m_data, text + first, len - first);
     m_count += len;
+    return true;
+}
+
+bool pushed_input::push_front(int16_t c) noexcept
+{
+    assert(is_input_byte(c) || is_input_event(c));
+
+    if (!ensure_capacity(1))
+        return false;
+
+    m_head = m_head ? m_head - 1 : m_size - 1;
+    m_data[m_head] = c;
+    ++m_count;
     return true;
 }
 
@@ -202,6 +218,15 @@ int32_t pushed_input::read() noexcept
     --m_count;
     m_head %= m_size;
     return c;
+}
+
+void pushed_input::clear() noexcept
+{
+    m_head = 0;
+    m_count = 0;
+#ifdef _WIN32
+    m_high_surrogate = 0;
+#endif
 }
 
 bool pushed_input::ensure_capacity(size_t num) noexcept
@@ -378,6 +403,18 @@ bool is_term_sigclose()
 }
 #endif
 
+static void pop_finished_macro_frames()
+{
+    const size_t size = s_pushed.size();
+    while (s_macro_depth > 0 && size <= s_macro_frames[s_macro_depth - 1])
+        --s_macro_depth;
+}
+
+static bool is_macro_input_queued()
+{
+    return s_macro_depth > 0 && s_pushed.size() > s_macro_frames[0];
+}
+
 int32_t term_in()
 {
 #ifdef _WIN32
@@ -390,39 +427,19 @@ int32_t term_in()
     if (!s_terminal_in)
         return c_input_eof;
 
-    if (s_playback)
-    {
-        assert(s_playback->m_index < s_playback->m_text.length());
-        const char c = s_playback->m_text.c_str()[s_playback->m_index++];
-
-        if (hook_input_trace)
-        {
-            const size_t remaining = s_playback->m_text.length() - s_playback->m_index;
-            hook_input_trace(s_playback->m_is_macro ? "read macro" : "read replay", uint8_t(c), remaining);
-        }
-        if (hook_log_read_key)
-            hook_log_read_key(uint8_t(c), s_playback->m_is_macro ? "macro" : "replay");
-
-        if (s_playback->m_index >= s_playback->m_text.length())
-        {
-            playback* d = s_playback;
-            s_playback = s_playback->m_next;
-            assert(s_playback_depth[d->m_is_macro] > 0);
-            --s_playback_depth[d->m_is_macro];
-            delete d;
-        }
-        return uint8_t(c);
-    }
-
     if (!s_pushed.empty())
     {
+        pop_finished_macro_frames();
+        const bool macro = is_macro_input_queued();
         const int32_t c = s_pushed.read();
         if (hook_input_trace)
-            hook_input_trace("read pushed", c, s_pushed.size());
+            hook_input_trace(macro ? "read macro" : "read queued", c, s_pushed.size());
         if (hook_log_read_key)
-            hook_log_read_key(c, "pushed");
+            hook_log_read_key(c, macro ? "macro" : "queued");
         return c;
     }
+
+    s_macro_depth = 0;
 
     const int32_t c = s_terminal_in->read();
     assert(c < 0 || is_input_byte(c) || is_input_event(c));
@@ -445,20 +462,11 @@ int32_t term_in_peek()
     if (!s_terminal_in)
         return c_input_eof;
 
-    if (s_playback)
-    {
-        assert(s_playback->m_index < s_playback->m_text.length());
-        const char c = s_playback->m_text.c_str()[s_playback->m_index];
-        if (hook_input_trace)
-            hook_input_trace(s_playback->m_is_macro ? "peek macro" : "peek replay", uint8_t(c), s_playback->m_text.length() - s_playback->m_index);
-        return uint8_t(c);
-    }
-
     if (!s_pushed.empty())
     {
         const int32_t c = s_pushed.peek();
         if (hook_input_trace)
-            hook_input_trace("peek pushed", c, s_pushed.size());
+            hook_input_trace(is_macro_input_queued() ? "peek macro" : "peek queued", c, s_pushed.size());
         return c;
     }
 
@@ -472,11 +480,9 @@ int32_t term_in_peek()
     {
         const int32_t c = s_pushed.peek();
         if (hook_input_trace)
-            hook_input_trace("peek pushed after avail", c, s_pushed.size());
+            hook_input_trace("peek queued after avail", c, s_pushed.size());
         return c;
     }
-
-    assert(!s_playback);
 
     // Suppress logging; this is not a consuming read, it only fetches in
     // order to facilitate a peek.  A later read will consume it, and that's
@@ -497,7 +503,9 @@ int32_t term_in_peek()
         return c;
     assert(is_input_byte(c) || is_input_event(c));
 
-    s_pushed.push(int16_t(c));
+    // Put the value back at the front:  the read may have queued the rest of
+    // a sequence behind it.
+    s_pushed.push_front(int16_t(c));
     if (hook_input_trace)
         hook_input_trace("peek fallback push", c, 1);
     return c;
@@ -515,25 +523,22 @@ bool term_in_avail(const DWORD _timeout)
     if (!s_terminal_in)
         return false;
 
-    if (s_playback)
-    {
-        if (hook_input_trace)
-            hook_input_trace(s_playback->m_is_macro ? "avail macro" : "avail replay", 1, s_playback->m_text.length() - s_playback->m_index);
-        return true;
-    }
     if (!s_pushed.empty())
     {
         if (hook_input_trace)
-            hook_input_trace("avail pushed", 1, s_pushed.size());
+            hook_input_trace(is_macro_input_queued() ? "avail macro" : "avail queued", 1, s_pushed.size());
         return true;
     }
 
-    return s_terminal_in->avail(_timeout);
+    const bool avail = s_terminal_in->avail(_timeout);
+    if (!s_pushed.empty())
+        s_macro_depth = 0;
+    return avail;
 }
 
 bool term_has_macro_input()
 {
-    return s_playback_depth[true/*is_macro*/] > 0;
+    return is_macro_input_queued();
 }
 
 int32_t term_push_playback(bool is_macro, const char* text, size_t len)
@@ -544,44 +549,35 @@ int32_t term_push_playback(bool is_macro, const char* text, size_t len)
 #endif
 #endif
 
-    if (s_playback_depth[is_macro] >= c_max_playback_depth)
+    if (is_macro && s_macro_depth >= c_max_playback_depth)
     {
         term_clear_playback();
         return -1;
     }
 
-    playback* m = new playback;
-    if (!m)
+    len = resolve_auto_length(len, text);
+    if (!len)
+        return true;
+
+    const size_t beneath = s_pushed.size();
+    if (!s_pushed.push_front(text, len))
     {
-failed:
         term_clear_playback();
         return false;
     }
 
-    if (!m->m_text.set(text, len))
-    {
-        delete m;
-        goto failed;
-    }
-
-    m->m_is_macro = is_macro;
-    m->m_next = s_playback;
-    s_playback = m;
-    ++s_playback_depth[is_macro];
+    if (is_macro)
+        s_macro_frames[s_macro_depth++] = beneath;
     if (hook_input_trace)
-        hook_input_trace(is_macro ? "push macro" : "push replay", m->m_text.length() ? uint8_t(m->m_text.c_str()[0]) : -1, m->m_text.length());
+        hook_input_trace(is_macro ? "push macro" : "push replay", uint8_t(text[0]), len);
     return true;
 }
 
 void term_clear_playback()
 {
-    while (auto* m = s_playback)
-    {
-        s_playback = m->m_next;
-        delete m;
-    }
-    s_playback_depth[false] = 0;
-    s_playback_depth[true] = 0;
+    if (is_macro_input_queued())
+        s_pushed.clear();
+    s_macro_depth = 0;
 }
 
 bool enable_mouse_input(mouse_input_mode mode, bool sgr_encoding)

@@ -14,6 +14,7 @@
 namespace tib {
 
 class editor_context;
+class binding_prober;
 class binding_resolver;
 class dispatcher_target;
 class binding_handle;
@@ -94,7 +95,7 @@ struct key_binding
 
 class key_table : public std::enable_shared_from_this<key_table>
 {
-    friend class binding_resolver;
+    friend class binding_prober;
 
 public:
                         ~key_table();
@@ -243,7 +244,7 @@ public:
 
 private:
     friend struct resolved_binding;
-    friend class binding_resolver;
+    friend class binding_prober;
     cstring             m_recording;
     cstring             m_last_macro;
     bool                m_recording_macro = false;
@@ -281,7 +282,7 @@ struct resolved_binding
     binding_params      params;
 
 private:
-    friend class binding_resolver;
+    friend class binding_prober;
     // FUTURE:  I don't think the macro_recorder belongs here; it seems like a
     // better place would be on editor_context.  However, it serves a purpose
     // here -- the binding_resolver owns the macro_recorder, so expiration
@@ -295,18 +296,22 @@ private:
     std::vector<binding_handle> m_fallbacks;
 };
 
-class binding_resolver
+// A binding_prober resolves bytes into key bindings without side effects:
+// its resolved_binding results cannot be dispatched, and it never pushes
+// surplus input back into the terminal input queue.  Use it to examine bytes
+// without consuming them as input.
+class binding_prober
 {
 public:
-                        ~binding_resolver();
-                        binding_resolver();
-    explicit            binding_resolver(bool bottom_group_only);
-                        binding_resolver(const binding_resolver* resolver);
-                        binding_resolver(const resolved_binding* resolved);
-                        binding_resolver(const binding_resolver&) = delete;
-                        binding_resolver(binding_resolver&&) = default;
-    binding_resolver&   operator=(const binding_resolver&) = delete;
-    binding_resolver&   operator=(binding_resolver&& other) noexcept;
+                        ~binding_prober();
+                        binding_prober();
+    explicit            binding_prober(bool bottom_group_only);
+                        // Share the bindings of another prober or resolver,
+                        // or of the resolver that produced a resolved_binding.
+                        binding_prober(const binding_prober* prober);
+                        binding_prober(const resolved_binding* resolved);
+                        binding_prober(const binding_prober&) = delete;
+    binding_prober&     operator=(const binding_prober&) = delete;
 
     void                clear_targets();
     void                add_target(std::weak_ptr<dispatcher_target> target);
@@ -324,9 +329,14 @@ public:
                         // input or active binding modes.
     bool                is_keyseq_recognized(const char* sequence, size_t len) const;
 
-    std::shared_ptr<macro_recorder> get_macro_recorder() const;
-    std::shared_ptr<macro_recorder> get_macro_recorder_if_recording() const;
-    bool                is_recording_kbd_macro() const;
+protected:
+                        binding_prober(binding_prober&&) = default;
+    binding_prober&     operator=(binding_prober&& other) noexcept;
+
+    // Null in a binding_prober.  A binding_resolver owns a macro_recorder,
+    // which makes its results dispatchable and makes it push surplus input
+    // back into the terminal input queue.
+    std::shared_ptr<macro_recorder> m_recorder;
 
 private:
     resolved_binding    resolve(bool force);
@@ -335,8 +345,23 @@ private:
     bool                m_borrowed_registrants = false;
     bool                m_bottom_group_only = false;
     cstring             m_sequence;
-    std::shared_ptr<macro_recorder> m_recorder;
     std::vector<binding_handle> m_fallbacks;
+};
+
+// A binding_resolver resolves the terminal input stream into key bindings.
+// Its resolved_binding results can be dispatched, it owns the macro_recorder
+// for the input stream, and resolution pushes any surplus input after a
+// matched binding back into the terminal input queue.
+class binding_resolver : public binding_prober
+{
+public:
+                        binding_resolver();
+                        binding_resolver(binding_resolver&&) = default;
+    binding_resolver&   operator=(binding_resolver&&) = default;
+
+    std::shared_ptr<macro_recorder> get_macro_recorder() const;
+    std::shared_ptr<macro_recorder> get_macro_recorder_if_recording() const;
+    bool                is_recording_kbd_macro() const;
 };
 
 bool is_self_insertable(char c);

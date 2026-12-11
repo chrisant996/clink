@@ -87,6 +87,7 @@ public:
     size_t              size() const noexcept { return m_count; }
     bool                push(int16_t c) noexcept;
     bool                push(const char* text, size_t len=c_auto_length) noexcept;
+    bool                push_front(int16_t c) noexcept;
     bool                push_front(const char* text, size_t len) noexcept;
 #ifdef _WIN32
     int32_t             push_utf16(WCHAR c) noexcept;
@@ -95,6 +96,7 @@ public:
     bool                push_invalid() noexcept;
     int32_t             peek() const noexcept;
     int32_t             read() noexcept;
+    void                clear() noexcept;
 
 private:
     bool                ensure_capacity(size_t num) noexcept;

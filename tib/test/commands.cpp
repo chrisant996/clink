@@ -1052,8 +1052,8 @@ TEST_CASE("Keyboard macro recorder belongs to the input stream")
 
     // Ending a recording leaves an idle recorder untouched.
     dispatch_recorded_input(resolver, "\030)");
-    tib::binding_resolver probe(&resolved);
-    REQUIRE(!probe.get_macro_recorder_if_recording());
+    tib::binding_prober probe(&resolved);
+    REQUIRE(!probe.step('y').get_macro_recorder_if_recording());
     REQUIRE(!resolver.get_macro_recorder_if_recording());
 
     dispatch_recorded_input(resolver, "\030(");
@@ -1062,7 +1062,7 @@ TEST_CASE("Keyboard macro recorder belongs to the input stream")
     REQUIRE(resolver.get_macro_recorder_if_recording() == recorder);
     REQUIRE(resolved.get_macro_recorder() == recorder);
     REQUIRE(resolved.get_macro_recorder_if_recording() == recorder);
-    REQUIRE(!probe.get_macro_recorder_if_recording());
+    REQUIRE(!probe.step('y').get_macro_recorder_if_recording());
 
     dispatch_recorded_input(resolver, "x\030)");
     REQUIRE(recorder->get_last_kbd_macro() == "x");
@@ -1255,12 +1255,11 @@ TEST_CASE("Keyboard macros")
         REQUIRE(resolver.is_keyseq_recognized("abc", 3));
         auto unused = resolver.step('x');
         REQUIRE(unused.is_func_name("self-insert"));
-        tib::binding_resolver probe(&unused);
-        auto probe_recorder = probe.get_macro_recorder();
-        REQUIRE(probe_recorder->start_kbd_macro(false));
-        dispatch_recorded_input(probe, "y");
-        REQUIRE(probe_recorder->end_kbd_macro());
-        REQUIRE(probe_recorder->get_last_kbd_macro() == "y");
+        tib::binding_prober probe(&unused);
+        auto probed = probe.step('y');
+        REQUIRE(probed.is_func_name("self-insert"));
+        REQUIRE(!probed.get_macro_recorder());
+        REQUIRE(!probed.dispatch());
         REQUIRE(recorder->end_kbd_macro());
         REQUIRE(recorder->get_last_kbd_macro().empty());
     }
@@ -1419,6 +1418,42 @@ TEST_CASE("Keyboard macros")
                 REQUIRE(recorder->get_last_kbd_macro() == expected);
             }
         }
+    }
+}
+
+TEST_CASE("Keyboard macro nesting depth")
+{
+    auto context = std::make_shared<tib::editor_context>();
+    context->initialize();
+    auto table = tib::make_default_key_table(true/*numeric_argument*/);
+    REQUIRE(table->add("\030a", tib::binding_target_macro("x\030a")));
+    REQUIRE(table->add("\030n", tib::binding_target_macro("mmmmmmmmmmmmmmmmmmmmmmmmmmmmmm")));
+    REQUIRE(table->add("m", tib::binding_target_macro("y")));
+    context->add_bindings(table, tib::binding_policy::exclusive);
+    tib::binding_resolver resolver;
+    resolver.add_target(context);
+    MAKE_CLEANUP([]() { tib::term_clear_playback(); });
+
+    SECTION("tail recursion reaches the depth limit")
+    {
+        dispatch_recorded_input(resolver, "\030a");
+        dispatch_recorded_playback(resolver);
+        REQUIRE(!tib::term_has_macro_input());
+        REQUIRE(context->count_error_messages() == 1);
+        REQUIRE(strstr(context->get_error_message(0), "Maximum macro execution depth exceeded") != nullptr);
+        tib::cstring expected;
+        for (int32_t i = 0; i < tib::c_max_playback_depth; ++i)
+            expected.append("x");
+        REQUIRE(context->get_text() == expected);
+    }
+
+    SECTION("consecutive nested macros do not accumulate depth")
+    {
+        dispatch_recorded_input(resolver, "\030n");
+        dispatch_recorded_playback(resolver);
+        REQUIRE(!tib::term_has_macro_input());
+        REQUIRE(context->count_error_messages() == 0);
+        REQUIRE(context->get_text() == "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy");
     }
 }
 

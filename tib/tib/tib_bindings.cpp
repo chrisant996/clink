@@ -555,6 +555,7 @@ bool resolved_binding::dispatch()
     // Don't attempt to dispatch if the binding_resolver that produced this
     // is gone.  The recorder is owned by the binding_resolver, so if the
     // recorder weak reference has expired then the binding_resolver is gone.
+    // A binding_prober has no recorder, so its results are never dispatched.
     auto recorder = get_macro_recorder();
     if (!recorder)
         return false;
@@ -603,19 +604,6 @@ bool resolved_binding::dispatch()
     {
     case dispatch_outcome::match:
         {
-            if (m_replay.length())
-            {
-                // Anything in m_replay is surplus following the selected
-                // shadow fallback.  Push it into the playback queue before
-                // dispatching, so any macro text from the fallback runs
-                // first, followed by this suffix, then older pending input.
-                if (term_push_playback(false/*is_macro*/, m_replay.c_str(), m_replay.length()) <= 0)
-                {
-                    ding();
-                    return false;
-                }
-            }
-
             auto ctx = dispatcher_target.lock();
             if (ctx)
             {
@@ -659,13 +647,13 @@ std::shared_ptr<macro_recorder> resolved_binding::get_macro_recorder_if_recordin
 
 
 
-binding_resolver::~binding_resolver()
+binding_prober::~binding_prober()
 {
     if (m_recorder)
         m_recorder->m_resolver_alive = false;
 }
 
-binding_resolver& binding_resolver::operator=(binding_resolver&& other) noexcept
+binding_prober& binding_prober::operator=(binding_prober&& other) noexcept
 {
     if (this != &other)
     {
@@ -681,22 +669,19 @@ binding_resolver& binding_resolver::operator=(binding_resolver&& other) noexcept
     return *this;
 }
 
-binding_resolver::binding_resolver()
+binding_prober::binding_prober()
     : m_registrants(std::make_shared<binding_registrants>())
-    , m_recorder(std::make_shared<macro_recorder>())
 {
 }
 
-binding_resolver::binding_resolver(bool bottom_group_only)
+binding_prober::binding_prober(bool bottom_group_only)
     : m_registrants(std::make_shared<binding_registrants>())
     , m_bottom_group_only(bottom_group_only)
-    , m_recorder(std::make_shared<macro_recorder>())
 {
 }
 
-binding_resolver::binding_resolver(const resolved_binding* resolved)
-    : m_recorder(std::make_shared<macro_recorder>())
-    , m_borrowed_registrants(true)
+binding_prober::binding_prober(const resolved_binding* resolved)
+    : m_borrowed_registrants(true)
 {
     if (resolved)
         m_registrants = resolved->m_registrants.lock();
@@ -704,20 +689,19 @@ binding_resolver::binding_resolver(const resolved_binding* resolved)
         m_registrants = std::make_shared<binding_registrants>();
 }
 
-binding_resolver::binding_resolver(const binding_resolver* resolver)
-    : m_recorder(std::make_shared<macro_recorder>())
-    , m_borrowed_registrants(true)
+binding_prober::binding_prober(const binding_prober* prober)
+    : m_borrowed_registrants(true)
 {
-    if (resolver)
+    if (prober)
     {
-        m_registrants = resolver->m_registrants;
-        m_bottom_group_only = resolver->m_bottom_group_only;
+        m_registrants = prober->m_registrants;
+        m_bottom_group_only = prober->m_bottom_group_only;
     }
     if (!m_registrants)
         m_registrants = std::make_shared<binding_registrants>();
 }
 
-void binding_resolver::clear_targets()
+void binding_prober::clear_targets()
 {
     assert(!m_borrowed_registrants);
     if (!m_borrowed_registrants)
@@ -725,7 +709,7 @@ void binding_resolver::clear_targets()
     m_fallbacks.clear();
 }
 
-void binding_resolver::add_target(std::weak_ptr<dispatcher_target> target)
+void binding_prober::add_target(std::weak_ptr<dispatcher_target> target)
 {
     assert(!m_borrowed_registrants);
     if (!m_borrowed_registrants)
@@ -733,13 +717,13 @@ void binding_resolver::add_target(std::weak_ptr<dispatcher_target> target)
     reset();
 }
 
-void binding_resolver::reset()
+void binding_prober::reset()
 {
     m_sequence.clear();
     m_fallbacks.clear();
 }
 
-resolved_binding binding_resolver::step(uint8_t c)
+resolved_binding binding_prober::step(uint8_t c)
 {
     m_sequence.append(reinterpret_cast<const char*>(&c), 1);
     auto resolved = resolve(false);
@@ -748,7 +732,7 @@ resolved_binding binding_resolver::step(uint8_t c)
     return resolved;
 }
 
-resolved_binding binding_resolver::resolve_pending()
+resolved_binding binding_prober::resolve_pending()
 {
     auto resolved = resolve(true);
     resolved.m_registrants = m_registrants;
@@ -756,22 +740,7 @@ resolved_binding binding_resolver::resolve_pending()
     return resolved;
 }
 
-std::shared_ptr<macro_recorder> binding_resolver::get_macro_recorder() const
-{
-    return m_recorder;
-}
-
-std::shared_ptr<macro_recorder> binding_resolver::get_macro_recorder_if_recording() const
-{
-    return is_recording_kbd_macro() ? m_recorder : nullptr;
-}
-
-bool binding_resolver::is_recording_kbd_macro() const
-{
-    return m_recorder && m_recorder->is_recording_kbd_macro();
-}
-
-bool binding_resolver::is_keyseq_recognized(const char* const sequence, const size_t _len) const
+bool binding_prober::is_keyseq_recognized(const char* const sequence, const size_t _len) const
 {
     assert(_len);
     if (!_len)
@@ -783,7 +752,7 @@ bool binding_resolver::is_keyseq_recognized(const char* const sequence, const si
     const size_t len = pending_length + _len;
 
     // Share the active bindings, starting with no input state.
-    binding_resolver probe(this);
+    binding_prober probe(this);
     size_t unit_bytes = 0;
     size_t consumed = 0;
     while (consumed < len)
@@ -844,7 +813,7 @@ bool binding_resolver::is_keyseq_recognized(const char* const sequence, const si
     return unit_bytes == len;
 }
 
-resolved_binding binding_resolver::resolve(bool force)
+resolved_binding binding_prober::resolve(bool force)
 {
     // step() always appends a byte before resolving, but resolve_pending() is
     // public and may be called when no sequence is pending.  Besides defining
@@ -1058,9 +1027,11 @@ retry_sequence:
 
     // Reaching here means no longer binding is viable, or the host explicitly
     // resolved an ambiguity.  Materialize the globally longest fallback now;
-    // doing this after the prefix decision prevents premature dispatch.  Save
-    // everything after the consumed prefix for dispatch() to replay, then
-    // reset the resolver for the next logical input sequence.
+    // doing this after the prefix decision prevents premature dispatch.
+    // Everything after the consumed prefix is surplus.  A binding_resolver
+    // pushes it back into the input queue, so it is read again after anything
+    // that dispatching the binding pushes.  Then reset for the next logical
+    // input sequence.
     if (state.best.length)
     {
         resolved_binding resolved(m_recorder);
@@ -1073,7 +1044,13 @@ retry_sequence:
         resolved.outcome = dispatch_outcome::match;
         resolved.m_input_unit = state.best.input_unit;
         if (state.best.length < input_length)
-            resolved.m_replay.set(input + state.best.length, input_length - state.best.length);
+        {
+            const char* const surplus = input + state.best.length;
+            const size_t surplus_length = input_length - state.best.length;
+            resolved.m_replay.set(surplus, surplus_length);
+            if (m_recorder && term_push_playback(false/*is_macro*/, surplus, surplus_length) <= 0)
+                ding();
+        }
         resolved.m_fallbacks = std::move(m_fallbacks);
         reset();
         return resolved;
@@ -1102,6 +1079,26 @@ retry_sequence:
     resolved.m_fallbacks = std::move(m_fallbacks);
     reset();
     return resolved;
+}
+
+binding_resolver::binding_resolver()
+{
+    m_recorder = std::make_shared<macro_recorder>();
+}
+
+std::shared_ptr<macro_recorder> binding_resolver::get_macro_recorder() const
+{
+    return m_recorder;
+}
+
+std::shared_ptr<macro_recorder> binding_resolver::get_macro_recorder_if_recording() const
+{
+    return is_recording_kbd_macro() ? m_recorder : nullptr;
+}
+
+bool binding_resolver::is_recording_kbd_macro() const
+{
+    return m_recorder && m_recorder->is_recording_kbd_macro();
 }
 
 

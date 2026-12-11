@@ -944,7 +944,7 @@ TEST_CASE("Self insert optimization respects bindings")
         auto resolved = resolver.step(uint8_t(tib::term_in()));
         REQUIRE(resolved.is_func_name("self-insert"));
 
-        tib::binding_resolver probe(&resolved);
+        tib::binding_prober probe(&resolved);
         REQUIRE(probe.step('b').outcome == tib::dispatch_outcome::more);
         REQUIRE(resolved.dispatch());
         REQUIRE(input->get_text() == "a");

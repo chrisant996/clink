@@ -1115,6 +1115,43 @@ TEST_CASE("Shadowed key bindings")
         REQUIRE(tib::term_in() == 'x');
     }
 
+    SECTION("Resolution returns the suffix without dispatch")
+    {
+        auto table = std::make_shared<tib::key_table>();
+        REQUIRE(add_binding(*table, "a", "short"));
+        REQUIRE(add_binding(*table, "abc", "long"));
+        std::shared_ptr<dispatcher_tester> tester;
+        auto resolver = make_resolver(std::move(table), tester);
+        test_input_stream pending("P");
+
+        REQUIRE(resolver.step('a').ambiguous());
+        REQUIRE(resolver.step('b').ambiguous());
+        auto resolved = resolver.step('x');
+        REQUIRE(resolved.is_func_name("short"));
+        REQUIRE(tib::term_in() == 'b');
+        REQUIRE(tib::term_in() == 'x');
+        REQUIRE(tib::term_in() == 'P');
+    }
+
+    SECTION("A prober leaves the suffix out of the input queue")
+    {
+        auto table = std::make_shared<tib::key_table>();
+        REQUIRE(add_binding(*table, "a", "short"));
+        REQUIRE(add_binding(*table, "abc", "long"));
+        auto tester = std::make_shared<dispatcher_tester>();
+        tester->add_bindings(std::move(table), tib::binding_policy::exclusive);
+        tib::binding_prober prober;
+        prober.add_target(tester);
+        test_input_stream pending("P");
+
+        REQUIRE(prober.step('a').ambiguous());
+        REQUIRE(prober.step('b').ambiguous());
+        auto resolved = prober.step('x');
+        REQUIRE(resolved.is_func_name("short"));
+        REQUIRE(!resolved.dispatch());
+        REQUIRE(tib::term_in() == 'P');
+    }
+
     SECTION("Nearest nested binding wins")
     {
         auto table = std::make_shared<tib::key_table>();
@@ -1814,8 +1851,11 @@ TEST_CASE("Resolver moves preserve recorder ownership and invalidate replaced re
         REQUIRE(!replaced.dispatch());
         REQUIRE(transferred.get_macro_recorder() == transferred_recorder);
         REQUIRE(transferred.dispatch());
-        tib::binding_resolver probe(&destination);
-        REQUIRE(probe.get_macro_recorder() != transferred_recorder);
+        tib::binding_prober probe(&destination);
+        auto probed = probe.step('c');
+        REQUIRE(probed.outcome == tib::dispatch_outcome::match);
+        REQUIRE(!probed.get_macro_recorder());
+        REQUIRE(!probed.dispatch());
     }
     REQUIRE(!transferred.get_macro_recorder());
     REQUIRE(!transferred.dispatch());

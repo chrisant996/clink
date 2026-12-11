@@ -381,11 +381,11 @@ TEST_CASE("Expired resolver results do not dispatch")
     test_output_stream capture(output);
     test_input_stream input("b");
     std::vector<tib::resolved_binding> results;
-    std::unique_ptr<tib::binding_resolver> registrations_only;
+    std::unique_ptr<tib::binding_prober> registrations_only;
     {
         tib::binding_resolver resolver;
         resolver.add_target(context);
-        registrations_only = std::make_unique<tib::binding_resolver>(&resolver);
+        registrations_only = std::make_unique<tib::binding_prober>(&resolver);
         auto prefix = resolver.step('x');
         REQUIRE(prefix.more());
         results.push_back(prefix);
@@ -418,5 +418,8 @@ TEST_CASE("Expired resolver results do not dispatch")
     REQUIRE(capture.get_ding_count() == 0);
     REQUIRE(output.empty());
     REQUIRE(!tib::term_has_macro_input());
+
+    // Resolution already pushed the surplus z back into the input queue.
+    REQUIRE(tib::term_in() == 'z');
     REQUIRE(tib::term_in() == 'b');
 }

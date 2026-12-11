@@ -2180,7 +2180,7 @@ resolved_binding editor_context::lookup_keyseq(lookup_mode mode, const char* key
 {
     len = resolve_auto_length(len, keyseq);
 
-    binding_resolver resolver(mode == root_bindings);
+    binding_prober resolver(mode == root_bindings);
     resolver.add_target(weak_from_this());
 
     for (size_t i = 0; i < len; ++i)
