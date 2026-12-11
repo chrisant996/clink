@@ -5,23 +5,29 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 # IMPROVEMENTS
 
 ### Next
-- Undo stacks in history list.
 - rl_module, init_prompt, set_left_text can't handle wrapping.  I could add the \001 and \002 wrapping mechanism into tib, I suppose, and make set_left_text handle wrapping...  That's probably the right call, but it's annoying because I had gotten Clink to the point where it didn't need the \001 and \002 anymore.
 
 ### Soon
-- The `done` handling in `line_editor_impl` needs cleanup.
 - The tib_terminal_bridge is wonky.  Peek needs to exist in tib itself.  The terminal in/out system needs a major redesign.
 
 ### Scenarios
+- Make sure an animated prompt doesn't cause the suggestion list header to flicker.
 - Make sure it's possible to consistently use a different background color for all Clink output, versus command output.  It's another way to "frame" command output.
 - Make sure it's possible to easily apply different kinds of borders around the Clink input line.
 
 ## TIB
 
 - [ ] Signal handling.
-- [ ] History commands.
+- [ ] Strip down remaining Readline code.
+- [ ] Need to swap `\x08` and `\x7f` again, oops.
+- [ ] Bracketed paste:  ON: `\x1b[?2004h`, OFF: `\x1b[?2004l`, BEGIN: `\x1b[200~`, END: `\x1b[201~`.  Supporting this everywhere correctly is non-trivial.
+- [ ] Self-insert count (numeric argument) could apply to graphemes.  Will require the ambiguous input timeout.  Could be constrained to apply only when count > 1, but everything else requires stateful inspection of _future_ input (e.g. A followed by a diacritic, or a codepoint followed by a ZWJ, or etc).
+
+### Done
+
+- [x] History commands.
   - [x] History itself is relatively easy.
-  - [ ] Undo stack saving/restoring is the unclear part.
+  - [x] Undo stack saving/restoring is the unclear part.
   - [x] And the non-incremental mode needs an alternative input line.
 - [x] Suggestion list full functionality.
   - [x] Suggestions can trigger the `assert(false)` inside `command_line_states::get_linestate`, and I think it's because the suggestion text isn't appended as early as when using Readline, and the borrowed pointer goes stale early.
@@ -32,19 +38,12 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 - [x] Execute named command.
 - [x] Miscellaneous commands.
 - [x] Internal states, for specialized behaviors that used to rely on RL_STATE flags.
-- [ ] Some Readline termcap strings need native replacement:
-  - [ ] _rl_term_mm, _rl_term_mo, _rl_enable_meta_key(), _rl_disable_meta_key()
+- [x] Some Readline termcap strings need native replacement:
+  - [x] _rl_term_mm, _rl_term_mo, _rl_enable_meta_key(), _rl_disable_meta_key() _[These were never supported in Clink.]_
   - [x] _rl_term_vs, _rl_term_ve, _rl_set_cursor()
-- [ ] Strip down remaining Readline code.
 - [x] Use tib binding resolver and overlay key bindings for `clink-select-complete`.  This would need a way to tell the dispatcher to forward the binding as though a miss had occurred, even though it didn't miss.  But that could get weird:  what if the fallback produces a miss?  The design might not be generalized enough yet to replace Clink's `bind_resolver` with tib's binding framework.
-- [ ] Need to swap `\x08` and `\x7f` again, oops.
 - [x] VI mode.
 - [x] `_rl_show_mode_in_prompt` and emacs and vi modes.
-- [ ] Bracketed paste:  ON: `\x1b[?2004h`, OFF: `\x1b[?2004l`, BEGIN: `\x1b[200~`, END: `\x1b[201~`.  Supporting this everywhere correctly is non-trivial.
-- [ ] Self-insert count (numeric argument) could apply to graphemes.  Will require the ambiguous input timeout.  Could be constrained to apply only when count > 1, but everything else requires stateful inspection of _future_ input (e.g. A followed by a diacritic, or a codepoint followed by a ZWJ, or etc).
-
-### Done
-
 - [x] `prefix-meta` preserves dispatch state and pushes pending input of 0x1b.
 - [x] win_f2, win_f4, win_f9.
 - [x] Reconnect `debug.log_terminal` support for logging read input.
