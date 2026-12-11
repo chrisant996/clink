@@ -1692,6 +1692,13 @@ bool is_suggestion_list_active(bool even_if_hidden)
 }
 
 //------------------------------------------------------------------------------
+// Whether the suggestion list's contextual mode is registered with tib.
+bool has_suggestion_list_mode()
+{
+    return s_suggestionlist && s_suggestionlist->has_mode();
+}
+
+//------------------------------------------------------------------------------
 uint32 get_suggestion_list_height()
 {
     if (!s_suggestionlist)

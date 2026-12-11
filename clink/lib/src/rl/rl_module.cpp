@@ -2607,24 +2607,6 @@ rl_module::rl_module()
     s_direct_input = tib_terminal_bridge::get()->get_in();
 
     init_readline_hooks();
-
-#ifdef TIB_TODO
-// TODO-TIB: this is not how to hook up CTRL-D EOF handling; that needs to be
-// built into tib itself, not as a key binding.
-    tib::editor_context::register_command("clink-eof",
-        [](tib::editor_context& ctx, int32_t, const char*, const tib::binding_params*) -> int32_t {
-            if (ctx.get_text().empty() && g_ctrld_exits.get())
-            {
-                ctx.set_done();
-                rl_module::get()->done(nullptr);
-            }
-            else
-                ctx.del();
-            return 0;
-        });
-
-    _rl_eof_char = g_ctrld_exits.get() ? CTRL('D') : -1;
-#endif
 }
 
 //------------------------------------------------------------------------------
@@ -3060,7 +3042,7 @@ void rl_module::on_end_line()
     end_inc_search_history();
 
     if (!m_done)
-        done(g_tib->get_text().c_str());
+        done();
 
     vi_on_end_line();
 
@@ -3138,6 +3120,40 @@ void rl_module::on_need_input()
 }
 
 //------------------------------------------------------------------------------
+// Ctrl-D on an empty input line signals EOF when cmd.ctrld_exits is enabled.
+// This is checked before key binding resolution:  it applies only when Ctrl-D
+// begins a new key sequence and no contextual mode other than the suggestion
+// list is active, and then it supersedes whatever Ctrl-D is bound to.  In
+// numeric argument mode it applies only if Ctrl-D is not bound.
+static bool is_ctrld_eof(uint8 key, const tib_terminal_bridge* terminal)
+{
+    if (key != CTRL('D') || !g_ctrld_exits.get())
+        return false;
+
+    if (!g_tib->get_text().empty())
+        return false;
+
+    if (terminal->pending_input() || is_char_reader_active())
+        return false;
+
+    size_t modes = g_tib->count_modes();
+    if (modes && has_suggestion_list_mode())
+        --modes;
+    if (modes)
+        return false;
+
+    if (g_tib->is_numeric_argument_mode())
+    {
+        const char seq[] = { char(CTRL('D')) };
+        const auto resolved = g_tib->lookup_keyseq(tib::root_bindings, seq, sizeof(seq));
+        if (resolved.outcome == tib::dispatch_outcome::match)
+            return false;
+    }
+
+    return true;
+}
+
+//------------------------------------------------------------------------------
 rl_module::dispatch_status rl_module::dispatch_key(uint8 key, const context& context)
 {
     if (m_done)
@@ -3163,7 +3179,10 @@ rl_module::dispatch_status rl_module::dispatch_key(uint8 key, const context& con
 
     if (g_debug_log_input_pipeline)
         LOG("INPUT rl.dispatch_key key=%d (0x%02x '%c')", key, key, key);
-    m_terminal->dispatch(key);
+    if (is_ctrld_eof(key, m_terminal))
+        done(true);
+    else
+        m_terminal->dispatch(key);
 
     if (g_tib->count_error_messages())
     {
@@ -3176,7 +3195,7 @@ rl_module::dispatch_status rl_module::dispatch_key(uint8 key, const context& con
     }
 
     if (g_tib->is_done())
-        done(g_tib->get_text().c_str());
+        done();
 
 #if 0
     // Readline allows rl_undo_list to be identical to a HISTENTRY's data.
@@ -3230,7 +3249,7 @@ void rl_module::on_matches_changed(const context& context, const line_state& lin
 }
 
 //------------------------------------------------------------------------------
-void rl_module::done(const char* line)
+void rl_module::done(bool eof)
 {
     assert(!m_done);
     assert(!m_has_pending_line);
@@ -3238,10 +3257,10 @@ void rl_module::done(const char* line)
     if (m_done)
         return;
 
-    m_pending_line = line;
-    m_has_pending_line = !!line;
+    m_pending_line = eof ? nullptr : g_tib->get_text().c_str();
+    m_has_pending_line = !eof;
     m_done = true;
-    m_eof = (line == nullptr);
+    m_eof = eof;
 
     reset_tib();
 }
@@ -3274,6 +3293,5 @@ bool rl_module::pending_input() const
 //------------------------------------------------------------------------------
 void rl_module::accept_line()
 {
-    g_tib->set_done();
-    done(g_tib->get_text().c_str());
+    done();
 }

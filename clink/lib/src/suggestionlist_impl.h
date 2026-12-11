@@ -37,6 +37,7 @@ public:
     bool            remove_history_index(int32 history_index);
     bool            is_active() const;
     bool            is_active_even_if_hidden() const;
+    bool            has_mode() const { return bool(m_mode->get_handle()); }
     bool            test_frozen();
     void            refresh_display(bool clear=false);
     bool            accepts_mouse_input(mouse_input_type type) const;

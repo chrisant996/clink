@@ -61,7 +61,7 @@ private:
     virtual void    on_matches_changed(const context& context, const line_state& line, const char* needle) override;
     virtual void    on_terminal_resize(int32 columns, int32 rows, const context& context) override;
     virtual void    on_signal(int32 sig) override;
-    void            done(const char* line);
+    void            done(bool eof=false);
     tib_terminal_bridge* m_terminal = nullptr;
     bool            m_active = false;
     bool            m_done;
