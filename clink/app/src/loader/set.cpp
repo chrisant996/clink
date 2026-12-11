@@ -409,11 +409,7 @@ int32 set(int32 argc, char** argv)
 
     DWORD dummy;
     if (!GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &dummy))
-    {
-// TODO-TIB: test this.
-        assert(false);
         g_terminal = nullptr;
-    }
 
     switch (argc)
     {

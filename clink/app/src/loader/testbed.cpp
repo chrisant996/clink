@@ -46,6 +46,33 @@ static void init_readline_testbed()
     rl_complete_with_tilde_expansion = 1;   // Since CMD doesn't understand tilde.
 
     // Some basic key bindings.
+    // Bind extended keys so editing follows Windows' conventions.
+    static constexpr const char* const emacs_key_binds[][2] = {
+        { "\\e[1;5F",       "kill-line" },               // ctrl-end
+        { "\\e[1;5H",       "backward-kill-line" },      // ctrl-home
+        { "\\d",            "backward-kill-word" },      // ctrl-backspace
+        { "\\C-v",          "clink-paste" },             // ctrl-v
+        { "\\C-z",          "undo" },                    // ctrl-z
+        { "\\C-x*",         "glob-expand-word" },        // ctrl-x,*
+        { "\\C-xg",         "glob-list-expansions" },    // ctrl-x,g
+        { "\\C-x\\C-e",     "edit-and-execute-command" }, // ctrl-x,ctrl-e
+        { "\\C-x\\C-r",     "clink-reload" },            // ctrl-x,ctrl-r
+        { "\\C-x\\C-z",     "clink-diagnostics" },       // ctrl-x,ctrl-z
+        { "\\C-x\\e[27;6;90~", "clink-diagnostics-output" }, // ctrl-x,ctrl-shift-z
+        { "\\M-f",          "forward-word" },            // alt-f (because of suggestions)
+        { "\\M-g",          "glob-complete-word" },      // alt-g
+        { "\\eOP",          "win-cursor-forward" },      // F1
+        { "\\eOQ",          "win-copy-up-to-char" },     // F2 (superseded by F2 for toggle suggestion list)
+        { "\\eOR",          "win-copy-up-to-end" },      // F3
+        { "\\eOS",          "win-delete-up-to-char" },   // F4
+        { "\\e[15~",        "previous-history" },        // F5
+        { "\\e[17~",        "win-insert-eof" },          // F6
+        { "\\e[18~",        "clink-popup-history" },     // F7
+        { "\\e[19~",        "history-search-backward" }, // F8
+        { "\\e[20~",        "win-copy-history-number" }, // F9
+        {}
+    };
+
     static constexpr const char* const general_key_binds[][2] = {
         // Basic.
         { "\\e[A",          "get-previous-history" },    // up
@@ -58,6 +85,7 @@ static void init_readline_testbed()
         { "\\e[2~",         "overwrite-mode" },          // ins
         { "\\e[5~",         "history-search-backward" }, // pgup
         { "\\e[6~",         "history-search-forward" },  // pgdn
+        { "\\C-c",          "clink-ctrl-c" },            // ctrl-c
         // Help.
         { "\\M-h",          "clink-show-help" },         // alt-h
         { "\\e?",           "clink-what-is" },           // alt-? (alt-shift-/)
@@ -66,11 +94,10 @@ static void init_readline_testbed()
         { "\\e[27;5;32~",   "clink-select-complete" },   // ctrl-space
         { "\\e[1;7A",       "clink-popup-history" },     // alt-ctrl-up
         // Navigation.
+        { "\\C-e",          "end-of-line" },             // ctrl-e (because of suggestions)
         { "\\C-f",          "forward-char" },            // ctrl-f (because of suggestions)
-        { "\\e[1;3C",       "forward-word" },            // alt-right
         { "\\e[1;5D",       "backward-word" },           // ctrl-left
         { "\\e[1;5C",       "forward-word" },            // ctrl-right
-        { "\\e[C",          "forward-char" },            // right
         { "\\e[1;2A",       "cua-previous-screen-line" },// shift-up
         { "\\e[1;2B",       "cua-next-screen-line" },    // shift-down
         { "\\e[1;2D",       "cua-backward-char" },       // shift-left
@@ -79,6 +106,10 @@ static void init_readline_testbed()
         { "\\e[1;6C",       "cua-forward-word" },        // ctrl-shift-right
         { "\\e[1;2H",       "cua-beg-of-line" },         // shift-home
         { "\\e[1;2F",       "cua-end-of-line" },         // shift-end
+        { "\\e[2;5~",       "cua-copy" },                // ctrl-ins
+        { "\\e[3;5~",       "kill-word" },               // ctrl-del
+        { "\\e[2;2~",       "clink-paste" },             // shift-ins
+        { "\\e[3;2~",       "cua-cut" },                 // shift-del
         { "\\e[27;8;76~",   "lorem-ipsum" },             // alt-ctrl-shift-l
         // Diagnostics.
         { "\\C-x\\C-f",     "clink-dump-functions" },    // ctrl-x,ctrl-f
@@ -88,63 +119,13 @@ static void init_readline_testbed()
         { "\\C-x\\e[27;7;77~", "dump-macros" },          // ctrl-x,alt-ctrl-m (differentiated)
         { "\\C-x\\e\\C-v",  "dump-variables" },          // ctrl-x,alt-ctrl-v
         { "\\C-x\\C-z",     "clink-diagnostics" },       // ctrl-x,ctrl-z
-        { "\\C-x\\C-z",     "clink-diagnostics" },       // ctrl-x,ctrl-z
         {}
     };
 
-    static constexpr const char* const emacs_key_binds[][2] = {
-        { "\\C-c",          "clink-ctrl-c" },            // ctrl-c
-        { "\\C-e",          "end-of-line" },             // ctrl-e (because of suggestions)
-        { "\\C-v",          "clink-paste" },             // ctrl-v
-        { "\\C-z",          "undo" },                    // ctrl-z
-        { "\\M-f",          "forward-word" },            // alt-f (because of suggestions)
-        { "\\M-g",          "glob-complete-word" },      // alt-g
-        { "\\M-\\C-e",      "clink-expand-line" },       // alt-ctrl-e
-        { "\\e^",           "clink-expand-history" },    // alt-^
-        { "\\e[2;5~",       "cua-copy" },                // ctrl-ins
-        { "\\e[2;2~",       "clink-paste" },             // shift-ins
-        { "\\e[3;2~",       "cua-cut" },                 // shift-del
-        { "\\e[3;5~",       "kill-word" },               // ctrl-del
-        { "\\d",            "backward-kill-word" },      // ctrl-backspace
-        { "\\eOP",          "win-cursor-forward" },      // F1
-        { "\\eOQ",          "win-copy-up-to-char" },     // F2
-        { "\\eOR",          "win-copy-up-to-end" },      // F3
-        { "\\eOS",          "win-delete-up-to-char" },   // F4
-        { "\\e[15~",        "previous-history" },        // F5
-        { "\\e[17~",        "win-insert-eof" },          // F6
-        { "\\e[18~",        "win-history-list" },        // F7
-        { "\\e[19~",        "history-search-backward" }, // F8
-        { "\\e[20~",        "win-copy-history-number" }, // F9
-        {}
-    };
-
-#ifdef TIB_TODO
-    static constexpr const char* const vi_insertion_key_binds[][2] = {
-        { "\\M-\\C-i",      "tab-insert" },              // alt-ctrl-i
-        { "\\M-\\C-j",      "emacs-editing-mode" },      // alt-ctrl-j
-        { "\\M-\\C-m",      "emacs-editing-mode" },      // alt-ctrl-m
-        { "\\C-_",          "vi-undo" },                 // ctrl--
-        { "\\M-0",          "vi-arg-digit" },            // alt-0
-        { "\\M-1",          "vi-arg-digit" },            // alt-1
-        { "\\M-2",          "vi-arg-digit" },            // alt-2
-        { "\\M-3",          "vi-arg-digit" },            // alt-3
-        { "\\M-4",          "vi-arg-digit" },            // alt-4
-        { "\\M-5",          "vi-arg-digit" },            // alt-5
-        { "\\M-6",          "vi-arg-digit" },            // alt-6
-        { "\\M-7",          "vi-arg-digit" },            // alt-7
-        { "\\M-8",          "vi-arg-digit" },            // alt-8
-        { "\\M-9",          "vi-arg-digit" },            // alt-9
-        { "\\M-[",          "arrow-key-prefix" },        // arrow key prefix
-        { "\\d",            "backward-kill-word" },      // ctrl-backspace
-        {}
-    };
-
-    static constexpr const char* const vi_movement_key_binds[][2] = {
-        { " ",              "forward-char" },            // space (because of suggestions)
-        { "$",              "end-of-line" },             // end (because of suggestions)
-        { "l",              "forward-char" },            // l (because of suggestions)
-        { "\\M-\\C-j",      "emacs-editing-mode" },      // alt-ctrl-j
-        { "\\M-\\C-m",      "emacs-editing-mode" },      // alt-ctrl-m
+#ifdef DEBUG
+    static constexpr const char* const temporary_R_and_D[][2] = {
+        { "\\C-xf",         "clink-dump-functions" },
+        { "\\C-xm",         "clink-dump-macros" },
         {}
     };
 #endif
@@ -153,13 +134,7 @@ static void init_readline_testbed()
     if (bindableEsc)
     {
         clink_bind("\\M-\\C-["/*alt-ctrl-[*/, nullptr, emacs_table);
-#ifdef TIB_TODO
-        clink_bind("\\e", nullptr, vi_insertion_table);
-#endif
         clink_bind(bindableEsc, "clink-reset-line", emacs_table);
-#ifdef TIB_TODO
-        clink_bind(bindableEsc, "vi-movement-mode", vi_insertion_table);
-#endif
         if (g_default_bindings.get() == 0/*bash*/)
         {
             str<16> tmp;
@@ -173,13 +148,10 @@ static void init_readline_testbed()
     clink_bind_list(general_key_binds, emacs_table);
     clink_bind_list(emacs_key_binds, emacs_table);
 
-// TODO-TIB: vi modes.
-#ifdef TIB_TODO
-    clink_bind_list(general_key_binds, vi_insertion_table);
-    clink_bind_list(general_key_binds, vi_movement_table);
-    clink_bind_list(vi_insertion_key_binds, vi_insertion_table);
-    clink_bind_list(vi_movement_key_binds, vi_movement_table);
+#ifdef DEBUG
+    clink_bind_list(temporary_R_and_D, emacs_table);
 #endif
+
 
     set_key_table(emacs_table);
 }

@@ -60,7 +60,6 @@ history_scope::history_scope()
     app->get_default_settings_file(default_settings_file);
     settings::load(m_path.c_str(), default_settings_file.c_str());
 
-// TODO-TIB: does terminal init need settings loaded first?
     init_terminal();
     g_terminal->begin();
 
