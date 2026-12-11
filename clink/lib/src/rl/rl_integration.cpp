@@ -8,6 +8,7 @@
 #include "line_editor_integration.h"
 #include "selectcomplete_impl.h"
 #include "display_readline.h"
+#include "history_list.h"
 #include "matches.h"
 
 #include <core/base.h>
@@ -67,10 +68,25 @@ void reset_tib()
 
 // BUGBUG: for real?  What about clink-select-complete?  Or is this not needed anymore?
     end_inc_search_history();
+
+    // Initializing the input line discards its undo history, which reverts
+    // the live history entry, if any.
+    if (history_list* list = history_list::get())
+        list->end_edit();
     g_tib->initialize();
 
 // TODO-TIB: this is glue for integrating with what little remains of Readline.
     _rl_parsing_conditionalized_out = 0;
+}
+
+//------------------------------------------------------------------------------
+bool has_modmark()
+{
+// TODO-TIB: Readline also suppressed the modmark while a message replaced the
+// prompt (other than while reading a parameter); that needs to be ported along
+// with displaying the modmark.
+    const history_list* list = history_list::get();
+    return (_rl_mark_modified_lines && list && list->is_live_modified());
 }
 
 //------------------------------------------------------------------------------

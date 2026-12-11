@@ -665,7 +665,7 @@ static int32 history_suggester(lua_State* state)
     if (has_limit)
         limit = min(limit, 10);
 
-    const char* prev_cmd = (match_prev_cmd && history_length > 0) ? history->get_line(history_length - 1) : nullptr;
+    const char* prev_cmd = (match_prev_cmd && history_length > 0) ? history->get_line(history_length - 1, history_text::general) : nullptr;
 
     bool substr = false;
     int32 n = 0;
@@ -685,7 +685,7 @@ again:
             break;
         scanned++;
 
-        const char* const hline = history->get_line(i);
+        const char* const hline = history->get_line(i, history_text::general);
 
         int32 offset;
         int32 matchlen;
@@ -726,7 +726,7 @@ again:
         // Match previous command, if needed.
         if (match_prev_cmd)
         {
-            if (i <= 0 || str_compare<char, false/*compute_lcd*/, true/*exact_slash*/>(prev_cmd, history->get_line(i - 1)) != -1)
+            if (i <= 0 || str_compare<char, false/*compute_lcd*/, true/*exact_slash*/>(prev_cmd, history->get_line(i - 1, history_text::general)) != -1)
                 continue;
         }
 

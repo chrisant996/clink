@@ -111,8 +111,8 @@ extern "C" void suppress_sticky_search_position()
 static bool history_line_differs(int32 history_pos, const char* line)
 {
     history_list* list = history_list::get();
-    const auto* entry = list->get_entry(history_pos);
-    return (!entry || strcmp(entry->m_line.get(), line) != 0);
+    const char* entry_line = list->get_line(history_pos, history_text::original);
+    return (!entry_line || strcmp(entry_line, line) != 0);
 }
 
 //------------------------------------------------------------------------------

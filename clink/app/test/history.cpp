@@ -746,10 +746,17 @@ TEST_CASE("history list non-incremental search")
         tester.run();
     }
 
-    SECTION("Undo restores the original text")
+    SECTION("Undo does not undo navigating to the found entry")
     {
         tester.set_input("original" ESC "p" "arg\r" "\x1f");
-        tester.set_expected_output("original");
+        tester.set_expected_output(history_lines[2]);
+        tester.run();
+    }
+
+    SECTION("Returning to the new line restores its undo history")
+    {
+        tester.set_input("original" ESC "p" "arg\r" CTRL_N CTRL_N "\x1f");
+        tester.set_expected_output("");
         tester.run();
     }
 
@@ -869,6 +876,180 @@ TEST_CASE("history list search preserves redo without a match")
     tester.feed_input(CTRL_R "\n");
     REQUIRE(g_tib->redo());
     REQUIRE(g_tib->get_text() == "draft");
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("history entries have separate undo histories")
+{
+    const char* empty_fs[] = { nullptr };
+    fs_fixture fs(empty_fs);
+    static const char* env_desc[] = { "=clink.id", "493", nullptr };
+    env_fixture env(env_desc);
+    app_context::desc context_desc;
+    context_desc.inherit_id = true;
+    str_base(context_desc.state_dir).copy(fs.get_root());
+    app_context context(context_desc);
+
+    static const char* history_lines[] = {
+        "b1",
+        "b2 long",
+        "unrelated",
+    };
+    test_history_db history(history_lines);
+    line_editor_tester tester;
+    REQUIRE(tester.get_editor()->update());
+    auto* list = history_list::get();
+
+#define PGUP ESC "[5~"
+#define PGDN ESC "[6~"
+
+    SECTION("Edits to an entry are kept when navigating away and back")
+    {
+        tester.feed_input(CTRL_P " edit");
+        REQUIRE(g_tib->get_text() == "unrelated edit");
+        REQUIRE(list->is_live_modified());
+        REQUIRE(list->is_modified(2));
+        REQUIRE(strcmp(list->get_line(2, history_text::navigation), "unrelated edit") == 0);
+
+        tester.feed_input(CTRL_P);
+        REQUIRE(g_tib->get_text() == "b2 long");
+        REQUIRE(!list->is_live_modified());
+        REQUIRE(list->is_modified(2));
+        REQUIRE(strcmp(list->get_line(2, history_text::navigation), "unrelated edit") == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::general), "unrelated edit") == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::original), "unrelated") == 0);
+
+        tester.feed_input(CTRL_N);
+        REQUIRE(g_tib->get_text() == "unrelated edit");
+        REQUIRE(list->is_live_modified());
+        tester.feed_input("\x1f");
+        REQUIRE(g_tib->get_text() == "unrelated");
+        REQUIRE(!list->is_live_modified());
+
+        // An entry undone back to its original text doesn't keep its undo
+        // history.
+        tester.feed_input(CTRL_P);
+        REQUIRE(!list->is_modified(2));
+        REQUIRE(strcmp(list->get_line(2, history_text::navigation), "unrelated") == 0);
+    }
+
+    const auto check_text_mode = [&](history_text mode, bool navigation_edited, bool general_edited) {
+        const history_text previous = g_history_original_text;
+        MAKE_CLEANUP([previous]() { g_history_original_text = previous; });
+        g_history_original_text = mode;
+
+        const auto expected = [](bool edited) { return edited ? "unrelated zzz" : "unrelated"; };
+
+        // Stored edits.
+        tester.feed_input(CTRL_P " zzz" CTRL_P);
+        REQUIRE(g_tib->get_text() == "b2 long");
+        REQUIRE(strcmp(list->get_line(2, history_text::navigation), expected(navigation_edited)) == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::general), expected(general_edited)) == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::original), "unrelated") == 0);
+
+        // Live edits.
+        tester.feed_input(CTRL_N);
+        REQUIRE(g_tib->get_text() == "unrelated zzz");
+        REQUIRE(strcmp(list->get_line(2, history_text::navigation), expected(navigation_edited)) == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::general), expected(general_edited)) == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::original), "unrelated") == 0);
+
+        // Searching from the new input line finds the edited text only if
+        // navigation sees it.
+        tester.feed_input(CTRL_N "new" CTRL_R "zzz");
+        REQUIRE(g_tib->get_text() == (navigation_edited ? "unrelated zzz" : "new"));
+        tester.feed_input("\x07");
+        REQUIRE(g_tib->get_text() == "new");
+    };
+
+    SECTION("Edited text everywhere")
+    {
+        check_text_mode(history_text::original, true, true);
+    }
+
+    SECTION("Edited text for navigation, original text elsewhere")
+    {
+        check_text_mode(history_text::general, true, false);
+    }
+
+    SECTION("Original text everywhere")
+    {
+        check_text_mode(history_text::navigation, false, false);
+    }
+
+    SECTION("The new input line keeps its text and undo history")
+    {
+        tester.feed_input("draft" CTRL_P);
+        REQUIRE(g_tib->get_text() == "unrelated");
+        REQUIRE(list->get_saved_entry());
+        REQUIRE(strcmp(list->get_saved_entry()->m_line.get(), "draft") == 0);
+        tester.feed_input(CTRL_N);
+        REQUIRE(g_tib->get_text() == "draft");
+        REQUIRE(!list->get_saved_entry());
+        tester.feed_input("\x1f");
+        REQUIRE(g_tib->get_text().empty());
+    }
+
+    SECTION("Navigating is not undoable")
+    {
+        tester.feed_input("draft" CTRL_P "\x1f");
+        REQUIRE(g_tib->get_text() == "unrelated");
+        REQUIRE(!list->is_live_modified());
+    }
+
+    SECTION("Ending the edit reverts only the live entry")
+    {
+        tester.feed_input(CTRL_P CTRL_P " x" CTRL_N " y");
+        REQUIRE(list->is_modified(1));
+        REQUIRE(list->is_modified(2));
+        reset_tib();
+        REQUIRE(!list->is_modified(2));
+        REQUIRE(list->is_modified(1));
+        REQUIRE(strcmp(list->get_line(1, history_text::general), "b2 long x") == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::general), "unrelated") == 0);
+        REQUIRE(!list->get_saved_entry());
+
+        // Clearing the list discards the remaining edits.
+        list->clear();
+        REQUIRE(list->length() == 0);
+    }
+
+    SECTION("Removing the live entry discards its edits when leaving it")
+    {
+        tester.feed_input(CTRL_P CTRL_P " x");
+        REQUIRE(list->is_live_modified());
+        REQUIRE(list->remove_history(1));
+        REQUIRE(!list->is_live_modified());
+        REQUIRE(list->get_live_index() < 0);
+        REQUIRE(g_tib->get_text() == "b2 long x");
+        tester.feed_input(CTRL_N);
+        REQUIRE(g_tib->get_text() == "unrelated");
+        REQUIRE(!list->is_modified(0));
+        REQUIRE(!list->is_modified(1));
+    }
+
+    SECTION("Searching after shortening an entry keeps its original text")
+    {
+        // Readline could lose the original text of an entry in this sequence.
+        tester.feed_input(PGUP PGUP);
+        REQUIRE(g_tib->get_text() == "b2 long");
+        tester.feed_input("\x08\x08\x08\x08\x08\x08");
+        REQUIRE(g_tib->get_text() == "b");
+        tester.feed_input(PGUP PGUP PGUP);
+        REQUIRE(g_tib->get_text() == "b1");
+        tester.feed_input(CTRL_A "\x06" PGUP "\x1f"); // Home, Right, search, undo.
+        REQUIRE(g_tib->get_text() == "b1");
+        REQUIRE(list->is_modified(1));
+        REQUIRE(strcmp(list->get_line(1, history_text::original), "b2 long") == 0);
+
+        tester.feed_input(CTRL_N);
+        REQUIRE(g_tib->get_text() == "b");
+        tester.feed_input(ESC "r");
+        REQUIRE(g_tib->get_text() == "b2 long");
+    }
+
+#undef PGUP
+#undef PGDN
 }
 
 //------------------------------------------------------------------------------
@@ -1050,7 +1231,9 @@ TEST_CASE("history list incremental search")
         {
             REQUIRE(rl_variable_bind("history-point-at-end-of-substring-search", entry.point_at_end ? "on" : "off") == 0);
             const char* command = entry.reverse ? CTRL_R : "\x13";
-            list->clear_saved_entry();
+            // Start a new input line, which reverts the entry edited by the
+            // previous case.
+            reset_tib();
             list->reset_cursor();
             if (!entry.reverse)
                 tester.feed_input(CTRL_P CTRL_A);
@@ -1121,6 +1304,12 @@ TEST_CASE("history list incremental search")
         tester.feed_input(CTRL_P CTRL_E " edited" CTRL_R "arg\x07");
         REQUIRE(g_tib->get_text() == "unrelated latest edited");
         REQUIRE(list->get_index() == 3);
+
+        // The entry's undo history is restored too.
+        REQUIRE(list->is_live_modified());
+        tester.feed_input("\x1f");
+        REQUIRE(g_tib->get_text() == "unrelated latest");
+        REQUIRE(!list->is_live_modified());
     }
 
     SECTION("Editing command finishes search and executes on the match")
@@ -1608,9 +1797,9 @@ TEST_CASE("history limit")
         // Pruning without compacting keeps the history list in sync.
         history_list* list = history_list::get();
         REQUIRE(list->length() == 3);
-        REQUIRE(strcmp(list->get_line(0), history_lines[3-1]) == 0);
-        REQUIRE(strcmp(list->get_line(1), history_lines[4-1]) == 0);
-        REQUIRE(strcmp(list->get_line(2), history_lines[5-1]) == 0);
+        REQUIRE(strcmp(list->get_line(0, history_text::original), history_lines[3-1]) == 0);
+        REQUIRE(strcmp(list->get_line(1, history_text::original), history_lines[4-1]) == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::original), history_lines[5-1]) == 0);
 
         size_t line_bytes = (strlen(history_lines[1-1]) + 1 +
                              strlen(history_lines[2-1]) + 1 +
@@ -1651,9 +1840,9 @@ TEST_CASE("history limit")
         // Compacting reloads the history list.
         history_list* list = history_list::get();
         REQUIRE(list->length() == 3);
-        REQUIRE(strcmp(list->get_line(0), history_lines[3-1]) == 0);
-        REQUIRE(strcmp(list->get_line(1), history_lines[4-1]) == 0);
-        REQUIRE(strcmp(list->get_line(2), history_lines[5-1]) == 0);
+        REQUIRE(strcmp(list->get_line(0, history_text::original), history_lines[3-1]) == 0);
+        REQUIRE(strcmp(list->get_line(1, history_text::original), history_lines[4-1]) == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::original), history_lines[5-1]) == 0);
 
         size_t line_bytes = (strlen(history_lines[3-1]) + 1 +
                              strlen(history_lines[4-1]) + 1 +
@@ -1715,8 +1904,8 @@ TEST_CASE("history list capacity")
         REQUIRE(list->add_history("d", nullptr, &dropped));
         REQUIRE(dropped == 1);
         REQUIRE(list->length() == 3);
-        REQUIRE(strcmp(list->get_line(0), "b") == 0);
-        REQUIRE(strcmp(list->get_line(2), "d") == 0);
+        REQUIRE(strcmp(list->get_line(0, history_text::original), "b") == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::original), "d") == 0);
         REQUIRE(list->get_base() == 2);
         REQUIRE(list->get_index() == 1); // Still on "c".
 
@@ -1735,8 +1924,8 @@ TEST_CASE("history list capacity")
         REQUIRE(list->add_history("f", nullptr, &dropped));
         REQUIRE(dropped == 4);
         REQUIRE(list->length() == 2);
-        REQUIRE(strcmp(list->get_line(0), "e") == 0);
-        REQUIRE(strcmp(list->get_line(1), "f") == 0);
+        REQUIRE(strcmp(list->get_line(0, history_text::original), "e") == 0);
+        REQUIRE(strcmp(list->get_line(1, history_text::original), "f") == 0);
         REQUIRE(list->get_base() == 5);
     }
 }
@@ -1779,8 +1968,8 @@ TEST_CASE("history db capacity")
         history.load_history_list();
 
         REQUIRE(list->length() == 3);
-        REQUIRE(strcmp(list->get_line(0), "cmd4") == 0);
-        REQUIRE(strcmp(list->get_line(2), "cmd6") == 0);
+        REQUIRE(strcmp(list->get_line(0, history_text::original), "cmd4") == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::original), "cmd6") == 0);
         REQUIRE(list->get_base() == 4);
         REQUIRE(history.get_master_length() == 3);
         REQUIRE(history.get_master_dropped_count() == 3);
@@ -1796,16 +1985,16 @@ TEST_CASE("history db capacity")
         REQUIRE(list->length() == 2);
         history.load_history_list();
         REQUIRE(list->length() == 3);
-        REQUIRE(strcmp(list->get_line(0), "cmd3") == 0);
-        REQUIRE(strcmp(list->get_line(1), "cmd4") == 0);
-        REQUIRE(strcmp(list->get_line(2), "cmd6") == 0);
+        REQUIRE(strcmp(list->get_line(0, history_text::original), "cmd3") == 0);
+        REQUIRE(strcmp(list->get_line(1, history_text::original), "cmd4") == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::original), "cmd6") == 0);
 
         SECTION("Adding at capacity drops the oldest line")
         {
             REQUIRE(history.add("cmd7"));
             REQUIRE(list->length() == 3);
-            REQUIRE(strcmp(list->get_line(0), "cmd4") == 0);
-            REQUIRE(strcmp(list->get_line(2), "cmd7") == 0);
+            REQUIRE(strcmp(list->get_line(0, history_text::original), "cmd4") == 0);
+            REQUIRE(strcmp(list->get_line(2, history_text::original), "cmd7") == 0);
             REQUIRE(list->get_base() == 4);
             REQUIRE(history.get_master_length() == 3);
             REQUIRE(history.get_master_dropped_count() == 3);
@@ -1813,9 +2002,9 @@ TEST_CASE("history db capacity")
             REQUIRE(history.remove(int32(0)));
             history.load_history_list();
             REQUIRE(list->length() == 3);
-            REQUIRE(strcmp(list->get_line(0), "cmd3") == 0);
-            REQUIRE(strcmp(list->get_line(1), "cmd6") == 0);
-            REQUIRE(strcmp(list->get_line(2), "cmd7") == 0);
+            REQUIRE(strcmp(list->get_line(0, history_text::original), "cmd3") == 0);
+            REQUIRE(strcmp(list->get_line(1, history_text::original), "cmd6") == 0);
+            REQUIRE(strcmp(list->get_line(2, history_text::original), "cmd7") == 0);
         }
     }
 
@@ -1834,8 +2023,8 @@ TEST_CASE("history db capacity")
         // 3 dropped plus 1 pruned exceeds the threshold, so the master bank
         // was rewritten with only the newest 2 lines.
         REQUIRE(list->length() == 2);
-        REQUIRE(strcmp(list->get_line(0), "cmd5") == 0);
-        REQUIRE(strcmp(list->get_line(1), "cmd6") == 0);
+        REQUIRE(strcmp(list->get_line(0, history_text::original), "cmd5") == 0);
+        REQUIRE(strcmp(list->get_line(1, history_text::original), "cmd6") == 0);
         REQUIRE(list->get_base() == 1);
         REQUIRE(history.get_master_length() == 2);
         REQUIRE(history.get_master_deleted_count() == 0);
@@ -1856,8 +2045,8 @@ TEST_CASE("history db capacity")
         history.load_history_list();
 
         REQUIRE(list->length() == 2);
-        REQUIRE(strcmp(list->get_line(0), "cmd5") == 0);
-        REQUIRE(strcmp(list->get_line(1), "cmd6") == 0);
+        REQUIRE(strcmp(list->get_line(0, history_text::original), "cmd5") == 0);
+        REQUIRE(strcmp(list->get_line(1, history_text::original), "cmd6") == 0);
         REQUIRE(list->get_base() == 4);
         REQUIRE(history.get_master_length() == 2);
         REQUIRE(history.get_master_deleted_count() == 1);
@@ -1886,9 +2075,9 @@ TEST_CASE("history db capacity")
         history.load_history_list();
 
         REQUIRE(list->length() == 3);
-        REQUIRE(strcmp(list->get_line(0), "cmd3") == 0);
-        REQUIRE(strcmp(list->get_line(1), "cmd4") == 0);
-        REQUIRE(strcmp(list->get_line(2), "cmd5") == 0);
+        REQUIRE(strcmp(list->get_line(0, history_text::original), "cmd3") == 0);
+        REQUIRE(strcmp(list->get_line(1, history_text::original), "cmd4") == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::original), "cmd5") == 0);
         REQUIRE(list->get_base() == 3);
         REQUIRE(history.get_master_length() == 1);
         REQUIRE(history.get_master_dropped_count() == 2);
@@ -1898,9 +2087,9 @@ TEST_CASE("history db capacity")
         REQUIRE(history.remove(int32(1)));
         history.load_history_list();
         REQUIRE(list->length() == 3);
-        REQUIRE(strcmp(list->get_line(0), "cmd2") == 0);
-        REQUIRE(strcmp(list->get_line(1), "cmd3") == 0);
-        REQUIRE(strcmp(list->get_line(2), "cmd5") == 0);
+        REQUIRE(strcmp(list->get_line(0, history_text::original), "cmd2") == 0);
+        REQUIRE(strcmp(list->get_line(1, history_text::original), "cmd3") == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::original), "cmd5") == 0);
     }
 
     SECTION("Session lines can drop all master lines without pruning")
@@ -1936,7 +2125,7 @@ TEST_CASE("history db capacity")
         for (int32 i = 0; i < 10; ++i)
         {
             line.format("session%d", i + 6);
-            REQUIRE(strcmp(list->get_line(i), line.c_str()) == 0);
+            REQUIRE(strcmp(list->get_line(i, history_text::original), line.c_str()) == 0);
         }
         REQUIRE(list->get_base() == 11);
         REQUIRE(history.get_master_length() == 0);
@@ -1951,8 +2140,8 @@ TEST_CASE("history db capacity")
         REQUIRE(history.remove(int32(0)));
         history.load_history_list();
         REQUIRE(list->length() == 10);
-        REQUIRE(strcmp(list->get_line(0), "session5") == 0);
-        REQUIRE(strcmp(list->get_line(1), "session7") == 0);
+        REQUIRE(strcmp(list->get_line(0, history_text::original), "session5") == 0);
+        REQUIRE(strcmp(list->get_line(1, history_text::original), "session7") == 0);
         REQUIRE(list->get_base() == 10);
         REQUIRE(history.get_master_dropped_count() == 5);
         REQUIRE(strcmp(ctag.get(), history.get_master_tag()) == 0);
@@ -2032,9 +2221,9 @@ TEST_CASE("history unique")
         REQUIRE(strcmp(ctag.get(), history.get_master_tag()) != 0);
 
         history_list* list = history_list::get();
-        REQUIRE(strcmp(list->get_line(0), "ccc") == 0);
-        REQUIRE(strcmp(list->get_line(1), "aaa") == 0);
-        REQUIRE(strcmp(list->get_line(2), "bbb") == 0);
+        REQUIRE(strcmp(list->get_line(0, history_text::original), "ccc") == 0);
+        REQUIRE(strcmp(list->get_line(1, history_text::original), "aaa") == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::original), "bbb") == 0);
     }
 }
 
@@ -2270,7 +2459,7 @@ TEST_CASE("add-history and remove-history")
     const auto count_line = [list](const char* line) {
         int32 count = 0;
         for (int32 i = 0; i < list->length(); ++i)
-            if (strcmp(list->get_line(i), line) == 0)
+            if (strcmp(list->get_line(i, history_text::original), line) == 0)
                 ++count;
         return count;
     };
@@ -2293,7 +2482,7 @@ TEST_CASE("add-history and remove-history")
         tester.feed_input("delta" ALT_CTRL_K);
         REQUIRE(g_tib->get_text().empty());
         REQUIRE(list->length() == 6);
-        REQUIRE(strcmp(list->get_line(5), "delta") == 0);
+        REQUIRE(strcmp(list->get_line(5, history_text::original), "delta") == 0);
         REQUIRE(list->get_index() == list->length());
         REQUIRE(!list->get_saved_entry());
         const char* timestamp = list->get_entry(5)->m_timestamp.get();
@@ -2304,7 +2493,7 @@ TEST_CASE("add-history and remove-history")
 
         history.load_history_list(false/*can_clean*/);
         REQUIRE(list->length() == 6);
-        REQUIRE(strcmp(list->get_line(5), "delta") == 0);
+        REQUIRE(strcmp(list->get_line(5, history_text::original), "delta") == 0);
     }
 
     SECTION("add-history from a recalled entry discards the saved line")
@@ -2312,7 +2501,7 @@ TEST_CASE("add-history and remove-history")
         tester.feed_input("draft" CTRL_P CTRL_P " edited" ALT_CTRL_K);
         REQUIRE(g_tib->get_text().empty());
         REQUIRE(list->length() == 6);
-        REQUIRE(strcmp(list->get_line(5), "gamma edited") == 0);
+        REQUIRE(strcmp(list->get_line(5, history_text::original), "gamma edited") == 0);
         REQUIRE(list->get_index() == list->length());
         REQUIRE(!list->get_saved_entry());
     }
@@ -2336,6 +2525,17 @@ TEST_CASE("add-history and remove-history")
         history.load_history_list(false/*can_clean*/);
         REQUIRE(list->length() == 4);
         REQUIRE(!has_line("gamma"));
+    }
+
+    SECTION("remove-history refuses a modified entry even if its text matches")
+    {
+        tester.feed_input(CTRL_P CTRL_P "x\x08");
+        REQUIRE(g_tib->get_text() == "gamma");
+        REQUIRE(list->is_live_modified());
+        tester.feed_input(ALT_CTRL_D);
+        REQUIRE(list->length() == 5);
+        REQUIRE(has_line("gamma"));
+        REQUIRE(g_tib->get_text() == "gamma");
     }
 
     SECTION("remove-history at the oldest entry moves to the next entry")
@@ -2424,12 +2624,12 @@ TEST_CASE("add-history and remove-history")
         tester.feed_input("beta" ALT_CTRL_K CTRL_P ALT_CTRL_D);
         REQUIRE(list->length() == 5);
         REQUIRE(count_line("beta") == 1);
-        REQUIRE(strcmp(list->get_line(1), "beta") == 0);
+        REQUIRE(strcmp(list->get_line(1, history_text::original), "beta") == 0);
 
         history.load_history_list(false/*can_clean*/);
         REQUIRE(list->length() == 5);
         REQUIRE(count_line("beta") == 1);
-        REQUIRE(strcmp(list->get_line(1), "beta") == 0);
+        REQUIRE(strcmp(list->get_line(1, history_text::original), "beta") == 0);
     }
 
     SECTION("Index map stays parallel across several added lines")
@@ -2454,10 +2654,10 @@ TEST_CASE("add-history and remove-history")
         REQUIRE(history.add("beta"));
         REQUIRE(list->length() == 5);
         REQUIRE(count_line("beta") == 1);
-        REQUIRE(strcmp(list->get_line(4), "beta") == 0);
+        REQUIRE(strcmp(list->get_line(4, history_text::original), "beta") == 0);
 
         // Removing by index removes the corresponding line.
-        REQUIRE(strcmp(list->get_line(2), "gamma") == 0);
+        REQUIRE(strcmp(list->get_line(2, history_text::original), "gamma") == 0);
         REQUIRE(history.remove(int32(2)));
         REQUIRE(list->length() == 4);
         REQUIRE(!has_line("gamma"));
@@ -2465,7 +2665,7 @@ TEST_CASE("add-history and remove-history")
         history.load_history_list(false/*can_clean*/);
         REQUIRE(list->length() == 4);
         REQUIRE(!has_line("gamma"));
-        REQUIRE(strcmp(list->get_line(3), "beta") == 0);
+        REQUIRE(strcmp(list->get_line(3, history_text::original), "beta") == 0);
     }
 
     SECTION("remove by index refuses an index past the end")

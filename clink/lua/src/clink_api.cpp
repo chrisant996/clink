@@ -1323,7 +1323,7 @@ static int32 generate_from_history(lua_State* state)
 
     for (auto& e : *list)
     {
-        const char* buffer = e->m_line.get();
+        const char* buffer = list->get_line(*e, history_text::general);
         uint32 len = uint32(strlen(buffer));
 
         // Collect one line_state for each command in the line.

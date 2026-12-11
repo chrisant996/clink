@@ -1134,7 +1134,7 @@ static int32 getset_insert_mode(lua_State* state)
 static int32 is_modified_line(lua_State* state)
 {
     history_list* list = history_list::get();
-    lua_pushboolean(state, list && list->get_index() > 0 && rl_undo_list);
+    lua_pushboolean(state, list && list->is_live_modified());
     return 1;
 }
 
@@ -1274,7 +1274,7 @@ static int32 get_history_items(lua_State* state)
         lua_createtable(state, 0, 2);
 
         lua_pushliteral(state, "line");
-        lua_pushstring(state, e->m_line.get());
+        lua_pushstring(state, list->get_line(*e, history_text::general));
         lua_rawset(state, -3);
 
         if (e->m_timestamp.get())

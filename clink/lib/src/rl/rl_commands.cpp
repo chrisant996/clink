@@ -396,104 +396,47 @@ public:
     bool            make(const char* prefix=nullptr, int32 search_len=0, int32 orig_pos=-1);
     popup_results   activate_history_text_list(bool win_history);
 private:
-    void            discard();
-private:
     const char**    m_history = nullptr;
     entry_info*     m_infos = nullptr;
     int32           m_total = 0;
     int32           m_current = -1;
-    HIST_ENTRY*     m_saved_line = nullptr;
-    int32           m_saved_point = -1;
     bool            m_in_history_entry = false;
-    bool            m_restore = true;
 };
-
-//------------------------------------------------------------------------------
-static HIST_ENTRY* alloc_saved_line(void)
-{
-    HIST_ENTRY* saved = new HIST_ENTRY;
-    saved->line = copystring(g_tib->get_text().c_str());
-    saved->timestamp = nullptr;
-    saved->data = nullptr; // TODO-TIB: ...
-    return saved;
-}
 
 //------------------------------------------------------------------------------
 history_infos::~history_infos()
 {
     free(m_history);
     free(m_infos);
-    if (m_restore)
-    {
-        if (m_saved_line)
-        {
-#ifdef TIB_TODO
-            assert(!rl_undo_list);
-            _rl_unsave_line(m_saved_line);
-#endif
-            free(m_saved_line);
-            m_saved_line = nullptr;
-            if (m_saved_point >= 0)
-            {
-                assert(m_saved_point <= g_tib->get_length());
-                g_tib->set_caret(m_saved_point);
-            }
-        }
-        else
-        {
-            history_list* list = history_list::get();
-            replace_from_history(list->get_index());
-        }
-    }
 }
 
 //------------------------------------------------------------------------------
 bool history_infos::make(const char* prefix, int32 search_len, int32 orig_pos)
 {
-    assert(!m_saved_line);
-    assert(m_saved_point < 0);
-
     history_list* list = history_list::get();
     if (!list || !list->length())
         return false;
     const auto history_length = list->length();
 
-// TODO-HISTORY: tib undo list instead of rl_undo_list.
-    const bool had_undo_list = !!rl_undo_list;
-    if (list->get_index() > 0)
-    {
-        m_in_history_entry = true;
-#ifdef TIB_TODO // BUGBUG: ...
-        rl_maybe_replace_line();
-#endif
-    }
-    else
-    {
-        m_in_history_entry = false;
-        m_saved_line = alloc_saved_line();
-        m_saved_point = rl_point;
-    }
-    rl_undo_list = 0;
+    m_in_history_entry = (list->get_index() < history_length);
 
     m_history = (const char**)malloc(sizeof(*m_history) * history_length);
     m_infos = (entry_info*)malloc(sizeof(*m_infos) * history_length);
     m_current = -1;
 
-    // Copy the history list (just a shallow copy of the line pointers).
+    // Copy the history list (just a shallow copy of the line pointers, which
+    // remain valid while the popup is active, since nothing is edited).
     m_total = 0;
     for (int32 i = 0; i < history_length; i++)
     {
-        const auto e = list->get_entry(i);
-        if (prefix && search_len > 0 && !find_streqn(prefix, e->m_line.get(), search_len))
+        const char* line = list->get_line(i, history_text::navigation);
+        if (prefix && search_len > 0 && !find_streqn(prefix, line, search_len))
             continue;
-        m_history[m_total] = e->m_line.get();
+        m_history[m_total] = line;
         m_infos[m_total].index = i;
-        m_infos[m_total].marked = (e->m_undo != nullptr);
+        m_infos[m_total].marked = list->is_modified(i);
         if (i == orig_pos)
-        {
-            m_infos[m_total].marked = had_undo_list;
             m_current = m_total;
-        }
         ++m_total;
     }
 
@@ -513,20 +456,13 @@ popup_results history_infos::activate_history_text_list(bool win_history)
 
     popup_results results = ::activate_history_text_list(const_cast<const char**>(m_history), m_total, m_current, m_infos, win_history);
 
-    assert(!rl_undo_list);
     switch (results.m_result)
     {
     case popup_result::cancel:
         if (results.m_reset_history_index)
         {
             if (m_in_history_entry)
-            {
-                discard();
-// BUGBUG: AI got this wrong -- this is not tib at all...
-                // rl_replace_line("", 1);
-                history_list* list = history_list::get();
-                list->reset_cursor();
-            }
+                history_list::get()->navigate_to_empty_new_line();
             results.m_reset_history_index = false;
         }
         break;
@@ -534,26 +470,11 @@ popup_results history_infos::activate_history_text_list(bool win_history)
         break;
     case popup_result::select:
     case popup_result::use:
-        discard();
         results.m_index = m_infos[results.m_index].index;
         break;
     }
 
     return results;
-}
-
-//------------------------------------------------------------------------------
-void history_infos::discard()
-{
-#ifdef TIB_TODO
-    if (m_saved_line)
-        _rl_free_undo_list(static_cast<UNDO_LIST*>(m_saved_line->data));
-    _rl_free_history_entry(m_saved_line);
-#endif
-    free(m_saved_line);
-    m_saved_line = nullptr;
-    m_saved_point = -1;
-    m_restore = false;
 }
 
 
@@ -1735,17 +1656,6 @@ int32_t operate_and_get_next(tib::editor_context& ctx, int32_t key, const char* 
 }
 
 //------------------------------------------------------------------------------
-// Replaces the input line with an empty line at the end of history, discarding
-// the saved entry (as Readline did, rather than restoring it).
-static void replace_with_empty_end_of_history()
-{
-    history_list* list = history_list::get();
-    list->clear_saved_entry();
-    list->save_entry("");
-    replace_from_history(list->length());
-}
-
-//------------------------------------------------------------------------------
 int32_t add_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
     if (!ctx.get_length() || history_prev_use_curr)
@@ -1758,7 +1668,9 @@ ding:
     if (!do_add_history(ctx.get_text().c_str(), false/*apply_dupe_mode*/))
         goto ding;
 
-    replace_with_empty_end_of_history();
+    // Replace the input line with an empty line at the end of history,
+    // discarding the saved entry (as Readline did, rather than restoring it).
+    history_list::get()->navigate_to_empty_new_line();
     return 0;
 }
 
@@ -1775,11 +1687,9 @@ int32_t remove_history(tib::editor_context& ctx, int32_t key, const char* name, 
     if (!from_suggestion)
         index = list->get_index();
 
-    // TODO: Readline also refused when the line was modified but its text
-    // still matched the history entry; that needs undo stacks in the history
-    // list.
-    const hist_entry* entry = list->get_entry(index);
-    if (history_prev_use_curr || !entry || strcmp(ctx.get_text().c_str(), entry->m_line.get()) != 0)
+    // Refuse if the entry is modified, even if its text matches.
+    const char* line = list->get_line(index, history_text::original);
+    if (history_prev_use_curr || !line || list->is_modified(index) || strcmp(ctx.get_text().c_str(), line) != 0)
     {
 ding:
         tib::ding();
@@ -1796,12 +1706,6 @@ ding:
         return 0;
     }
 
-    str_moveable saved_line;
-    const hist_entry* saved = list->get_saved_entry();
-    const bool had_saved = !!saved;
-    if (saved)
-        saved_line = saved->m_line.get();
-
     // Move to the next entry along the current history route, while the entry
     // to be removed is still in the history list.  Removing the entry adjusts
     // the history list's cursor so it stays on the entry moved to.
@@ -1813,16 +1717,26 @@ ding:
             return search_history_internal(ctx, count, history_search_mode::substring);
         return navigate_history_internal(ctx, count);
     };
+    // If there's nowhere to move, replace the input line with an empty line
+    // at the end of history, discarding the saved entry (as Readline did).
+    std::unique_ptr<hist_entry> saved;
     if (move(-1) < 0 && move(1) < 0)
-        replace_with_empty_end_of_history();
+    {
+        saved = list->take_saved_entry();
+        list->navigate_to_empty_new_line();
+    }
 
     if (!do_remove_history(index))
     {
-        // Restore the entry and the saved entry.
+        // Restore the entry and the saved entry.  Moving back to the entry
+        // saves the (empty) new input line, which gets replaced by the
+        // original saved entry.
         replace_from_history(index);
-        list->clear_saved_entry();
-        if (had_saved)
-            list->save_entry(saved_line.c_str());
+        if (saved)
+        {
+            list->clear_saved_entry();
+            list->save_entry(std::move(saved));
+        }
         goto ding;
     }
 
@@ -1952,6 +1866,7 @@ struct inc_search_state : tib::contextual_mode
     tib::textpos_t      original_caret = 0;
     tib::textpos_t      original_mark = 0;
     int32               original_index = 0;
+    int32               original_live_index = -1;
     int32               direction = -1;
     bool                failed = false;
     bool                suggestions_paused = false;
@@ -2002,14 +1917,21 @@ void inc_search_state::on_end(tib::editor_context& ctx, bool)
 
     if (restore)
     {
-        ctx.remove_text(0, -1);
-        ctx.insert_text(original_text.c_str(), original_text.length());
+        // Return to the slot that was being edited, which restores its text
+        // and undo history.  If that entry was removed, restore its text.
+        auto* list = history_list::get();
+        if (original_live_index >= 0)
+        {
+            list->navigate_to(original_live_index);
+        }
+        else
+        {
+            ctx.remove_text(0, -1);
+            ctx.insert_text(original_text.c_str(), original_text.length());
+        }
         ctx.set_caret(original_caret);
         ctx.set_mark(original_mark);
-        auto* list = history_list::get();
         list->set_index(original_index);
-        if (original_index == list->length())
-            list->clear_saved_entry();
     }
     else
     {
@@ -2363,6 +2285,7 @@ static int32_t do_inc_search_history(tib::editor_context& ctx, int32 direction) 
     search->original_caret = ctx.get_caret();
     search->original_mark = ctx.get_mark();
     search->original_index = list->get_index();
+    search->original_live_index = list->get_live_index();
     search->direction = direction < 0 ? -1 : 1;
     if (!ctx.add_mode(search, "inc-search"))
     {
@@ -2495,8 +2418,7 @@ static const char* get_previous_command()
     if (item <= 0)
         return nullptr;
 
-    const auto* e = list->get_entry(item - 1);
-    return e->m_line.get();
+    return list->get_line(item - 1, history_text::general);
 }
 
 //------------------------------------------------------------------------------
@@ -2738,14 +2660,14 @@ static void finish_win_f9(read_number_result result)
         return;
 
     const int32 index = min<uint32>(result.number - 1, list->length() - 1);
-    const auto* e = list->get_entry(index);
-    if (!e || !e->m_line.get())
+    const char* line = list->get_line(index, history_text::general);
+    if (!line)
         return;
 
     g_tib->begin_undo_group();
     g_tib->remove_text(0, g_tib->get_length());
     g_tib->set_caret(0);
-    g_tib->insert_text(e->m_line.get());
+    g_tib->insert_text(line);
     g_tib->end_undo_group();
 }
 
@@ -3149,7 +3071,7 @@ int32_t yank(tib::editor_context& ctx, int32_t key, const char* name, const tib:
 static int32_t do_yank_arg(tib::editor_context& ctx, int32_t count, int32_t history_skip, const std::function<void()>* before_insert=nullptr) noexcept
 {
     history_list* list = history_list::get();
-    const char* line = list->get_line(list->get_index() - history_skip - 1);
+    const char* line = list->get_line(list->get_index() - history_skip - 1, history_text::general);
     if (!line)
     {
         tib::ding();
@@ -3569,13 +3491,13 @@ int32_t edit_and_execute_command(tib::editor_context& ctx, int32_t key, const ch
     if (ctx.has_numeric_argument())
     {
         history_list* list = history_list::get();
-        const auto* h = list->get_entry(ctx.get_numeric_argument() - 1);
+        const char* h = list->get_line(ctx.get_numeric_argument() - 1, history_text::general);
         if (!h)
         {
             tib::ding();
             return 0;
         }
-        line = h->m_line.get();
+        line = h;
     }
     else
     {

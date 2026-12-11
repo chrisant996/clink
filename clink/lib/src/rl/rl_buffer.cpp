@@ -22,38 +22,14 @@ void rl_buffer::reset()
     assert(m_attached);
     clear_override();
 
-#ifdef TIB_TODO
-    rl_maybe_replace_line();
-
-    if (_rl_saved_line_for_history)
-    {
-        using_history();
-        rl_maybe_unsave_line();
-    }
-    else
-    {
-        // If there's not a saved line for history and there's an undo list
-        // and it's the same as the current history entry, then fork the undo
-        // list.  The current line undo list gets a full copy, and the current
-        // history entry retains its undo list as-is.  This allows undo to
-        // continue to work in the current line, without affecting the history
-        // entry's undo list, and without cross-linking the undo lists (which
-        // had been creating heap corruption due to double frees).
-        if (current_history() && rl_undo_list)
-        {
-            assert(current_history()->data == rl_undo_list);
-            rl_undo_list = _rl_copy_undo_list(rl_undo_list);
-        }
-
-        using_history();
-    }
-#else
+    // Move to the new input line; the live entry keeps its edits.  If there's
+    // no saved new input line, then the new input line starts from the current
+    // text, so that undo can restore it after the text is removed below.
     history_list* list = history_list::get();
-    // TODO: swap current undo history, if not empty, into current list entry.
-    // TODO: swap saved undo history, if any, into current undo history.
-    list->clear_saved_entry();
+    if (list->get_live_index() != list->length() && !list->get_saved_entry())
+        list->save_entry(g_tib->get_text().c_str());
+    list->navigate_to(list->length());
     list->reset_cursor();
-#endif
 
     remove(0, ~0u);
     assert(!get_cursor());

@@ -1554,18 +1554,6 @@ void fixup_rprompt(str_moveable& rprompt)
 }
 
 //------------------------------------------------------------------------------
-bool has_modmark()
-{
-#ifdef TIB_TODO
-    const bool is_message = (rl_display_prompt == rl_get_message_buffer() &&
-                             !g_tib->is_read_parameter());
-    return (!is_message && _rl_mark_modified_lines && current_history() && rl_undo_list);
-#else
-    return false;
-#endif
-}
-
-//------------------------------------------------------------------------------
 void refresh_terminal_size()
 {
     assert(g_terminal);
