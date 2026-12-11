@@ -1907,9 +1907,8 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
     str<32> keyseq;
     tib::resolved_binding lookup;
 
-    tib::binding_resolver resolver;
-    auto bindings = g_tib->get_bindings();
-    resolver.add_target(ctx.weak_from_this());
+    tib::binding_prober prober;
+    prober.add_target(ctx.weak_from_this());
     const bool friendly = !ctx.has_numeric_argument() || !ctx.get_numeric_argument();
 
     // Typed input arrives one key sequence at a time, but macro playback has
@@ -1957,17 +1956,17 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
             parsed = parser.next(uint8(key)); // The key begins a new key sequence.
         boundary = (parsed == key_sequence_parser::result::done);
 
-        // The resolver only determines where the key sequence ends.  Its
+        // The prober only determines where the key sequence ends.  Its
         // result can be a fallback binding with input left to replay, or a
         // retry that discarded the start of the input, so the lookup below
         // determines what the whole key sequence is bound to.
-        auto resolved = resolver.step(key);
+        auto resolved = prober.step(key);
         if (resolved.ambiguous())
         {
             // An ambiguous key sequence ends when typed input runs out, or at
             // a key sequence boundary during playback.
             if (tib::term_has_macro_input() ? boundary : !tib::term_in_avail(g_ambiguous_keyseq_timeout))
-                resolved = resolver.resolve_pending();
+                resolved = prober.resolve_pending();
         }
         if (resolved.more())
             continue;
