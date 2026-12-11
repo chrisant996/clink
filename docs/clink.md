@@ -1781,6 +1781,7 @@ Command | Key | Description
 <a name="rlcmd-lorem-ipsum"></a>`lorem-ipsum` | | Insert lorum ipsum text.
 <a name="rlcmd-magic-space"></a>`magic-space` | | Perform [history expansion](#using-history-expansion) on the text before the cursor position and insert a space.
 <a name="rlcmd-old-menu-complete-backward"></a>`old-menu-complete-backward` | | Like [`old-menu-complete`](#rlcmd-old-menu-complete), but in reverse. This behaves like the default completion in cmd.exe on Windows. When Clink is installed using the setup program with the "Use enhanced default settings" box checked or when [`clink.default_bindings`](#clink_default_bindings) is set to `windows`, then this is bound by default to <kbd>Shift</kbd>-<kbd>Tab</kbd>.
+<a name="rlcmd-redo"></a>`redo` | | Incremental redo, separately remembered for each line.
 <a name="rlcmd-remove-history"></a>`remove-history` | <kbd>Alt</kbd>-<kbd>Ctrl</kbd>-<kbd>d</kbd> | While searching history, removes the current line from the history.
 <a name="rlcmd-shell-expand-line"></a>`shell-expand-line` | <kbd>Alt</kbd>-<kbd>Ctrl</kbd>-<kbd>e</kbd> | A synonym for [`clink-expand-line`](#rlcmd-clink-expand-line).
 <a name="rlcmd-win-copy-history-number"></a>`win-copy-history-number` | <kbd>F9</kbd> | Enter a history number and replace the input line with the history entry (mimics Windows console <kbd>F9</kbd>).

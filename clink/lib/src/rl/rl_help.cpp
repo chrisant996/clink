@@ -410,6 +410,7 @@ static const func_desc c_func_descriptions[] =
     { "glob-expand-word", glob_expand_word, keycat_completion, "Insert all the wildcard completions that 'glob-list-expansions' would list.  If a numeric argument is supplied, a '*' is implicitly appended before completion" },
     { "glob-list-expansions", glob_list_expansions, keycat_completion, "List the possible wildcard completions of the text before the cursor point.  If a numeric argument is supplied, a '*' is implicitly appended before completion" },
     { "magic-space", magic_space, keycat_history, "Perform history expansion on the text before the cursor position and insert a space" },
+    { "redo", tib::redo, keycat_basic, "Incremental redo, separately remembered for each line" },
     { "clink-diagnostics", clink_diagnostics, keycat_misc, "Show internal diagnostic information" },
     { "clink-diagnostics-output", clink_diagnostics_output, keycat_misc, "Write internal diagnostic information to a file" },
     { "lorem-ipsum", tib::lorem_ipsum, keycat_misc, "Inserts lorem ipsum text" },
