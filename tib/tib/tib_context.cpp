@@ -97,11 +97,12 @@ void undo_entry::link_at_tail(undo_entry*& head, undo_entry*& tail)
     tail = this;
 }
 
-static undo_id next_undo_id(undo_history& undo)
+static undo_id next_undo_id()
 {
-    const undo_id id = undo.m_next_id++;
-    if (!undo.m_next_id)
-        undo.m_next_id = 1;
+    static undo_id s_next_id = 1;
+    const undo_id id = s_next_id++;
+    if (!s_next_id)
+        s_next_id = 1;
     return id;
 }
 
@@ -244,6 +245,48 @@ void undo_history::clear() noexcept
     }
     m_current = nullptr;
     m_join.clear();
+}
+
+undo_history::undo_history(undo_history&& other) noexcept
+{
+    *this = std::move(other);
+}
+
+undo_history& undo_history::operator=(undo_history&& other) noexcept
+{
+    if (this != &other)
+    {
+        clear();
+        m_head = other.m_head;
+        m_tail = other.m_tail;
+        m_current = other.m_current;
+        m_grouping = other.m_grouping;
+        m_defer_init = other.m_defer_init;
+        other.m_head = nullptr;
+        other.m_tail = nullptr;
+        other.m_current = nullptr;
+        other.m_grouping = 0;
+        other.m_defer_init = false;
+        other.m_join.clear();
+    }
+    return *this;
+}
+
+bool undo_history::is_modified() const noexcept
+{
+    if (!m_head || m_defer_init)
+        return false;
+    const undo_entry* current = m_current ? m_current : m_tail;
+    return current != m_head;
+}
+
+const cstring* undo_history::get_current_text() const noexcept
+{
+    assert(!m_grouping);
+    if (!m_head || m_defer_init)
+        return nullptr;
+    const undo_entry* current = m_current ? m_current : m_tail;
+    return &current->m_text;
 }
 
 bool can_join_typed_undo(double elapsed, uint32_t units, bool was_space, bool is_space)
@@ -1134,21 +1177,6 @@ bool editor_context::paste_from_clipboard()
 }
 #endif
 
-#if 0
-void editor_context::replace_from_history(const cstring& s, bool keep_undo)
-{
-    inc_change_counter();
-
-    m_buffer.m_text.set(s);
-    m_buffer.m_selection.set_caret(m_buffer.m_text.Length());
-    m_edit->undo.m_defer_init = !keep_undo;
-
-    coord max_size = get_effective_max_size();
-    max_size.x = max<int16_t>(2, max_size.x);
-    m_left = back_up_by_amount(get_caret(), m_buffer.m_text.c_str(), m_left, max_size.x - 1);
-}
-#endif
-
 void editor_context::exclude_from_last_command() noexcept
 {
     if (m_dispatching)
@@ -1806,13 +1834,12 @@ void editor_context::insert_typed_text(const char* s, size_t len, bool overwrite
 
 void editor_context::insert_text(const char* s, size_t available, bool overwrite)
 {
+    available = min<size_t>(int16_max, resolve_auto_length(available, s));
     if (!available)
         return;
 
     if (!m_edit->m_replaying_overwrite_input)
         clear_overwrite_input();
-
-    available = min<size_t>(int16_max, resolve_auto_length(available, s));
 
     begin_undo_group();
 
@@ -1931,7 +1958,7 @@ void editor_context::init_undo()
 {
     clear_undo_internal();
     m_edit->undo.m_head = m_edit->undo.m_tail = new undo_entry;
-    m_edit->undo.m_tail->m_id = next_undo_id(m_edit->undo);
+    m_edit->undo.m_tail->m_id = next_undo_id();
     m_edit->undo.m_tail->m_text = m_buffer.m_text;
     m_edit->undo.m_tail->m_sel_before = m_buffer.m_selection;
     m_edit->undo.m_tail->m_sel_after = m_buffer.m_selection;
@@ -1987,7 +2014,7 @@ void editor_context::begin_undo_group(bool merge)
         if (!merge || m_edit->undo.m_tail == m_edit->undo.m_head)
         {
             undo_entry* p = new undo_entry;
-            p->m_id = next_undo_id(m_edit->undo);
+            p->m_id = next_undo_id();
             p->m_sel_before = m_buffer.m_selection;
             p->m_left = m_display.get_left();
             p->m_top = m_display.get_top();
@@ -2146,6 +2173,74 @@ bool editor_context::merge_undo_since(undo_id id)
 
     m_edit->undo.m_join.clear();
     return true;
+}
+
+undo_history editor_context::exchange_undo_history(undo_history&& incoming, const char* text, size_t len)
+{
+    undo_history& live = m_edit->undo;
+    const int16_t grouping = live.m_grouping;
+
+    // Finish the outgoing undo history:  remember the scroll offsets of its
+    // current entry, and complete an open group's entry the same way
+    // end_undo_group() does when the outermost group ends.
+    if (live.m_head)
+    {
+        undo_entry* current = live.m_current ? live.m_current : live.m_tail;
+        current->m_left = m_display.get_left();
+        current->m_top = m_display.get_top();
+        if (grouping)
+        {
+            live.m_tail->m_text.set(m_buffer.m_text);
+            live.m_tail->m_sel_after = m_buffer.m_selection;
+        }
+    }
+    undo_history outgoing(std::move(live));
+    outgoing.m_grouping = 0;
+
+    live = std::move(incoming);
+    live.m_grouping = 0;
+    live.m_join.clear();
+
+    // Replace the text.
+    inc_change_counter();
+    const cstring* current_text = live.get_current_text();
+    if (current_text)
+    {
+        m_buffer.m_text.set(*current_text);
+    }
+    else
+    {
+        len = min<size_t>(m_buffer.m_max_length, resolve_auto_length(len, text ? text : ""));
+        m_buffer.m_text.set(text ? text : "", len);
+    }
+    m_buffer.m_selection.set_caret(textpos_t(m_buffer.m_text.length()));
+    m_buffer.m_selection.set_mark(0);
+    m_buffer.m_selection.set_mark_active(false);
+    clear_overwrite_input();
+
+    if (current_text)
+    {
+        const undo_entry* current = live.m_current ? live.m_current : live.m_tail;
+        m_display.set_scroll_offsets(current->m_left, current->m_top);
+    }
+    else
+    {
+        // Snapshot the new text now so the undo history has a head, but let
+        // the next change take the initial snapshot again, after the caller
+        // has finished positioning the caret.
+        m_display.clear_scroll_offsets();
+        init_undo();
+        live.m_defer_init = true;
+    }
+
+    // Continue an open group in the incoming undo history.
+    if (grouping)
+    {
+        begin_undo_group(false);
+        live.m_grouping = grouping;
+    }
+
+    return outgoing;
 }
 
 void editor_context::transfer_text(cstring& out)

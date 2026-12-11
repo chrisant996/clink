@@ -65,6 +65,18 @@ TEST_CASE("Undo grouping")
         context.undo();
         REQUIRE(context.get_text() == "a");
     }
+
+    SECTION("Inserting empty text adds no undo entry")
+    {
+        context.insert_text("");
+        context.insert_text("x", 0);
+        context.insert_char('a');
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text().empty());
+        REQUIRE(!context.undo());
+        REQUIRE(context.redo());
+        REQUIRE(context.get_text() == "a");
+    }
 }
 
 TEST_CASE("Typed undo joining rules")
@@ -405,5 +417,131 @@ TEST_CASE("Undo merge since an undo id")
         context.begin_undo_group();
         REQUIRE(context.get_current_undo_id() == 0);
         context.end_undo_group();
+    }
+}
+
+TEST_CASE("Undo history state")
+{
+    tib::editor_context context;
+    context.initialize("start");
+
+    REQUIRE(!context.get_undo_history().is_modified());
+    context.insert_text(" more");
+    REQUIRE(context.get_undo_history().is_modified());
+    REQUIRE(context.undo());
+    REQUIRE(!context.get_undo_history().is_modified());
+
+    tib::undo_history history = context.exchange_undo_history(tib::undo_history(), "");
+    REQUIRE(!history.empty());
+    REQUIRE(!history.is_modified());
+    REQUIRE(history.get_current_text() != nullptr);
+    REQUIRE(*history.get_current_text() == "start");
+
+    // A deferred initial snapshot is neither modified nor has current text.
+    history = context.exchange_undo_history(std::move(history), nullptr);
+    REQUIRE(context.get_text() == "start");
+    REQUIRE(!history.is_modified());
+    REQUIRE(history.get_current_text() == nullptr);
+
+    tib::undo_history moved(std::move(history));
+    REQUIRE(history.empty());
+    REQUIRE(!history.is_modified());
+    REQUIRE(history.get_current_text() == nullptr);
+    REQUIRE(!moved.empty());
+}
+
+TEST_CASE("Exchange undo history")
+{
+    tib::editor_context context;
+    context.initialize("first");
+    context.insert_text(" one");
+    context.insert_text(" two");
+    REQUIRE(context.get_text() == "first one two");
+
+    // Exchanging in an empty undo history loads the given text, with nothing
+    // to undo.
+    tib::undo_history first = context.exchange_undo_history(tib::undo_history(), "second");
+    REQUIRE(first.is_modified());
+    REQUIRE(*first.get_current_text() == "first one two");
+    REQUIRE(context.get_text() == "second");
+    REQUIRE(context.get_caret() == 6);
+    REQUIRE(!context.is_mark_active());
+    REQUIRE(!context.undo());
+    REQUIRE(context.get_text() == "second");
+
+    SECTION("The first change undoes back to the loaded text")
+    {
+        context.set_caret(0);
+        context.insert_text(">");
+        REQUIRE(context.get_text() == ">second");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "second");
+        REQUIRE(context.get_caret() == 0);
+        REQUIRE(!context.undo());
+    }
+
+    SECTION("Round trip preserves undo and redo")
+    {
+        context.insert_text(" edit");
+        tib::undo_history second = context.exchange_undo_history(std::move(first), "ignored");
+        REQUIRE(*second.get_current_text() == "second edit");
+        REQUIRE(context.get_text() == "first one two");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "first one");
+
+        // Undone entries remain available for redo after a round trip.
+        first = context.exchange_undo_history(std::move(second), nullptr);
+        REQUIRE(first.is_modified());
+        REQUIRE(*first.get_current_text() == "first one");
+        REQUIRE(context.get_text() == "second edit");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "second");
+
+        second = context.exchange_undo_history(std::move(first), nullptr);
+        REQUIRE(context.get_text() == "first one");
+        REQUIRE(context.redo());
+        REQUIRE(context.get_text() == "first one two");
+        REQUIRE(context.undo_all());
+        REQUIRE(context.get_text() == "first");
+
+        // Undone back to the initial snapshot is not modified.
+        first = context.exchange_undo_history(std::move(second), nullptr);
+        REQUIRE(!first.is_modified());
+        REQUIRE(*first.get_current_text() == "first");
+        REQUIRE(context.get_text() == "second");
+    }
+
+    SECTION("An open undo group continues in the incoming undo history")
+    {
+        context.begin_undo_group();
+        context.insert_text(" grouped");
+        tib::undo_history second = context.exchange_undo_history(std::move(first), nullptr);
+        REQUIRE(context.get_text() == "first one two");
+        REQUIRE(*second.get_current_text() == "second grouped");
+        context.insert_text(" more");
+        context.end_undo_group();
+        REQUIRE(context.get_text() == "first one two more");
+
+        // The rest of the group became one entry in the incoming history.
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "first one two");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "first one");
+
+        // The outgoing history's group entry was completed.
+        first = context.exchange_undo_history(std::move(second), nullptr);
+        REQUIRE(context.get_text() == "second grouped");
+        REQUIRE(context.undo());
+        REQUIRE(context.get_text() == "second");
+    }
+
+    SECTION("Undo ids are unique across undo histories")
+    {
+        const tib::undo_id second_id = context.get_current_undo_id();
+        REQUIRE(second_id != 0);
+        context.exchange_undo_history(std::move(first), nullptr);
+        REQUIRE(context.get_current_undo_id() != second_id);
+        context.insert_text(" three");
+        REQUIRE(!context.merge_undo_since(second_id));
     }
 }

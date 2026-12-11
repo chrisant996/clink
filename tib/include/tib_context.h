@@ -110,19 +110,29 @@ struct undo_join_state
     bool                m_overwrite = false;    // Whether the typed input used overwrite mode.
 };
 
+// Undo entry ids are drawn from a single global counter, so an id is never
+// reused, even by a different undo_history.
 struct undo_history
 {
                         undo_history() = default;
                         ~undo_history();
                         undo_history(const undo_history&) = delete;
     undo_history&       operator=(const undo_history&) = delete;
+                        undo_history(undo_history&& other) noexcept;
+    undo_history&       operator=(undo_history&& other) noexcept;
     void                clear() noexcept;
+
+    bool                empty() const noexcept { return !m_head; }
+    // Whether the current undo position is past the initial snapshot.
+    bool                is_modified() const noexcept;
+    // The text at the current undo position, or nullptr if there is none
+    // (empty, or the initial snapshot is deferred).
+    const cstring*      get_current_text() const noexcept;
 
     undo_entry*         m_head = nullptr;
     undo_entry*         m_tail = nullptr;
     undo_entry*         m_current = nullptr;
     undo_join_state     m_join;
-    undo_id             m_next_id = 1;      // Not reset by clear(), so ids are never reused.
     int16_t             m_grouping = 0;
     bool                m_defer_init = false;
 };
@@ -297,9 +307,6 @@ public:
     void                end_display_lf();
 
     // Content modification.
-#if 0
-    void                replace_from_history(const cstring& text, bool keep_undo);
-#endif
     void                insert_char(char c, bool overwrite=false);
     void                insert_text(const char* text, size_t len=c_auto_length, bool overwrite=false);
     void                insert_typed_text(const char* text, size_t len, bool overwrite);
@@ -404,6 +411,15 @@ public:
     // undone and discarded), or if an undo group is open.
     undo_id             get_current_undo_id();
     bool                merge_undo_since(undo_id id);
+    const undo_history& get_undo_history() const noexcept { return m_edit->undo; }
+    // Replaces the input text and its undo history together, and returns the
+    // previous undo history.  The text comes from the incoming undo history's
+    // current undo position; if the incoming undo history is empty then the
+    // text comes from text and len, and the next change takes the initial undo
+    // snapshot.  The caret moves to the end and the mark is deactivated.  An
+    // open undo group continues in the incoming undo history, so later calls
+    // to end_undo_group() stay balanced.
+    undo_history        exchange_undo_history(undo_history&& incoming, const char* text, size_t len=c_auto_length);
 #ifdef DEBUG
     void                dump_undo_stack();
 #endif
