@@ -158,20 +158,17 @@ bool tib_terminal_bridge::uninit_terminal()
 tib_terminal_bridge::tib_terminal_bridge()
 {
     init(get_cursor_visibility_mode());
-    init_caps();
 }
 
 tib_terminal_bridge::tib_terminal_bridge(bool cursor_visibility)
 {
     init(cursor_visibility);
-    init_caps();
 }
 
 tib_terminal_bridge::tib_terminal_bridge(terminal_in* in, terminal_out* out)
 {
     m_in = in;
     m_out = out;
-    init_caps();
 }
 
 tib_terminal_bridge::~tib_terminal_bridge()
@@ -206,12 +203,6 @@ void tib_terminal_bridge::init(bool cursor_visibility)
     m_in = new win_terminal_in(cursor_visibility);
     m_out = new ecma48_terminal_out(*m_screen);
     m_inout_owned = true;
-}
-
-void tib_terminal_bridge::init_caps()
-{
-    m_visible_bell = tgetstr("vb", nullptr);
-    m_visible_bell_len = m_visible_bell ? strlen(m_visible_bell) : 0;
 }
 
 void tib_terminal_bridge::begin(bool can_hide_cursor)
@@ -554,6 +545,8 @@ void tib_terminal_bridge::write(const char* text)
 
 void tib_terminal_bridge::ding()
 {
+    const char* bell = nullptr;
+
     switch (g_bell_preference)
     {
     default:
@@ -561,12 +554,15 @@ void tib_terminal_bridge::ding()
     case bell_preference::none:
         break;
     case bell_preference::visible:
-        write(m_visible_bell, m_visible_bell_len);
+        bell = tgetstr("vb", nullptr);
         break;
     case bell_preference::audible:
-        write("\x07", 1);
+        bell = "\x07";
         break;
     }
+
+    if (bell)
+        write(bell);
 }
 
 int32 tib_terminal_bridge::get_columns() const

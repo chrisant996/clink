@@ -118,7 +118,6 @@ private:
                         tib_terminal_bridge(bool cursor_visibility);
                         tib_terminal_bridge(terminal_in* in, terminal_out* out);
     void                init(bool cursor_visibility);
-    void                init_caps();
     void                apply_top_target();
 
 private:
@@ -128,9 +127,6 @@ private:
     terminal_out*       m_old_out = nullptr;
     bool                m_screen_owned = false;
     bool                m_inout_owned = false;
-
-    const char*         m_visible_bell = nullptr;
-    size_t              m_visible_bell_len = 0;
 
     // Shared by all tib targets, independently of Clink's module routing.
 // REVIEW: is this more like "m_target_stack"?
