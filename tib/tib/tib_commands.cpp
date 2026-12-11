@@ -535,8 +535,8 @@ ding:
 
     if (!handled)
     {
-// TODO-TIB: and if n > 1 and c & 0x80 then it should collect a full grapheme,
-// but it's ok to use a 500 ms timeout for that.
+        // FUTURE: and if n > 1 and c & 0x80 then it could collect a full
+        // grapheme, and it's ok to use the 500 ms timeout for that.
         int32_t n = ctx.get_numeric_argument();
         if (n > 0)
         {
