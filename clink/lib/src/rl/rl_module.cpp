@@ -3041,6 +3041,9 @@ void rl_module::on_end_line()
 // BUGBUG: for real?  What about clink-select-complete?
     end_inc_search_history();
 
+    // The line was ended externally (e.g. abort, exit, or a signal) rather
+    // than accepted through run_dispatch() or accept_line().  Normal accepts
+    // must not rely on this.
     if (!m_done)
         done();
 
@@ -3156,6 +3159,34 @@ static bool is_ctrld_eof(uint8 key, const tib_terminal_bridge* terminal)
 //------------------------------------------------------------------------------
 rl_module::dispatch_status rl_module::dispatch_key(uint8 key, const context& context)
 {
+    return run_dispatch(context, [this, key]() {
+        if (g_debug_log_input_pipeline)
+            LOG("INPUT rl.dispatch_key key=%d (0x%02x '%c')", key, key, key);
+        if (is_ctrld_eof(key, m_terminal))
+            done(true);
+        else
+            m_terminal->dispatch(key);
+    });
+}
+
+//------------------------------------------------------------------------------
+// Dispatches the pending key sequence after an ambiguous binding timeout.
+rl_module::dispatch_status rl_module::dispatch_timeout(const context& context)
+{
+    return run_dispatch(context, [this]() {
+        if (g_debug_log_input_pipeline)
+            LOG("INPUT rl.dispatch_timeout");
+        m_terminal->dispatch_timeout();
+    });
+}
+
+//------------------------------------------------------------------------------
+// Every dispatch into tib goes through here, so that keys and timeouts get the
+// same bookkeeping, and so that this is the only place that turns tib's done
+// flag into a line result.
+template <typename Fn>
+rl_module::dispatch_status rl_module::run_dispatch(const context& context, Fn&& fn)
+{
     if (m_done)
         return m_eof ? dispatch_status::eof : dispatch_status::done;
 
@@ -3177,12 +3208,7 @@ rl_module::dispatch_status rl_module::dispatch_key(uint8 key, const context& con
     // history search position has been cached.
     capture_sticky_search_position();
 
-    if (g_debug_log_input_pipeline)
-        LOG("INPUT rl.dispatch_key key=%d (0x%02x '%c')", key, key, key);
-    if (is_ctrld_eof(key, m_terminal))
-        done(true);
-    else
-        m_terminal->dispatch(key);
+    fn();
 
     if (g_tib->count_error_messages())
     {
@@ -3194,7 +3220,9 @@ rl_module::dispatch_status rl_module::dispatch_key(uint8 key, const context& con
         g_tib->clear_error_messages();
     }
 
-    if (g_tib->is_done())
+    // This is the analog of the rl_callback_handler_install handler, which
+    // called rl_module::done() when Readline accepted the line.
+    if (!m_done && g_tib->is_done())
         done();
 
 #if 0
@@ -3291,7 +3319,14 @@ bool rl_module::pending_input() const
 }
 
 //------------------------------------------------------------------------------
+// Accepts the current line without dispatching any input.  This is the analog
+// of Readline's rl_newline(), which used to reach done() via the
+// rl_callback_handler_install handler.
 void rl_module::accept_line()
 {
+    if (m_done)
+        return;
+
+    clink_accept_line(*g_tib, 0, nullptr, nullptr);
     done();
 }

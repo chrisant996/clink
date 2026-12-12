@@ -137,6 +137,18 @@ TEST_CASE("editor ambiguous binding")
         tester.set_expected_output("ABCABC");
         tester.run();
     }
+
+    SECTION("ambiguous timeout accepts line")
+    {
+        // A binding dispatched by the timeout must end the line the same way
+        // as a binding dispatched by a key.
+        clink_bind("a", "accept-line", emacs_table);
+        tester.set_simulate_timeouts();
+        REQUIRE(!tester.feed_input("xa", true/*allow_line_end*/));
+        str<> line;
+        REQUIRE(editor->get_line(line));
+        REQUIRE(line.equals("x"));
+    }
 }
 
 //------------------------------------------------------------------------------

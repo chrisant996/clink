@@ -42,7 +42,7 @@ public:
     line_editor*                get_editor() const;
     void                        set_input(const char* input);
     void                        set_simulate_timeouts(bool simulate=true) { m_simulate_timeouts = simulate; }
-    void                        feed_input(const char* input);
+    bool                        feed_input(const char* input, bool allow_line_end=false); // Returns false if the line ended.
     template <class ...T> void  set_expected_matches(T... t); // T must be const char*
     void                        set_expected_matches_list(const char* const* expected); // The list must be terminated with nullptr.
     template <class ...T> void  set_expected_words(T... t); // T must be const char*

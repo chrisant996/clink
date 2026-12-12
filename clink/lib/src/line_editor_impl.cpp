@@ -472,7 +472,7 @@ bool line_editor_impl::edit(str_base& out, bool edit)
     {
         update();
         assert(false); // How to reach this to test it?
-        clink_accept_line(*g_tib, 0, nullptr, nullptr);
+        m_module.accept_line();
     }
 
     return get_line(out);
@@ -889,107 +889,79 @@ bool line_editor_impl::translate(const char* seq, int32 len, str_base& out)
 }
 
 //------------------------------------------------------------------------------
+// This is the outer input loop's single step:  it reads one input event and
+// routes it to tib via the rl_module.  Nested input loops go through
+// dispatch() instead, so this never runs while m_dispatching.
 void line_editor_impl::update_input()
 {
+    assert(!m_dispatching);
+
     if (maybe_handle_signal())
         return;
-
-    if (m_terminal->timeout_pending())
-    {
-        if (m_terminal->dispatch_timeout())
-        {
-// TODO-TIB: this shouldn't need to directly check g_tib.  clink_accept_line
-// is still missing the analog to the rl_callback_handler_install handle which
-// called `rl_module::get()->done(line);`.
-            if (g_tib->is_done())
-            {
-                m_module.accept_line();
-                if (!m_dispatching)
-                {
-                    // Timeout dispatch runs outside dispatch_key(), so no
-                    // module result will finish the line for us.
-                    before_display_readline();
-                    end_line();
-                }
-            }
-            else
-                m_buffer.draw();
-        }
-        return;
-    }
 
     // Give modules a chance to reassert themselves.  For example, the
     // suggestionlist_impl responds by re-enabling itself after having been
     // disabled by end_prompt_lf() or by selectcomplete_impl.
-    if (!m_dispatching)
-    {
-        for (auto* module : m_modules)
-            module->on_need_input();
-    }
+    for (auto* module : m_modules)
+        module->on_need_input();
 
     assert(!m_module.is_done());
 
-    int32 key;
+    rl_module::dispatch_status status;
+    if (m_terminal->timeout_pending())
     {
-        key = tib::term_in();
+        // An ambiguous key sequence timed out; dispatch what's pending.
+        status = m_module.dispatch_timeout(get_context());
+    }
+    else
+    {
+        const int32 key = tib::term_in();
         if (g_debug_log_input_pipeline)
             LOG("INPUT editor.read key=%d (0x%02x '%c')", key, key, key);
 
-        if (key == terminal_in::input_terminal_resize)
+        switch (key)
         {
-            assert(g_terminal);
-            int32 columns = g_terminal->get_out()->get_columns();
-            int32 rows = g_terminal->get_out()->get_rows();
-            editor_module::context context = get_context();
-            for (auto* module : m_modules)
-                module->on_terminal_resize(columns, rows, context);
-        }
-
-        if (key == terminal_in::input_abort)
-        {
-            if (!m_dispatching)
+        case terminal_in::input_terminal_resize:
             {
-                m_buffer.reset();
-                end_line();
+                assert(g_terminal);
+                int32 columns = g_terminal->get_out()->get_columns();
+                int32 rows = g_terminal->get_out()->get_rows();
+                editor_module::context context = get_context();
+                for (auto* module : m_modules)
+                    module->on_terminal_resize(columns, rows, context);
             }
             return;
-        }
 
-        if (key == terminal_in::input_exit)
-        {
-            if (!m_dispatching)
-            {
-                m_buffer.reset();
-                m_buffer.insert("exit 0");
+        case terminal_in::input_abort:
+            m_buffer.reset();
+            end_line();
+            return;
+
+        case terminal_in::input_exit:
+            m_buffer.reset();
+            m_buffer.insert("exit 0");
 #ifdef DEBUG
-                ignore_column_in_uninit_display_readline();
+            ignore_column_in_uninit_display_readline();
 #endif
-                end_line();
-            }
+            end_line();
             return;
         }
+
+        if (!terminal_in::is_input_byte(key))
+            return;
+
+        status = m_module.dispatch_key(uint8(key), get_context());
     }
 
-    if (!terminal_in::is_input_byte(key))
-        return;
-
-    // Input goes to tib, via the rl_module.
-    const auto status = m_module.dispatch_key(uint8(key), get_context());
     if (clink_is_signaled())
         return;
 
-    if (!m_dispatching)
+    if (status != rl_module::dispatch_status::editing)
     {
-        if (status != rl_module::dispatch_status::editing)
-        {
-            end_line();
-
-            if (status == rl_module::dispatch_status::eof)
-                set_flag(flag_eof);
-        }
-
-        if (!check_flag(flag_editing))
-            return;
+        end_line();
+        if (status == rl_module::dispatch_status::eof)
+            set_flag(flag_eof);
+        return;
     }
 
     m_buffer.draw();
@@ -1497,40 +1469,36 @@ bool line_editor_impl::check_flag(uint8 flag) const
 }
 
 //------------------------------------------------------------------------------
+// Only the outer input loop handles signals; nested input loops in dispatch()
+// bail out on a signal and let the outer loop handle it.
 bool line_editor_impl::maybe_handle_signal()
 {
-    if (m_dispatching)
-    {
-        const int32 sig = clink_is_signaled();
-        return !!sig;
-    }
-    else
-    {
+    assert(!m_dispatching);
+
 // TODO-TIB: wait, what?
-        const int32 sig = clink_is_signaled();
-        if (!sig)
-            return false;
+    const int32 sig = clink_is_signaled();
+    if (!sig)
+        return false;
 
 #ifdef DEBUG
-        assert(!m_signaled);
-        m_signaled = true;
+    assert(!m_signaled);
+    m_signaled = true;
 #endif
 
 // TODO-TIB: hmm...
-        clink_set_signaled(0);
-        if (tib::term_in_peek() == terminal_in::input_abort)
-            tib::term_in();
+    clink_set_signaled(0);
+    if (tib::term_in_peek() == terminal_in::input_abort)
+        tib::term_in();
 
 // TODO-TIB: wait what?  Why?  This is a change in behavior.
-        m_terminal->reset_dispatch();
+    m_terminal->reset_dispatch();
 
-        for (auto* module : m_modules)
-            module->on_signal(sig);
-        m_buffer.reset();
+    for (auto* module : m_modules)
+        module->on_signal(sig);
+    m_buffer.reset();
 
-        end_line();
-        return true;
-    }
+    end_line();
+    return true;
 }
 
 //------------------------------------------------------------------------------
@@ -1738,10 +1706,12 @@ void line_editor_impl::try_suggest()
     if (m_suggestionlist.test_frozen())
         return;
 
-    // Don't generate suggestions if Readline is done or there is any pending
+    // Don't generate suggestions if tib is done or there is any pending
     // input.  This eventually reaches Clink's input_available_hook(), so it
     // ends up being aware of all possible input sources.
-    // NOTE:  It's important to check rl_done first, to avoid dequeuing
+    // NOTE:  tib's done flag is only observable here during a dispatch, since
+    // rl_module::done() resets tib afterwards.
+    // NOTE:  It's important to check is_done() first, to avoid dequeuing
     // console input that isn't for the current input line.  This ensures the
     // "More?" prompt receives all appropriate input.
     if (g_tib->is_done() || g_terminal->available(0))

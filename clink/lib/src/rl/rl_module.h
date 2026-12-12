@@ -47,6 +47,7 @@ public:
     void            initialise();
     enum class dispatch_status { editing, done, eof };
     dispatch_status dispatch_key(uint8 key, const context& context);
+    dispatch_status dispatch_timeout(const context& context);
 
 #ifdef DEBUG
     bool            is_done() const { return m_done; }
@@ -61,6 +62,8 @@ private:
     virtual void    on_matches_changed(const context& context, const line_state& line, const char* needle) override;
     virtual void    on_terminal_resize(int32 columns, int32 rows, const context& context) override;
     virtual void    on_signal(int32 sig) override;
+    template <typename Fn>
+    dispatch_status run_dispatch(const context& context, Fn&& fn);
     void            done(bool eof=false);
     tib_terminal_bridge* m_terminal = nullptr;
     bool            m_active = false;

@@ -489,7 +489,7 @@ void line_editor_tester::run(bool expectationless)
 }
 
 //------------------------------------------------------------------------------
-void line_editor_tester::feed_input(const char* input)
+bool line_editor_tester::feed_input(const char* input, bool allow_line_end)
 {
     m_terminal_in.set_input(input);
 
@@ -498,7 +498,13 @@ void line_editor_tester::feed_input(const char* input)
     REQUIRE(m_editor->update());
     while (true)
     {
-        REQUIRE(m_editor->update());
+        // The line ending is only expected when the caller allows it, e.g.
+        // when the input accepts the line.
+        if (!m_editor->update())
+        {
+            REQUIRE(allow_line_end);
+            return false;
+        }
 
         if (!tib::term_in_avail(0))
         {
@@ -511,7 +517,7 @@ void line_editor_tester::feed_input(const char* input)
                 if (g_terminal->timeout_pending())
                     continue;
             }
-            break;
+            return true;
         }
     }
 }
