@@ -89,6 +89,7 @@ public:
     bool                dispatch_timeout();
     void                dispatch(uint8 key);
     void                reset_dispatch();
+    std::shared_ptr<tib::macro_recorder> get_macro_recorder() const { return m_resolver.get_macro_recorder(); }
     std::shared_ptr<tib::macro_recorder> get_macro_recorder_if_recording() const { return m_resolver.get_macro_recorder_if_recording(); }
 
     // Waits for input or an ambiguous binding timeout; never dispatches.

@@ -250,6 +250,18 @@ bool is_luafunc_command(const char* name, str_base* out)
 }
 
 //------------------------------------------------------------------------------
+tib::resolved_binding make_named_command_binding(const char* name)
+{
+    std::shared_ptr<tib::macro_recorder> recorder;
+    if (const auto* bridge = tib_terminal_bridge::get())
+        recorder = bridge->get_macro_recorder();
+
+    tib::resolved_binding resolved(recorder);
+    resolved.binding_target.set_func(name);
+    return resolved;
+}
+
+//------------------------------------------------------------------------------
 bool luafunc_hook_func(const char* name)
 {
     str<> func_name;

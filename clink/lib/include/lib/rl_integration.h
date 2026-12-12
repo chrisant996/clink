@@ -71,6 +71,11 @@ void    apply_pending_lastfunc();
 void    clear_pending_lastfunc();
 
 //------------------------------------------------------------------------------
+// Makes a resolved_binding for invoking a command by name (rather than via a
+// key binding), so that commands which use the macro recorder can work.
+tib::resolved_binding make_named_command_binding(const char* name);
+
+//------------------------------------------------------------------------------
 void    add_macro_description(const char* macro, const char* desc);
 void    clear_macro_descriptions();
 bool    translate_keyseq(const char* keyseq, size_t len, char** key_name, bool friendly, int32& sort);

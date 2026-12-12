@@ -503,7 +503,8 @@ static int32_t readstr_complete(tib::editor_context& ctx, int32_t key, const cha
     const auto func = ctx.find_available_command(command);
     if (func)
     {
-        const auto ret = func(ctx, key, command, nullptr);
+        const auto resolved = make_named_command_binding(command);
+        const auto ret = func(ctx, key, command, &resolved);
         override_last_command(command, func);
         return ret;
     }
@@ -573,6 +574,15 @@ int32_t clink_ctrl_c(tib::editor_context& ctx, int32_t key, const char* name, co
         tib::copy(ctx, key, nullptr, nullptr);
         ctx.clear_selection();
         return 0;
+    }
+
+    // Stop recording a keyboard macro, and save it.  Discard this key
+    // sequence from the macro first, so that playing the macro doesn't raise
+    // a signal.
+    if (auto recorder = resolved ? resolved->get_macro_recorder_if_recording() : nullptr)
+    {
+        recorder->discard_last_recorded_keyseq();
+        recorder->end_kbd_macro();
     }
 
     clink_set_signaled(SIGINT);
@@ -3423,7 +3433,10 @@ static int32_t execute_named_command_accept(tib::editor_context& ctx, int32_t ke
     if (ctx.accept_read_parameter(command))
     {
         if (const auto func = ctx.find_available_command(command.c_str()))
-            return func(ctx, key, command.c_str(), nullptr);
+        {
+            const auto resolved = make_named_command_binding(command.c_str());
+            return func(ctx, key, command.c_str(), &resolved);
+        }
     }
     tib::ding();
     return 0;
