@@ -34,14 +34,16 @@
  *									 *
  *************************************************************************/
 
-#define RL_CHECK_SIGNALS() \
-	do { \
-	  if (_rl_caught_signal) _rl_signal_handler (_rl_caught_signal); \
-	} while (0)
-
-#define RL_SIG_RECEIVED() (_rl_caught_signal != 0)
-#define RL_SIGINT_RECEIVED() (_rl_caught_signal == SIGINT)
-#define RL_SIGWINCH_RECEIVED() (_rl_caught_signal == SIGWINCH)
+/* begin_clink_change */
+/* Clink owns signal handling:  RL_SIG_RECEIVED() reports Clink's signal flag,
+   and Clink's line editor responds to the signal, so RL_CHECK_SIGNALS() does
+   nothing. */
+extern int clink_rl_is_signaled (void);
+#define RL_CHECK_SIGNALS() do {} while (0)
+#define RL_SIG_RECEIVED() (clink_rl_is_signaled () != 0)
+#define RL_SIGINT_RECEIVED() (clink_rl_is_signaled () == SIGINT)
+#define RL_SIGWINCH_RECEIVED() (0)
+/* end_clink_change */
 
 /*************************************************************************
  *									 *
@@ -277,6 +279,7 @@ extern int _rl_mark_modified_lines;
 extern int _rl_bell_preference;
 extern int _rl_bind_stty_chars;
 extern int _rl_revert_all_at_newline;
+extern int _rl_echo_control_chars;
 extern int _rl_show_mode_in_prompt;
 extern int _rl_enable_bracketed_paste;
 extern int _rl_enable_active_region;

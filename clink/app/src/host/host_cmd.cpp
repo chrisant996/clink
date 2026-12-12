@@ -21,7 +21,7 @@
 #include <lib/line_buffer.h>
 #include <lib/line_editor.h>
 #include <lib/clink_ctrlevent.h>
-#include <lib/clink_rl_signal.h>
+#include <lib/clink_signal.h>
 #include <lib/wakeup_chars.h>
 #include <lib/rl_integration.h>
 #include <lua/lua_script_loader.h>
@@ -626,7 +626,7 @@ LReturnReal:
     host_cmd* const hc = host_cmd::get();
     hc->clear_suppress_title();
 
-    // clink_maybe_handle_signal() needs g_terminal for output.
+    // clink_handle_signal() needs g_terminal for output.
     assert(!g_terminal);
     assert(tib_terminal_bridge::get());
     terminal_context tc;

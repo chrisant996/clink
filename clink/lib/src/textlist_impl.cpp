@@ -9,7 +9,7 @@
 #include "display_readline.h"
 #include "ellipsify.h"
 #include "clink_ctrlevent.h"
-#include "clink_rl_signal.h"
+#include "clink_signal.h"
 #include "history_list.h"
 #include "history_timeformatter.h"
 #include "line_editor_integration.h"
@@ -296,16 +296,6 @@ static bool strstr_compare(const str_base& needle, const char* haystack)
     }
 
     return false;
-}
-
-
-
-//------------------------------------------------------------------------------
-static void standalone_textlist_sighandler(int32 sig)
-{
-    // raise() clears the signal handler, so set it again.
-    signal(sig, standalone_textlist_sighandler);
-    clink_set_signaled(sig);
 }
 
 
@@ -710,16 +700,10 @@ popup_results textlist_impl::activate(const char* title, const char** entries, i
     add_bindings(make_key_table(), tib::binding_policy::exclusive);
     m_terminal->push_target(weak_from_this());
 
-    // Signal handler when standalone, so Ctrl-Break can erase the popup list.
-    typedef void (__cdecl sig_func_t)(int32);
-    sig_func_t* old_int = nullptr;
-    sig_func_t* old_break = nullptr;
+    // Capture signals when standalone, so Ctrl-Break can erase the popup list.
+    std::unique_ptr<ctrlevent_scope> ctrlevent;
     if (s_standalone)
-    {
-        old_int = signal(SIGINT, standalone_textlist_sighandler);
-        old_break = signal(SIGBREAK, standalone_textlist_sighandler);
-        clink_install_ctrlevent();
-    }
+        ctrlevent = std::make_unique<ctrlevent_scope>(ctrlevent_mode::consume);
 
     // Initialize colors.
     init_colors(config);
@@ -836,13 +820,14 @@ popup_results textlist_impl::activate(const char* title, const char** entries, i
 
     if (s_standalone)
     {
-        clink_shutdown_ctrlevent();
-        signal(SIGBREAK, old_break);
-        signal(SIGINT, old_int);
+        ctrlevent.reset();
         // Re-raise the signal so the interpreter's signal handler can respond.
         const int32 sig = clink_is_signaled();
         if (sig)
+        {
+            clink_clear_signaled();
             raise(sig);
+        }
     }
 
 #ifdef USE_MEMORY_TRACKING
@@ -1519,14 +1504,12 @@ void textlist_impl::on_signal(int32 sig)
 {
     if (m_active)
     {
-        rollback<volatile int32> rb_sig(_rl_caught_signal, 0);
+        // The line editor clears the signal before calling on_signal(), so
+        // the input line can be redisplayed (unless another signal arrives).
         m_active = false;
         update_display();
         if (!s_standalone)
-        {
-            force_signaled_redisplay();
             _rl_refresh_line();
-        }
         m_active = true;
     }
 }
@@ -2065,6 +2048,9 @@ bool textlist_impl::do_find(int32 direction, const bool from_begin, const bool a
         int32 original = i;
         while (true)
         {
+            if (clink_is_signaled())
+                break;
+
             bool match;
             if (m_win_history)
             {
@@ -2330,7 +2316,9 @@ bool textlist_impl::filter_items()
         // Further filter the filtered list.
         for (size_t i = 0; i < m_filtered_items.size(); ++i)
         {
-            // Interrupt if more input is available.
+            // Interrupt if signaled or if more input is available.
+            if (clink_is_signaled())
+                return false;
             if (!defer_test-- && test_input())
                 return false;
 
@@ -2351,7 +2339,9 @@ bool textlist_impl::filter_items()
     {
         for (size_t i = 0; i < m_items.size(); ++i)
         {
-            // Interrupt if more input is available.
+            // Interrupt if signaled or if more input is available.
+            if (clink_is_signaled())
+                return false;
             if (!defer_test-- && test_input())
                 return false;
 
@@ -2522,7 +2512,7 @@ bool standalone_input::dispatch()
 
     m_terminal.select();
 
-    // Signal handler is not installed when standalone.
+    // There is no outer input loop when standalone, so respond here.
     if (const int32 sig = clink_is_signaled())
     {
         for (auto* module : m_modules)

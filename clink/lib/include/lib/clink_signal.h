@@ -7,7 +7,6 @@
 
 extern void (*after_signal_hook_fn)();
 
-void clink_sighandler(int32 sig);
-bool clink_maybe_handle_signal();
-
-void force_signaled_redisplay();
+// See the comment in clink_ctrlevent.h for how code participates in signal
+// detection and response.
+bool clink_handle_signal();

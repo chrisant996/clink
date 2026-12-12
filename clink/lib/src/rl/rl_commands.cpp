@@ -18,7 +18,8 @@
 #include "display_readline.h"
 #include "recognizer.h"
 #include "wakeup_chars.h"
-#include "clink_rl_signal.h"
+#include "clink_ctrlevent.h"
+#include "clink_signal.h"
 #include "rl_integration.h"
 #include "line_editor_integration.h"
 #include "char_reader.h"
@@ -574,7 +575,7 @@ int32_t clink_ctrl_c(tib::editor_context& ctx, int32_t key, const char* name, co
         return 0;
     }
 
-    clink_sighandler(SIGINT);
+    clink_set_signaled(SIGINT);
 
     return 0;
 }
@@ -3537,31 +3538,34 @@ LUnlinkFile:
     SetConsoleMode(std_handles[0], (prev_mode[0] | ENABLE_PROCESSED_INPUT) & ~(ENABLE_WINDOW_INPUT|ENABLE_MOUSE_INPUT));
     debug_show_console_mode(&prev_mode[0]);
     bool was_visible = show_cursor(true);
-    rl_clear_signals();
 
-    // Build editor command.
-    str<> editor;
-    str_moveable command;
-    const char* const qs = (strpbrk(tmp_file.c_str(), rl_filename_quote_characters)) ? "\"" : "";
-    if ((!os::get_env("VISUAL", editor) && !os::get_env("EDITOR", editor)) || editor.empty())
-        editor = "%systemroot%\\system32\\notepad.exe";
-    command.format("%s %s%s%s", editor.c_str(), qs, tmp_file.c_str(), qs);
+    {
+        // Signals while the editor runs belong to the editor, not to Clink.
+        ctrlevent_scope ignore(ctrlevent_mode::ignore);
 
-    // Execute editor command.
-    wstr_moveable wcommand(command.c_str());
-    const int32 exit_code = _wsystem(wcommand.c_str());
+        // Build editor command.
+        str<> editor;
+        str_moveable command;
+        const char* const qs = (strpbrk(tmp_file.c_str(), rl_filename_quote_characters)) ? "\"" : "";
+        if ((!os::get_env("VISUAL", editor) && !os::get_env("EDITOR", editor)) || editor.empty())
+            editor = "%systemroot%\\system32\\notepad.exe";
+        command.format("%s %s%s%s", editor.c_str(), qs, tmp_file.c_str(), qs);
 
-    // Restore console state.
-    show_cursor(was_visible);
-    prev_mode[0] = cleanup_console_input_mode(prev_mode[0]);
-    for (size_t i = 0; i < _countof(std_handles); ++i)
-        SetConsoleMode(std_handles[i], prev_mode[i]);
-    debug_show_console_mode();
-    rl_set_signals();
+        // Execute editor command.
+        wstr_moveable wcommand(command.c_str());
+        const int32 exit_code = _wsystem(wcommand.c_str());
 
-    // Was the editor launched successfully?
-    if (exit_code < 0)
-        goto LUnlinkFile;
+        // Restore console state.
+        show_cursor(was_visible);
+        prev_mode[0] = cleanup_console_input_mode(prev_mode[0]);
+        for (size_t i = 0; i < _countof(std_handles); ++i)
+            SetConsoleMode(std_handles[i], prev_mode[i]);
+        debug_show_console_mode();
+
+        // Was the editor launched successfully?
+        if (exit_code < 0)
+            goto LUnlinkFile;
+    }
 
     // Read command(s) from temp file.
     line.clear();

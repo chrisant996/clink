@@ -1091,11 +1091,7 @@ static int32 display_match_list_internal(const match_adapter& adapter, const col
 
         flush_tmpbuf();
         clink_write("\r\n", 2);
-#if defined(SIGWINCH)
-        if (RL_SIG_RECEIVED() && RL_SIGWINCH_RECEIVED() == 0)
-#else
-        if (RL_SIG_RECEIVED())
-#endif
+        if (clink_is_signaled())
             break;
     }
 

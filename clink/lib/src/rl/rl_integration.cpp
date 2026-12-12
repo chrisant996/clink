@@ -63,9 +63,6 @@ static bool s_force_reload_scripts = false;
 //------------------------------------------------------------------------------
 void reset_tib()
 {
-// BUGBUG: is this right?
-    rl_clear_signals();
-
 // BUGBUG: for real?  What about clink-select-complete?  Or is this not needed anymore?
     end_inc_search_history();
 

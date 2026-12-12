@@ -273,6 +273,13 @@ void interrupt_input()
         SetEvent(s_interrupt);
 }
 
+//------------------------------------------------------------------------------
+void clear_interrupt_input()
+{
+    if (s_interrupt)
+        ResetEvent(s_interrupt);
+}
+
 
 
 //------------------------------------------------------------------------------
@@ -1258,10 +1265,6 @@ void win_terminal_in::read_console(input_idle* callback, DWORD _timeout, bool pe
         if (GetConsoleScreenBufferInfo(m_stdout, &csbi))
             SetConsoleCursorPosition(m_stdout, csbi.dwCursorPosition);
     }
-
-    // Reset interrupt detection (allow Ctrl+Break to cancel input).
-    if (s_interrupt)
-        ResetEvent(s_interrupt);
 
     // Read input records sent from the terminal (aka conhost) until some
     // input has been buffered.

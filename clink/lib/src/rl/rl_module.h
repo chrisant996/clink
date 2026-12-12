@@ -15,7 +15,7 @@ class terminal_in;
 class tib_terminal_bridge;
 class line_buffer;
 enum class mouse_input_type : uint8;
-typedef void (__cdecl sig_func_t)(int32);
+class ctrlevent_scope;
 
 namespace tib {
 class input_box;
@@ -97,6 +97,5 @@ private:
     str<16>         m_filtered_color;
     str<16>         m_arginfo_color;
     str<16>         m_sgr_selected_color;
-    sig_func_t*     m_old_int;
-    sig_func_t*     m_old_break;
+    std::unique_ptr<ctrlevent_scope> m_ctrlevent;
 };

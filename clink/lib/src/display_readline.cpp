@@ -142,13 +142,6 @@ static bool has_erase_in_line(const char* text, size_t len)
 }
 
 //------------------------------------------------------------------------------
-static bool s_force_signaled_redisplay = false;
-void force_signaled_redisplay()
-{
-    s_force_signaled_redisplay = true;
-}
-
-//------------------------------------------------------------------------------
 static void clear_to_end_of_screen()
 {
     static const char* const termcap_cd = tgetstr("cd", nullptr);
@@ -762,15 +755,10 @@ void display_manager::display()
         return;
     rollback<bool> rb(s_busy, true);
 
-    // Readline callback mode seems to have some problems with how redisplay
-    // works.  It shows the old buffer and shows the prompt at an inopportune
-    // time.  So just disable it so Clink can drive when redisplay happens.
+    // Disable redisplay while signaled, so Clink can be intentional about
+    // when to redisplay.
     if (clink_is_signaled())
-    {
-        if (!s_force_signaled_redisplay)
-            return;
-        s_force_signaled_redisplay = false;
-    }
+        return;
 
     s_displayed = true;
 
@@ -819,10 +807,6 @@ void display_manager::display()
 #endif
 
 #ifdef TIB_TODO
-    // Block keyboard interrupts because this function manipulates global data
-    // structures.
-// TODO-TIB: sigint.
-    _rl_block_sigint();
     RL_SETSTATE(RL_STATE_REDISPLAYING);
 #endif
 
@@ -1142,8 +1126,6 @@ void display_manager::display()
 
 // TODO-TIB: is this needed?
     RL_UNSETSTATE(RL_STATE_REDISPLAYING);
-// TODO-TIB: sigint.
-    _rl_release_sigint();
 }
 
 //------------------------------------------------------------------------------

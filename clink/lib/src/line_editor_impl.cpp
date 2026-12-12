@@ -13,7 +13,7 @@
 #include "doskey.h"
 #include "display_readline.h"
 #include "clink_ctrlevent.h"
-#include "clink_rl_signal.h"
+#include "clink_signal.h"
 #include "line_editor_integration.h"
 #include "rl_integration.h"
 #include "suggestions.h"
@@ -933,6 +933,9 @@ void line_editor_impl::update_input()
             return;
 
         case terminal_in::input_abort:
+            // A signal can arrive after the check at the top of this function.
+            if (maybe_handle_signal())
+                return;
             m_buffer.reset();
             end_line();
             return;
@@ -1470,12 +1473,13 @@ bool line_editor_impl::check_flag(uint8 flag) const
 
 //------------------------------------------------------------------------------
 // Only the outer input loop handles signals; nested input loops in dispatch()
-// bail out on a signal and let the outer loop handle it.
+// bail out on a signal and let the outer loop handle it.  See the comment in
+// clink_ctrlevent.h for how code participates in signal detection and
+// response.
 bool line_editor_impl::maybe_handle_signal()
 {
     assert(!m_dispatching);
 
-// TODO-TIB: wait, what?
     const int32 sig = clink_is_signaled();
     if (!sig)
         return false;
@@ -1485,13 +1489,21 @@ bool line_editor_impl::maybe_handle_signal()
     m_signaled = true;
 #endif
 
-// TODO-TIB: hmm...
-    clink_set_signaled(0);
+    // Echo the signal character, move past the input line, run the host's
+    // after-signal hook, and clear the signal.
+    clink_handle_signal();
     if (tib::term_in_peek() == terminal_in::input_abort)
         tib::term_in();
 
-// TODO-TIB: wait what?  Why?  This is a change in behavior.
+    // Discard any partially resolved key sequence or pending timeout.  On
+    // master, Readline's rl_callback_sigcleanup() and rl_free_line_state()
+    // likewise discarded multikey, numeric argument, vi motion, and search
+    // states.
     m_terminal->reset_dispatch();
+
+    // Stop recording a keyboard macro, and save it.
+    if (auto recorder = m_terminal->get_macro_recorder_if_recording())
+        recorder->end_kbd_macro();
 
     for (auto* module : m_modules)
         module->on_signal(sig);

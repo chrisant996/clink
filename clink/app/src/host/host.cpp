@@ -26,7 +26,7 @@
 #include <lib/rl_integration.h>
 #include <lib/intercept.h>
 #include <lib/clink_ctrlevent.h>
-#include <lib/clink_rl_signal.h>
+#include <lib/clink_signal.h>
 #include <lib/errfile_reader.h>
 #include <lib/sticky_search.h>
 #include <lib/display_readline.h>
@@ -474,7 +474,8 @@ bool host::dequeue_line(wstr_base& out, dequeue_flags& flags)
         return false;
     }
 
-    clink_maybe_handle_signal();
+    // A signal received outside of editing is simply discarded.
+    clink_clear_signaled();
 
     str_moveable tmp;
     if (!m_line_queue.dequeue_line(tmp, flags))
@@ -490,7 +491,8 @@ bool host::dequeue_line(wstr_base& out, dequeue_flags& flags)
 //------------------------------------------------------------------------------
 bool host::dequeue_char(wchar_t* out)
 {
-    clink_maybe_handle_signal();
+    // A signal received outside of editing is simply discarded.
+    clink_clear_signaled();
 
     bool new_line = false;
     const bool ret = m_line_queue.dequeue_char(out, new_line);
@@ -1352,7 +1354,7 @@ force_reload_lua:
 
         // Temporarily install ctrlevent handler so Lua scripts have the option
         // to detect Ctrl-Break with os.issignaled() and respond accordingly.
-        clink_install_ctrlevent();
+        ctrlevent_scope ctrlevent(ctrlevent_mode::observe);
 
         lua_state& state = lua;
 
@@ -1369,8 +1371,6 @@ force_reload_lua:
 
         if (g_debug_log_terminal.get())
             LOG("<<<< end editing -------------------------------");
-
-        clink_shutdown_ctrlevent();
     }
 
     std::list<queued_line> queue;

@@ -11,13 +11,12 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 - The tib_terminal_bridge is wonky.  Peek needs to exist in tib itself.  The terminal in/out system needs a major redesign.
 
 ### Scenarios
-- Make sure an animated prompt doesn't cause the suggestion list header to flicker.
 - Make sure it's possible to consistently use a different background color for all Clink output, versus command output.  It's another way to "frame" command output.
 - Make sure it's possible to easily apply different kinds of borders around the Clink input line.
+- [x] Make sure an animated prompt doesn't cause the suggestion list header to flicker.
 
 ## TIB
 
-- [ ] Signal handling.
 - [ ] Strip down remaining Readline code.
 - [ ] Need to swap `\x08` and `\x7f` again, oops.
 - [ ] Bracketed paste:  ON: `\x1b[?2004h`, OFF: `\x1b[?2004l`, BEGIN: `\x1b[200~`, END: `\x1b[201~`.  Supporting this everywhere correctly is non-trivial.
@@ -25,6 +24,7 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 
 ### Done
 
+- [x] Signal handling.
 - [x] History commands.
   - [x] History itself is relatively easy.
   - [x] Undo stack saving/restoring is the unclear part.

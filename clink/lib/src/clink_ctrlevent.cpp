@@ -4,6 +4,8 @@
 
 #include "pch.h"
 
+#include "clink_ctrlevent.h"
+
 #include <terminal/terminal.h>
 
 #include <tib.h>
@@ -14,6 +16,7 @@
 //------------------------------------------------------------------------------
 static volatile int32 clink_signal = 0;
 static int32 s_ctrlevent_install_count = 0;
+static ctrlevent_mode s_ctrlevent_mode = ctrlevent_mode::observe;
 
 //------------------------------------------------------------------------------
 int32 clink_is_signaled()
@@ -25,6 +28,15 @@ int32 clink_is_signaled()
 void clink_set_signaled(int32 sig)
 {
     clink_signal = sig;
+    if (sig)
+        interrupt_input();
+}
+
+//------------------------------------------------------------------------------
+void clink_clear_signaled()
+{
+    clink_signal = 0;
+    clear_interrupt_input();
 }
 
 //------------------------------------------------------------------------------
@@ -34,9 +46,9 @@ static BOOL WINAPI clink_ctrlevent_handler(DWORD ctrl_type)
     {
     case CTRL_C_EVENT:
     case CTRL_BREAK_EVENT:
-        clink_signal = (ctrl_type == CTRL_C_EVENT) ? SIGINT : SIGBREAK;
-        interrupt_input();
-        return false;
+        if (s_ctrlevent_mode != ctrlevent_mode::ignore)
+            clink_set_signaled((ctrl_type == CTRL_C_EVENT) ? SIGINT : SIGBREAK);
+        return (s_ctrlevent_mode != ctrlevent_mode::observe);
     case CTRL_CLOSE_EVENT:
         // Issue 296 reported that on some computers the addition of signal
         // handling caused the OS to show a dialog box because CMD takes too
@@ -73,12 +85,20 @@ static BOOL WINAPI clink_ctrlevent_handler(DWORD ctrl_type)
 }
 
 //------------------------------------------------------------------------------
-void clink_install_ctrlevent()
+ctrlevent_scope::ctrlevent_scope(ctrlevent_mode mode)
+: m_prev_mode(s_ctrlevent_mode)
 {
-    assert(s_ctrlevent_install_count == 0);
-    s_ctrlevent_install_count++;
+    s_ctrlevent_mode = mode;
+    if (!s_ctrlevent_install_count++)
+        SetConsoleCtrlHandler(clink_ctrlevent_handler, true);
+}
 
-    SetConsoleCtrlHandler(clink_ctrlevent_handler, true);
+//------------------------------------------------------------------------------
+ctrlevent_scope::~ctrlevent_scope()
+{
+    if (s_ctrlevent_install_count > 0 && !--s_ctrlevent_install_count)
+        SetConsoleCtrlHandler(clink_ctrlevent_handler, false);
+    s_ctrlevent_mode = m_prev_mode;
 }
 
 //------------------------------------------------------------------------------
@@ -86,9 +106,7 @@ void clink_shutdown_ctrlevent()
 {
     if (s_ctrlevent_install_count)
     {
-        assert(s_ctrlevent_install_count == 1);
-        s_ctrlevent_install_count--;
-
+        s_ctrlevent_install_count = 0;
         SetConsoleCtrlHandler(clink_ctrlevent_handler, false);
     }
 }

@@ -36,9 +36,9 @@ extern setting_enum g_default_bindings;
 //------------------------------------------------------------------------------
 static void init_readline_testbed()
 {
-    // Install signal handlers so that Readline doesn't trigger process exit
-    // in response to Ctrl+C or Ctrl+Break.
-    rl_catch_signals = 1;
+    // Clink handles Ctrl+C and Ctrl+Break itself; Readline must not install
+    // signal handlers.
+    rl_catch_signals = 0;
     _rl_intr_char = CTRL('C');
 
     // Override some defaults.

@@ -5,6 +5,7 @@
 #include "history_list.h"
 #include "rl_integration.h"
 #include "suggestions.h"
+#include "clink_ctrlevent.h"
 
 #include <core/base.h>
 #include <core/settings.h>
@@ -436,7 +437,12 @@ failed:
     bool first = incremental;
     while (true)
     {
-        // TODO: check for signaled.
+        if (clink_is_signaled())
+        {
+            begin_pos = 0;
+            end_pos = 0;
+            return -1;
+        }
 
         if (!first)
             start += direction;

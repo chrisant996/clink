@@ -20,7 +20,7 @@
 #include "display_matches.h"
 #include "display_readline.h"
 #include "clink_ctrlevent.h"
-#include "clink_rl_signal.h"
+#include "clink_signal.h"
 #include "sticky_search.h"
 #include "line_editor_integration.h"
 #include "rl_integration.h"
@@ -2167,7 +2167,7 @@ static void save_restore_initial_state(const bool restore)
         { &_rl_completion_prefix_display_length         },  // "completion-prefix-display-length"
         // { &_rl_convert_meta_chars_to_ascii              },  // "convert-meta"
         { &rl_inhibit_completion                        },  // "disable-completion"
-        // { &_rl_echo_control_chars                       },  // "echo-control-characters"
+        { &_rl_echo_control_chars                       },  // "echo-control-characters"
         { &rl_editing_mode                              },  // "editing-mode"
         { &_rl_enable_active_region                     },  // "enable-active-region"
         { &_rl_enable_bracketed_paste                   },  // "enable-bracketed-paste"
@@ -2324,9 +2324,10 @@ void initialise_readline(bool no_user)
     }
     if (!initialized)
     {
-        // Install signal handlers so that Readline doesn't trigger process exit
-        // in response to Ctrl+C or Ctrl+Break.
-        rl_catch_signals = 1;
+        // Clink handles Ctrl+C and Ctrl+Break itself; Readline must not
+        // install signal handlers.
+        rl_catch_signals = 0;
+
         _rl_intr_char = CTRL('C');
 
         // Do a first rl_initialize() before setting any key bindings or config
@@ -2589,8 +2590,6 @@ rl_module::rl_module()
 : m_done(false)
 , m_eof(false)
 , m_has_pending_line(false)
-, m_old_int(SIG_DFL)
-, m_old_break(SIG_DFL)
 {
     if (g_debug_log_terminal.get())
     {
@@ -2844,16 +2843,7 @@ void rl_module::on_begin_line(const context& context)
     assert(g_terminal);
     m_terminal = g_terminal;
 
-// TODO-TIB: this seems bizarre; why did AI do this?
-    auto handler = +[](int32 sig) {
-        // The outer Clink loop performs tib cleanup on the main thread.
-        clink_set_signaled(sig);
-    };
-    m_old_int = signal(SIGINT, handler);
-#ifdef SIGBREAK
-    m_old_break = signal(SIGBREAK, handler);
-#endif
-    clink_install_ctrlevent();
+    m_ctrlevent = std::make_unique<ctrlevent_scope>(ctrlevent_mode::consume);
 
     // Parse the match colors before installing the Readline callback handler,
     // so that any error messages are printed before any prompt display
@@ -3108,13 +3098,7 @@ void rl_module::on_end_line()
 
     set_prev_inputline(nullptr);
 
-    clink_shutdown_ctrlevent();
-#ifdef SIGBREAK
-    signal(SIGBREAK, m_old_break);
-    m_old_break = SIG_DFL;
-#endif
-    signal(SIGINT, m_old_int);
-    m_old_int = SIG_DFL;
+    m_ctrlevent.reset();
 }
 
 //------------------------------------------------------------------------------
