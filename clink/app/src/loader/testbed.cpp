@@ -191,7 +191,6 @@ static int32 editline()
         reset_display_readline();
 
         clear_history();
-        assert(!rl_undo_list);
         history_prev_use_curr = 0;
 
         history_list* list = history_list::get();

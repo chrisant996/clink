@@ -55,36 +55,6 @@ extern "C" {
 
 /* Readline data structures. */
 
-/* Maintaining the state of undo.  We remember individual deletes and inserts
-   on a chain of things to do. */
-
-/* The actions that undo knows how to undo.  Notice that UNDO_DELETE means
-   to insert some text, and UNDO_INSERT means to delete some text.   I.e.,
-   the code tells undo what to undo, not how to undo it. */
-enum undo_code { UNDO_DELETE, UNDO_INSERT, UNDO_BEGIN, UNDO_END };
-
-/* What an element of THE_UNDO_LIST looks like. */
-typedef struct undo_list {
-  struct undo_list *next;
-  int start, end;		/* Where the change took place. */
-  char *text;			/* The text to insert, if undoing a delete. */
-  enum undo_code what;		/* Delete, Insert, Begin, End. */
-/* begin_clink_change */
-  double clock;
-/* end_clink_change */
-} UNDO_LIST;
-
-/* The current undo list for RL_LINE_BUFFER. */
-extern UNDO_LIST *rl_undo_list;
-
-/* The data structure for mapping textual names to code addresses. */
-typedef struct _funmap {
-  const char *name;
-  rl_command_func_t *function;
-} FUNMAP;
-
-extern FUNMAP **funmap;
-
 /* **************************************************************** */
 /*								    */
 /*	     Functions available to bind to key sequences	    */
@@ -145,9 +115,6 @@ extern const char *rl_get_last_init_file (void);
 extern int rl_translate_old_keyseq (const char *, char **);
 /* end_clink_change */
 
-/* Functions for undoing, from undo.c */
-extern void rl_free_undo_list (void);
-
 /* Functions for redisplay. */
 extern int rl_forced_update_display (void);
 extern int rl_reset_line_state (void);
@@ -195,22 +162,6 @@ extern char *rl_last_path_separator (const char *string);
 /* begin_clink_change PRIVATE */
 extern int rl_need_match_quoting (const char *match, const char *quotable_match);
 /* end_clink_change PRIVATE */
-
-#if 0
-/* Backwards compatibility (compat.c).  These will go away sometime. */
-extern void free_undo_list (void);
-extern int maybe_save_line (void);
-extern int maybe_unsave_line (void);
-extern int maybe_replace_line (void);
-
-extern int ding (void);
-extern int alphabetic (int);
-extern int crlf (void);
-
-extern char **completion_matches (char *, rl_compentry_func_t *);
-extern char *username_completion_function (const char *, int);
-extern char *filename_completion_function (const char *, int);
-#endif
 
 /* **************************************************************** */
 /*								    */
@@ -353,45 +304,22 @@ extern rl_iccpfunc_t *rl_lookup_match_type;
 extern rl_vccpfunc_t *rl_override_match_append;
 /* end_clink_change */
 
-extern rl_voidfunc_t *rl_redisplay_function;
-
 /* begin_clink_change */
 extern const char *_rl_display_modmark_color;
 extern const char *_rl_display_horizscroll_color;
 extern const char *_rl_display_message_color;
 /* end_clink_change */
 
-extern rl_macro_print_func_t *rl_macro_display_hook;
-
 /* Display variables. */
-/* If non-zero, readline will erase the entire line, including any prompt,
-   if the only thing typed on an otherwise-blank line is something bound to
-   rl_newline. */
-extern int rl_erase_empty_line;
-
 /* If non-zero, the application has already printed the prompt (rl_prompt)
    before calling readline, so readline should not output it the first time
    redisplay is done. */
 extern int rl_already_prompted;
 
-/* A non-zero value means to read only this many characters rather than
-   up to a character bound to accept-line. */
-extern int rl_num_chars_to_read;
-
-/* The text of a currently-executing keyboard macro. */
-extern char *rl_executing_macro;
-
 /* Variables to control readline signal handling. */
 /* If non-zero, readline will install its own signal handlers for
    SIGINT, SIGTERM, SIGQUIT, SIGALRM, SIGTSTP, SIGTTIN, and SIGTTOU. */
 extern int rl_catch_signals;
-
-/* If non-zero, readline will install a signal handler for SIGWINCH
-   that also attempts to call any calling application's SIGWINCH signal
-   handler.  Note that the terminal is not cleaned up before the
-   application's signal handler is called; use rl_cleanup_after_signal()
-   to do that. */
-extern int rl_catch_sigwinch;
 
 /* If non-zero, the readline SIGWINCH handler will modify LINES and
    COLUMNS in the environment. */
@@ -733,56 +661,6 @@ extern rl_log_read_key_hook_func_t *rl_log_read_key_hook;
 #define RL_SETSTATE(x)		(rl_readline_state |= (x))
 #define RL_UNSETSTATE(x)	(rl_readline_state &= ~(x))
 #define RL_ISSTATE(x)		(rl_readline_state & (x))
-
-struct readline_state {
-  /* line state */
-  int point;
-  int end;
-  int mark;
-  int buflen;
-  char *buffer;
-  UNDO_LIST *ul;
-  char *prompt;
-
-  /* global state */
-  int rlstate;		/* XXX -- needs to be unsigned long */
-  int done;
-
-  /* input state */
-  rl_command_func_t *lastfunc;
-  int insmode;
-  int edmode;
-  char *kseq;
-  int kseqlen;
-
-  int pendingin;
-  FILE *inf;
-  FILE *outf;
-  char *macro;
-
-  /* signal state */
-  int catchsigs;
-  int catchsigwinch;
-
-  /* search state */
-
-  /* completion state */
-  rl_compentry_func_t *entryfunc;
-  rl_compentry_func_t *menuentryfunc;
-  rl_compignore_func_t *ignorefunc;
-  rl_completion_func_t *attemptfunc;
-  const char *wordbreakchars;
-
-  /* options state */
-
-  /* hook state */
-  
-  /* reserved for future expansion, so the struct size doesn't change */
-  char reserved[64];
-};
-
-extern int rl_save_state (struct readline_state *);
-extern int rl_restore_state (struct readline_state *);
 
 #ifdef __cplusplus
 }

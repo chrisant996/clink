@@ -42,7 +42,6 @@ extern int clink_rl_is_signaled (void);
 #define RL_CHECK_SIGNALS() do {} while (0)
 #define RL_SIG_RECEIVED() (clink_rl_is_signaled () != 0)
 #define RL_SIGINT_RECEIVED() (clink_rl_is_signaled () == SIGINT)
-#define RL_SIGWINCH_RECEIVED() (0)
 /* end_clink_change */
 
 /*************************************************************************
@@ -185,20 +184,13 @@ extern void _rl_signal_handler (int);
 
 extern void _rl_block_sigint (void);
 extern void _rl_release_sigint (void);
-extern void _rl_block_sigwinch (void);
-extern void _rl_release_sigwinch (void);
 
 extern void _rl_state_sigcleanup (void);
 
 /* terminal.c */
 extern void _rl_get_screen_size (int, int);
-extern void _rl_sigwinch_resize_terminal (void);
 extern int _rl_init_terminal_io (const char *);
-#ifdef _MINIX
-extern void _rl_output_character_function (int);
-#else
 extern int _rl_output_character_function (int);
-#endif
 extern void _rl_output_some_chars (const char *, int);
 extern void _rl_enable_meta_key (void);
 extern void _rl_disable_meta_key (void);
@@ -252,8 +244,6 @@ extern int _rl_menu_complete_wraparound;
 /* end_clink_change */
 
 /* display.c */
-extern int _rl_want_redisplay;
-
 extern char *_rl_emacs_mode_str;
 extern int _rl_emacs_modestr_len;
 extern char *_rl_vi_ins_mode_str;
@@ -308,8 +298,6 @@ extern _rl_sigcleanup_func_t *_rl_sigcleanup;
 extern void *_rl_sigcleanarg;
 
 extern int _rl_intr_char;
-extern int _rl_quit_char;
-extern int _rl_susp_char;
 
 /* terminal.c */
 extern int _rl_enable_keypad;

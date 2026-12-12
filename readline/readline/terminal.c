@@ -201,10 +201,6 @@ static char *_rl_term_kI;
 static char *_rl_term_kP;
 static char *_rl_term_kN;
 
-/* Cursor control */
-static char *_rl_term_vs;	/* very visible */
-static char *_rl_term_ve;	/* normal */
-
 /* Bracketed paste */
 static char *_rl_term_BE;	/* enable */
 static char *_rl_term_BD;	/* disable */
@@ -373,12 +369,6 @@ rl_reset_screen_size (void)
   _rl_get_screen_size (fileno (rl_instream), 0);
 }
 
-void
-_rl_sigwinch_resize_terminal (void)
-{
-  _rl_get_screen_size (fileno (rl_instream), 1);
-}
-
 struct _tc_string {
      const char * const tc_var;
      char **tc_value;
@@ -390,8 +380,6 @@ static const struct _tc_string tc_strings[] =
 {
   { "mm", &_rl_term_mm },
   { "mo", &_rl_term_mo },
-  { "vs", &_rl_term_vs },
-  { "ve", &_rl_term_ve },
 };
 
 #define NUM_TC_STRINGS (sizeof (tc_strings) / sizeof (struct _tc_string))
@@ -528,7 +516,6 @@ _rl_init_terminal_io (const char *terminal_name)
       _rl_term_ks = _rl_term_ke = _rl_term_at7 = (char *)NULL;
       _rl_term_kN = _rl_term_kP = (char *)NULL;
       _rl_term_mm = _rl_term_mo = (char *)NULL;
-      _rl_term_ve = _rl_term_vs = (char *)NULL;
       _rl_term_forward_char = (char *)NULL;
       _rl_term_so = _rl_term_se = (char *)NULL;
       _rl_terminal_can_insert = term_has_meta = 0;

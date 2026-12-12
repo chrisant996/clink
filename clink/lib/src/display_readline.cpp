@@ -797,9 +797,6 @@ void display_manager::display()
     }
 #endif
 
-// TODO-TIB: _rl_quick_redisplay could disable optimization on a single call;
-// maybe tib should support that, and maybe Clink should use it?
-
     tib::preserve_window_horiz_scroll_position preserve(tib::is_horizpos_workaround_needed());
 
 #ifdef DEBUG

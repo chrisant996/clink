@@ -79,23 +79,13 @@ static void _rl_handle_signal (int);
    SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGALRM, SIGTSTP, SIGTTIN, and SIGTTOU. */
 int rl_catch_signals = 1;
 
-/* If non-zero, readline will install a signal handler for SIGWINCH. */
-#ifdef SIGWINCH
-int rl_catch_sigwinch = 1;
-#else
-int rl_catch_sigwinch = 0;	/* for the readline state struct in readline.c */
-#endif
-
 /* Private variables. */
 int volatile _rl_caught_signal = 0;	/* should be sig_atomic_t, but that requires including <signal.h> everywhere */
 int volatile _rl_handling_signal = 0;
 
 int _rl_intr_char = 0;
-int _rl_quit_char = 0;
-int _rl_susp_char = 0;
 
 static int signals_set_flag;
-static int sigwinch_set_flag;
 
 #if defined (HAVE_POSIX_SIGNALS)
 sigset_t _rl_orig_sigset;
@@ -116,9 +106,6 @@ static sighandler_cxt old_break;
 #if defined (SIGTSTP)
 static sighandler_cxt old_tstp, old_ttou, old_ttin;
 #endif
-#if defined (SIGWINCH)
-static sighandler_cxt old_winch;
-#endif
 
 _rl_sigcleanup_func_t *_rl_sigcleanup;
 void *_rl_sigcleanarg;
@@ -131,25 +118,6 @@ _rl_signal_handler (int sig)
 {
   _rl_caught_signal = 0;	/* XXX */
 
-#if defined (SIGWINCH)
-  if (sig == SIGWINCH)
-    {
-      RL_SETSTATE(RL_STATE_SIGHANDLER);
-      _rl_handling_signal = SIGWINCH;
-
-      rl_resize_terminal ();
-      /* XXX - experimental for now */
-      /* Call a signal hook because though we called the original signal handler
-	 in rl_sigwinch_handler below, we will not resend the signal to
-	 ourselves. */
-      if (rl_signal_event_hook)
-	(*rl_signal_event_hook) ();
-
-      _rl_handling_signal = 0;
-      RL_UNSETSTATE(RL_STATE_SIGHANDLER);
-    }
-  else
-#endif
     _rl_handle_signal (sig);
 
   SIGHANDLER_RETURN;
@@ -329,35 +297,6 @@ _rl_handle_signal (int sig)
   SIGHANDLER_RETURN;
 }
 
-#if defined (SIGWINCH)
-static void
-rl_sigwinch_handler (int sig)
-{
-  SigHandler *oh;
-
-#if defined (MUST_REINSTALL_SIGHANDLERS)
-  sighandler_cxt dummy_winch;
-
-  /* We don't want to change old_winch -- it holds the state of SIGWINCH
-     disposition set by the calling application.  We need this state
-     because we call the application's SIGWINCH handler after updating
-     our own idea of the screen size. */
-  rl_set_sighandler (SIGWINCH, rl_sigwinch_handler, &dummy_winch);
-#endif
-
-  RL_SETSTATE(RL_STATE_SIGHANDLER);
-  _rl_caught_signal = sig;
-
-  /* If another sigwinch handler has been installed, call it. */
-  oh = (SigHandler *)old_winch.sa_handler;
-  if (oh &&  oh != (SigHandler *)SIG_IGN && oh != (SigHandler *)SIG_DFL)
-    (*oh) (sig);
-
-  RL_UNSETSTATE(RL_STATE_SIGHANDLER);
-  SIGHANDLER_RETURN;
-}
-#endif  /* SIGWINCH */
-
 /* Functions to manage signal handling. */
 
 #if !defined (HAVE_POSIX_SIGNALS)
@@ -380,11 +319,7 @@ rl_set_sighandler (int sig, SigHandler *handler, sighandler_cxt *ohandler)
   struct sigaction act;
 
   act.sa_handler = handler;
-#  if defined (SIGWINCH)
-  act.sa_flags = (sig == SIGWINCH) ? SA_RESTART : 0;
-#  else
   act.sa_flags = 0;
-#  endif /* SIGWINCH */
   sigemptyset (&act.sa_mask);
   sigemptyset (&ohandler->sa_mask);
   sigaction (sig, &act, &old_handler);
@@ -531,14 +466,6 @@ rl_set_signals (void)
 #endif
     }
 
-#if defined (SIGWINCH)
-  if (rl_catch_sigwinch && sigwinch_set_flag == 0)
-    {
-      rl_maybe_set_sighandler (SIGWINCH, rl_sigwinch_handler, &old_winch);
-      sigwinch_set_flag = 1;
-    }
-#endif /* SIGWINCH */
-
   return 0;
 }
 
@@ -585,15 +512,6 @@ rl_clear_signals (void)
 
       signals_set_flag = 0;
     }
-
-#if defined (SIGWINCH)
-  if (rl_catch_sigwinch && sigwinch_set_flag == 1)
-    {
-      sigemptyset (&dummy.sa_mask);
-      rl_sigaction (SIGWINCH, &old_winch, &dummy);
-      sigwinch_set_flag = 0;
-    }
-#endif
 
   return 0;
 }
@@ -667,16 +585,13 @@ rl_check_signals (void)
 /* **************************************************************** */
 
 #if defined (HAVE_POSIX_SIGNALS)
-static sigset_t sigwinch_set, sigwinch_oset;
 #else /* !HAVE_POSIX_SIGNALS */
 #  if defined (HAVE_BSD_SIGNALS)
 static int sigint_oldmask;
-static int sigwinch_oldmask;
 #  endif /* HAVE_BSD_SIGNALS */
 #endif /* !HAVE_POSIX_SIGNALS */
 
 static int sigint_blocked;
-static int sigwinch_blocked;
 
 /* Cause SIGINT to not be delivered until the corresponding call to
    release_sigint(). */
@@ -699,62 +614,6 @@ _rl_release_sigint (void)
   sigint_blocked = 0;
   if (RL_ISSTATE (RL_STATE_SIGHANDLER) == 0)
     RL_CHECK_SIGNALS ();
-}
-
-/* Cause SIGWINCH to not be delivered until the corresponding call to
-   release_sigwinch(). */
-void
-_rl_block_sigwinch (void)
-{
-  if (sigwinch_blocked)
-    return;
-
-#if defined (SIGWINCH)
-
-#if defined (HAVE_POSIX_SIGNALS)
-  sigemptyset (&sigwinch_set);
-  sigemptyset (&sigwinch_oset);
-  sigaddset (&sigwinch_set, SIGWINCH);
-  sigprocmask (SIG_BLOCK, &sigwinch_set, &sigwinch_oset);
-#else /* !HAVE_POSIX_SIGNALS */
-#  if defined (HAVE_BSD_SIGNALS)
-  sigwinch_oldmask = sigblock (sigmask (SIGWINCH));
-#  else /* !HAVE_BSD_SIGNALS */
-#    if defined (HAVE_USG_SIGHOLD)
-  sighold (SIGWINCH);
-#    endif /* HAVE_USG_SIGHOLD */
-#  endif /* !HAVE_BSD_SIGNALS */
-#endif /* !HAVE_POSIX_SIGNALS */
-
-#endif /* SIGWINCH */
-
-  sigwinch_blocked = 1;
-}
-
-/* Allow SIGWINCH to be delivered. */
-void
-_rl_release_sigwinch (void)
-{
-  if (sigwinch_blocked == 0)
-    return;
-
-#if defined (SIGWINCH)
-
-#if defined (HAVE_POSIX_SIGNALS)
-  sigprocmask (SIG_SETMASK, &sigwinch_oset, (sigset_t *)NULL);
-#else
-#  if defined (HAVE_BSD_SIGNALS)
-  sigsetmask (sigwinch_oldmask);
-#  else /* !HAVE_BSD_SIGNALS */
-#    if defined (HAVE_USG_SIGHOLD)
-  sigrelse (SIGWINCH);
-#    endif /* HAVE_USG_SIGHOLD */
-#  endif /* !HAVE_BSD_SIGNALS */
-#endif /* !HAVE_POSIX_SIGNALS */
-
-#endif /* SIGWINCH */
-
-  sigwinch_blocked = 0;
 }
 
 /* **************************************************************** */

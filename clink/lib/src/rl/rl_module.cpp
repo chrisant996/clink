@@ -613,8 +613,6 @@ const char* rl_module::get_face_def(char face)
         }
         return nullptr;
 
-    // case FACE_NORMAL:           return c_normal;
-
     case FACE_MODMARK:          return fallback_color(_rl_display_modmark_color, c_normal);
     case FACE_MESSAGE:          return fallback_color(_rl_display_message_color, c_normal);
 
@@ -948,24 +946,6 @@ void init_prompt(const str_base& prompt, const str_base& rprompt)
     g_rprompt.concat(rprompt.c_str(), rprompt.length());
     refresh_prompt_mode_string();
     g_tib->set_right_text(g_rprompt.c_str(), cell_count(g_rprompt.c_str()));
-}
-
-//------------------------------------------------------------------------------
-static int can_concat_undo_hook(UNDO_LIST* undo, const char* string)
-{
-    const double clock = os::clock();
-    const double delta = clock - undo->clock;
-
-    assert(undo->end > undo->start);
-    const int was_space = whitespace(g_tib->get_text().c_str()[undo->end - 1]);
-    const int is_space = whitespace(string[0]) && !string[1];
-
-    const int can = ((delta < 0.1) ||
-                     (delta < 5.0 && !(was_space && !is_space) && undo->end - undo->start < 20));
-
-    if (can)
-        undo->clock = clock;
-    return can;
 }
 
 //------------------------------------------------------------------------------
@@ -3208,26 +3188,6 @@ rl_module::dispatch_status rl_module::run_dispatch(const context& context, Fn&& 
     // called rl_module::done() when Readline accepted the line.
     if (!m_done && g_tib->is_done())
         done();
-
-#if 0
-    // Readline allows rl_undo_list to be identical to a HISTENTRY's data.
-    // In certain places Readline has some special case logic to
-    // compensate and avoid falling into cross-linking.  I don't
-    // understand quite how/why the state doesn't cause more widespread
-    // problems.  But in any case, this assertion fails in many general
-    // case scenarios, so it can't be enabled.
-#ifdef DEBUG
-    if (rl_undo_list)
-    {
-        for (int32 i = 0; i <= history_length; ++i)
-        {
-            HIST_ENTRY* const h = history_get(i);
-            if (i)
-                assert(rl_undo_list != h->data);
-        }
-    }
-#endif
-#endif
 
     // Using `rl.invokecommand()` inside a "luafunc:" key binding should
     // set rl_last_func to reflect the last function that was invoked.

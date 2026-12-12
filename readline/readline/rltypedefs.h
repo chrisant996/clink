@@ -76,12 +76,6 @@ typedef char rl_adjcmpwrd_func_t (char qc, int *fp, int *dp);
 typedef int rl_compare_lcd_func_t (const char *, const char *);
 /* Type for postprocessing the lcd hook function */
 typedef void rl_postprocess_lcd_func_t (char *, const char *);
-/* Type for function to check whether to concat undo entries */
-struct undo_list;
-typedef struct undo_list UNDO_LIST;
-typedef int rl_can_concat_undo_hook_func_t (UNDO_LIST* undo, const char* string);
-/* Type for function to examine UNDO_LIST before freeing it */
-typedef void rl_on_free_undo_list_func_t (UNDO_LIST* undo);
 /* end_clink_change */
 
 /* Input function type */

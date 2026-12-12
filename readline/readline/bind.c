@@ -78,8 +78,6 @@ static int fake_byte_oriented = 0;
 /* end_clink_change */
 
 /* Functions exported by this file. */
-rl_macro_print_func_t *rl_macro_display_hook = (rl_macro_print_func_t *)NULL;
-
 static int _rl_skip_to_delim (char *, int, int);
 
 static void _rl_init_file_error (const char *, ...)  __attribute__((__format__ (printf, 1, 2)));

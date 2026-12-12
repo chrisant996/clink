@@ -500,7 +500,14 @@ extern "C" int _rl_rubout_char(int, int)
 }
 
 //------------------------------------------------------------------------------
-extern "C" void rl_ding()
+extern "C" void rl_ding(void)
 {
     tib::ding();
+}
+
+//------------------------------------------------------------------------------
+// Shim used by hack_special_boolean_var in bind.c for show-mode-in-prompt.
+extern "C" void _rl_reset_prompt(void)
+{
+    force_redisplay_readline();
 }

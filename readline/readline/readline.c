@@ -210,13 +210,6 @@ rl_command_func_t *_rl_executing_func;
 Keymap _rl_dispatching_keymap;
 #endif
 
-/* Non-zero means to erase entire line, including prompt, on empty input lines. */
-int rl_erase_empty_line = 0;
-
-/* Non-zero means to read only this many characters rather than up to a
-   character bound to accept-line. */
-int rl_num_chars_to_read = 0;
-
 /* Line buffer and maintenance. */
 char *rl_line_buffer = (char *)NULL;
 int rl_line_buffer_len = 0;
