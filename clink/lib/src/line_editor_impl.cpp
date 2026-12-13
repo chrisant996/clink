@@ -162,7 +162,8 @@ static void calc_history_expansions(const line_buffer& buffer, history_expansion
         // Reset history offset so expansion is always relative to the end of
         // the history list.
         history_list* histlist = history_list::get();
-        histlist->reset_cursor();
+        if (histlist)
+            histlist->reset_cursor();
 
         // Perform history expansion.
         char* output = nullptr;

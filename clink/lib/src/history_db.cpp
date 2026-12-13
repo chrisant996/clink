@@ -1220,6 +1220,8 @@ history_db::~history_db()
     reap();
 
     m_bank_handles[bank_master].close();
+
+    delete history_list::get();
 }
 
 //------------------------------------------------------------------------------
@@ -2038,7 +2040,8 @@ history_db::expand_result history_db::expand(const char* line, str_base& out)
     // Reset history offset so expansion is always relative to the end of
     // the history list.
     history_list* list = history_list::get();
-    list->reset_cursor();
+    if (list)
+        list->reset_cursor();
 
     // Perform history expansion.
     char* expanded = nullptr;

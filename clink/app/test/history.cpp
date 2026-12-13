@@ -1874,13 +1874,9 @@ TEST_CASE("history limit")
 TEST_CASE("history list capacity")
 {
     history_list* list = history_list::get();
-    if (!list)
-        list = new history_list();
-    list->clear();
-    MAKE_CLEANUP([list]() {
-        list->clear();
-        list->set_capacity(history_list::c_max_capacity);
-    });
+    REQUIRE(!list);
+    MAKE_CLEANUP([list]() { delete history_list::get(); });
+    list = new history_list();
 
     SECTION("Capacity is clamped")
     {
@@ -1947,11 +1943,6 @@ TEST_CASE("history db capacity")
     settings::find("history.dupe_mode")->set("add");
     settings::find("history.time_stamp")->set("off");
 
-    history_list* list = history_list::get();
-    if (!list)
-        list = new history_list();
-    MAKE_CLEANUP([list]() { list->set_capacity(history_list::c_max_capacity); });
-
     static const char* history_lines[] = {
         "cmd1", "cmd2", "cmd3", "cmd4", "cmd5", "cmd6",
     };
@@ -1962,6 +1953,10 @@ TEST_CASE("history db capacity")
         settings::find("history.max_lines")->set("0");
 
         test_history_db history;
+        history_list* list = history_list::get();
+        REQUIRE(!list);
+        list = new history_list();
+
         for (const char* line : history_lines)
             REQUIRE(history.add(line));
         list->set_capacity(3);
@@ -2014,6 +2009,10 @@ TEST_CASE("history db capacity")
         settings::find("history.max_lines")->set("2");
 
         test_history_db history;
+        history_list* list = history_list::get();
+        REQUIRE(!list);
+        list = new history_list();
+
         history.set_min_compact_threshold(2);
         for (const char* line : history_lines)
             REQUIRE(history.add(line));
@@ -2038,6 +2037,10 @@ TEST_CASE("history db capacity")
         settings::find("history.max_lines")->set("2");
 
         test_history_db history;
+        history_list* list = history_list::get();
+        REQUIRE(!list);
+        list = new history_list();
+
         history.set_min_compact_threshold(10);
         for (const char* line : history_lines)
             REQUIRE(history.add(line));
@@ -2066,6 +2069,10 @@ TEST_CASE("history db capacity")
         }
 
         test_history_db history;
+        history_list* list = history_list::get();
+        REQUIRE(!list);
+        list = new history_list();
+
         history.set_min_compact_threshold(1);
         concurrency_tag ctag;
         ctag.set(history.get_master_tag());
@@ -2109,6 +2116,10 @@ TEST_CASE("history db capacity")
         const auto master_size = os::get_file_size(master_path);
 
         test_history_db history;
+        history_list* list = history_list::get();
+        REQUIRE(!list);
+        list = new history_list();
+
         history.set_min_compact_threshold(1);
         concurrency_tag ctag;
         ctag.set(history.get_master_tag());

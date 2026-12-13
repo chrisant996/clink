@@ -320,12 +320,16 @@ TEST_CASE("win copy up to char")
     line_editor_tester tester;
     REQUIRE(tester.get_editor()->update());
 
-    MAKE_CLEANUP([]() {
-        clink_bind("\\eZ", nullptr, emacs_table);
-        clear_history();
-    });
-    clear_history();
     history_list* list = history_list::get();
+    REQUIRE(!list);
+    MAKE_CLEANUP([]() {
+        // REVIEW: I think this clink_bind is no longer needed, per the
+        // initialise_readline baseline tables change?
+        clink_bind("\\eZ", nullptr, emacs_table);
+        delete history_list::get();
+    });
+    list = new history_list();
+
     list->add_history("ab\xc3\xa9XYZ");
     list->reset_cursor();
     clink_bind("\\eZ", "win-copy-up-to-char", emacs_table);
@@ -368,12 +372,16 @@ TEST_CASE("win copy up to char with suggestion list")
     line_editor_tester tester;
     REQUIRE(tester.get_editor()->update());
 
-    MAKE_CLEANUP([]() {
-        clink_bind("\\eZ", nullptr, emacs_table);
-        clear_history();
-    });
-    clear_history();
     history_list* list = history_list::get();
+    REQUIRE(!list);
+    MAKE_CLEANUP([]() {
+        // REVIEW: I think this clink_bind is no longer needed, per the
+        // initialise_readline baseline tables change?
+        clink_bind("\\eZ", nullptr, emacs_table);
+        delete history_list::get();
+    });
+    list = new history_list();
+
     list->add_history("ab\xc3\xa9XYZ");
     list->reset_cursor();
     clink_bind("\\eZ", "win-copy-up-to-char", emacs_table);
@@ -447,9 +455,11 @@ TEST_CASE("win copy history number")
     line_editor_tester tester;
     REQUIRE(tester.get_editor()->update());
 
-    MAKE_CLEANUP([]() { clear_history(); });
-    clear_history();
     history_list* list = history_list::get();
+    REQUIRE(!list);
+    MAKE_CLEANUP([]() { delete history_list::get(); });
+    list = new history_list();
+
     for (int i = 1; i <= 12; ++i)
     {
         str_moveable entry;

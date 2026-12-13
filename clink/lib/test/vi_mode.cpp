@@ -152,9 +152,11 @@ TEST_CASE("vi mode : history")
     rollback<int> rb_mode(rl_editing_mode, vi_mode);
     REQUIRE(tester.get_editor()->update());
 
-    MAKE_CLEANUP([]() { clear_history(); });
-    clear_history();
     history_list* list = history_list::get();
+    REQUIRE(!list);
+    MAKE_CLEANUP([]() { delete history_list::get(); });
+    list = new history_list();
+
     list->add_history("alpha 1");
     list->add_history("beta 2");
     list->add_history("alpha 3");
