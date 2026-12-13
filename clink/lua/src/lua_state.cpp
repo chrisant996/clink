@@ -23,6 +23,8 @@
 #include <terminal/terminal_helpers.h>
 
 #include <memory>
+#include <map>
+#include <string>
 #include <assert.h>
 
 extern "C" {
@@ -208,6 +210,103 @@ bool lua_state::s_in_coroutine = false;
 #endif
 
 //------------------------------------------------------------------------------
+// Instrumentation for measuring lua_state init costs in tests, and caching of
+// bytecode for clink's own scripts.  Both are inactive while s_test_support is
+// nullptr; the test program calls init_lua_state_timings_and_cache().
+struct lua_state_test_support
+{
+    struct script_info
+    {
+        double          load = 0;
+        uint32          count = 0;
+        uint32          hits = 0;
+    };
+
+    int32               load_file(lua_State* L, const char* path);
+
+    lua_init_timings    timings;
+    bool                in_initialise = false;
+    std::map<std::string, script_info> scripts;
+    std::map<std::string, std::string> bytecode;
+};
+static std::unique_ptr<lua_state_test_support> s_test_support;
+
+//------------------------------------------------------------------------------
+static int32 bytecode_writer(lua_State*, const void* p, size_t sz, void* ud)
+{
+    static_cast<std::string*>(ud)->append(static_cast<const char*>(p), sz);
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+int32 lua_state_test_support::load_file(lua_State* L, const char* path)
+{
+    script_info& info = scripts[path];
+    ++info.count;
+
+    const auto it = bytecode.find(path);
+    if (it != bytecode.end())
+    {
+        ++timings.cache_hits;
+        ++info.hits;
+        str<> chunkname;
+        chunkname << "@" << path;
+        return luaL_loadbuffer(L, it->second.data(), it->second.size(), chunkname.c_str());
+    }
+
+    ++timings.cache_misses;
+    const int32 err = luaL_loadfile(L, path);
+    if (!err)
+    {
+        std::string bc;
+        if (!lua_dump(L, bytecode_writer, &bc))
+            bytecode.emplace(path, std::move(bc));
+    }
+    return err;
+}
+
+//------------------------------------------------------------------------------
+void init_lua_state_timings_and_cache()
+{
+    if (!s_test_support)
+        s_test_support = std::make_unique<lua_state_test_support>();
+}
+
+//------------------------------------------------------------------------------
+const lua_init_timings* get_lua_init_timings()
+{
+    return s_test_support ? &s_test_support->timings : nullptr;
+}
+
+//------------------------------------------------------------------------------
+uint32 get_lua_init_count()
+{
+    return s_test_support ? s_test_support->timings.init_count : 0;
+}
+
+//------------------------------------------------------------------------------
+double get_lua_init_total_seconds()
+{
+    return s_test_support ? s_test_support->timings.total() : 0;
+}
+
+//------------------------------------------------------------------------------
+void print_lua_script_load_timings()
+{
+    if (!s_test_support)
+        return;
+
+    printf("\n%-53s %6s %6s %8s\n", "script", "count", "hits", "load ms");
+    for (const auto& it : s_test_support->scripts)
+    {
+        const char* name = strstr(it.first.c_str(), "/../../clink/");
+        name = (name ? name + 7 : it.first.c_str());
+        printf("%-53s %6u %6u %8.1f\n", name, it.second.count, it.second.hits,
+               it.second.load * 1000);
+    }
+}
+
+//------------------------------------------------------------------------------
 lua_state::lua_state(lua_state_flags flags)
 : m_state(nullptr)
 {
@@ -227,10 +326,16 @@ void lua_state::initialise(lua_state_flags flags)
 
     shutdown();
 
+    lua_state_test_support* const ts = s_test_support.get();
+    if (ts)
+        ++ts->timings.init_count;
+
     const bool interpreter = !!int32(flags & lua_state_flags::interpreter);
     const bool no_env = !!int32(flags & lua_state_flags::no_env);
 
     s_interpreter = interpreter;
+
+    const double t0 = ts ? os::clock() : 0;
 
     // Create a new Lua state.
     m_state = luaL_newstate();
@@ -272,6 +377,10 @@ void lua_state::initialise(lua_state_flags flags)
 
     lua_state& self = *this;
 
+    const double t1 = ts ? os::clock() : 0;
+    if (ts)
+        ts->timings.newstate += t1 - t0;
+
     // Initialize API namespaces.
     internal_lua_initialise(self, interpreter);
     clink_lua_initialise(self, interpreter);
@@ -285,6 +394,12 @@ void lua_state::initialise(lua_state_flags flags)
     unicode_lua_initialise(self);
     http_lua_initialise(self);
     log_lua_initialise(self);
+
+    if (ts)
+    {
+        ts->timings.c_api += os::clock() - t1;
+        ts->in_initialise = true;
+    }
 
     // Load the debugger.
     if (g_force_load_debugger || g_lua_debug.get())
@@ -309,6 +424,9 @@ void lua_state::initialise(lua_state_flags flags)
         lua_load_script(self, lib, arguments);
     }
 
+    if (ts)
+        ts->in_initialise = false;
+
     lua_gc(m_state, LUA_GCRESTART, 0);  // Resume collection.
 }
 
@@ -318,10 +436,16 @@ void lua_state::shutdown()
     if (m_state == nullptr)
         return;
 
+    lua_state_test_support* const ts = s_test_support.get();
+    const double t0 = ts ? os::clock() : 0;
+
     shutdown_task_manager(false/*final*/);
 
     lua_close(m_state);
     m_state = nullptr;
+
+    if (ts)
+        ts->timings.shutdown += os::clock() - t0;
 
     s_interpreter = false;
 }
@@ -378,7 +502,24 @@ bool lua_state::do_file(const char* path)
 
     save_stack_top ss(L);
 
-    int32 err = luaL_loadfile(L, path);
+    // Timing and bytecode caching apply only to clink's own scripts, which are
+    // loaded while s_internal is set.
+    lua_state_test_support* const ts = s_internal ? s_test_support.get() : nullptr;
+    double t0 = ts ? os::clock() : 0;
+
+    int32 err;
+    if (ts)
+    {
+        err = ts->load_file(L, path);
+        const double elapsed = os::clock() - t0;
+        (ts->in_initialise ? ts->timings.core_load : ts->timings.extra_load) += elapsed;
+        ts->scripts[path].load += elapsed;
+    }
+    else
+    {
+        err = luaL_loadfile(L, path);
+    }
+
     if (err)
     {
         if (g_lua_debug.get())
@@ -389,7 +530,11 @@ bool lua_state::do_file(const char* path)
         return false;
     }
 
+    if (ts)
+        t0 = os::clock();
     err = pcall(L, 0, LUA_MULTRET);
+    if (ts)
+        (ts->in_initialise ? ts->timings.core_exec : ts->timings.extra_exec) += os::clock() - t0;
     if (err)
         return false;
 

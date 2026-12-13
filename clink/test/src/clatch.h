@@ -127,7 +127,8 @@ struct prepare_test
 {
     typedef std::function<void(void)> prepare_func;
 
-    static prepare_func& get_func() { static prepare_func func; return func; }
+    static prepare_func& get_pre_func() { static prepare_func func; return func; }
+    static prepare_func& get_post_func() { static prepare_func func; return func; }
 };
 
 //------------------------------------------------------------------------------
@@ -154,7 +155,7 @@ inline void record_assertion_section()
 }
 
 //------------------------------------------------------------------------------
-inline bool run(const char* prefix="", bool times=false)
+inline bool run(const char* prefix="", int32 times=0)
 {
     int32 fail_count = 0;
     int32 test_count = 0;
@@ -188,9 +189,10 @@ inline bool run(const char* prefix="", bool times=false)
         os::set_current_dir(temp_dir.c_str());
 
         // Invoke an optional preparation function before each test.
-        if (prepare_test::get_func())
-            prepare_test::get_func()();
+        if (prepare_test::get_pre_func())
+            prepare_test::get_pre_func()();
 
+        bool caught = false;
         try
         {
             section* tree_iter = &root;
@@ -223,21 +225,28 @@ inline bool run(const char* prefix="", bool times=false)
         }
         catch (...)
         {
+            caught = true;
             ++fail_count;
-            assert_count += root.m_assert_count;
-            continue;
         }
 
         assert_count += root.m_assert_count;
-        printf("\r%sok%s ", colors::get_ok(), colors::get_normal());
-        if (times)
+
+        if (!caught)
         {
-            const uint32 elapsed = uint32((os::clock() - clock) * 1000);
-            const char* time_color = (elapsed >= 500) ? colors::get_warning() : colors:: get_normal();
-            printf("%s%5u ms%s ", time_color, elapsed, colors::get_normal());
+            printf("\r%sok%s ", colors::get_ok(), colors::get_normal());
+            if (times)
+            {
+                const uint32 elapsed = uint32((os::clock() - clock) * 1000);
+                const char* time_color = (elapsed >= 500) ? colors::get_warning() : colors:: get_normal();
+                printf("%s%5u ms%s ", time_color, elapsed, colors::get_normal());
+            }
+            printf("\n");
+            fflush(stdout);
         }
-        printf("\n");
-        fflush(stdout);
+
+        // Invoke an optional cleanup function after each test.
+        if (prepare_test::get_post_func())
+            prepare_test::get_post_func()();
     }
 
     const char* tests_color = fail_count ?  colors::get_normal() : colors::get_ok();

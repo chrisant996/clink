@@ -60,6 +60,30 @@ enum class lua_state_flags : int32
 DEFINE_ENUM_FLAG_OPERATORS(lua_state_flags);
 
 //------------------------------------------------------------------------------
+// Instrumentation for measuring lua_state init costs in tests, and caching of
+// bytecode for clink's own scripts.  Both are inactive until the test program
+// calls init_lua_state_timings_and_cache().
+struct lua_init_timings
+{
+    uint32          init_count = 0;
+    uint32          cache_hits = 0;
+    uint32          cache_misses = 0;
+    double          newstate = 0;
+    double          c_api = 0;
+    double          core_load = 0;
+    double          core_exec = 0;
+    double          extra_load = 0;
+    double          extra_exec = 0;
+    double          shutdown = 0;
+    double          total() const { return newstate + c_api + core_load + core_exec + extra_load + extra_exec + shutdown; }
+};
+void init_lua_state_timings_and_cache();
+const lua_init_timings* get_lua_init_timings();
+uint32 get_lua_init_count();
+double get_lua_init_total_seconds();
+void print_lua_script_load_timings();
+
+//------------------------------------------------------------------------------
 class lua_state
 {
     friend void lua_load_script_impl(lua_state& state, const char* path, int32 length);

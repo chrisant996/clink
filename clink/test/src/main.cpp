@@ -11,6 +11,7 @@
 #include <lib/history_list.h>
 #include <lib/recognizer.h>
 #include <lua/lua_task_manager.h>
+#include <lua/lua_state.h>
 #include <rl/rl_commands.h>
 #include <terminal/terminal_helpers.h>
 #include <terminal/wcwidth.h>
@@ -35,6 +36,11 @@ void set_noasync_recognizer();
 void set_test_harness();
 extern bool g_force_load_debugger;
 extern bool g_force_break_on_error;
+
+//------------------------------------------------------------------------------
+static const char c_norm[] = "\x1b[m";
+static const char c_lua_time[] = "\x1b[48;2;33;33;33;38;2;100;100;100m";
+static const char c_lua_time_warn[] = "\x1b[48;2;33;33;33;93m";
 
 //------------------------------------------------------------------------------
 // NOTE:  If you get a linker error about symbols that are "already defined",
@@ -92,7 +98,7 @@ int32 main(int32 argc, char** argv)
     _rl_bell_preference = VISIBLE_BELL;     // Because audible is annoying.
 
     bool list = false;
-    bool times = false;
+    int32 times = 0;
     bool capture_callstacks = false;
     int32 d_flag = 0;
 
@@ -103,12 +109,13 @@ int32 main(int32 argc, char** argv)
             puts("Options:\n"
                  "  -?        Show this help.\n"
                  "  -d        Load Lua debugger.\n"
-                 "  -dd       Force break on Lua errors.\n"
+                 "  -dd       Force break on Lua errors (implies -d).\n"
 #ifdef DEBUG
                  "  -k        Capture allocation callstacks in the debug heap.\n"
 #endif
                  "  -o        Use stdout for native assertions instead of GUI.\n"
                  "  -t        Show individual test times.\n"
+                 "  -tt       Show Lua initialization times (implies -t).\n"
                  "  --list    List tests.");
             return 1;
         }
@@ -133,7 +140,11 @@ int32 main(int32 argc, char** argv)
         }
         else if (!strcmp(argv[0], "-t"))
         {
-            times = true;
+            times = max(times, 1);
+        }
+        else if (!strcmp(argv[0], "-tt"))
+        {
+            times = max(times, 2);
         }
         else if (!strcmp(argv[0], "--list"))
         {
@@ -177,8 +188,29 @@ int32 main(int32 argc, char** argv)
 
     clatch::colors::initialize();
 
-    clatch::prepare_test::get_func() = []() {
+    // Cache bytecode for clink's own Lua scripts, so each lua_state doesn't
+    // need to parse them again, gaining a huge performance improvement for
+    // the tests.  This also enables lua_state timings.
+    init_lua_state_timings_and_cache();
+
+    double lua_clock = 0;
+    uint32 old_lua_init_count = 0;
+    clatch::prepare_test::get_pre_func() = [&]() {
         clear_history();
+        if (times >= 2)
+        {
+            lua_clock = get_lua_init_total_seconds();
+            old_lua_init_count = get_lua_init_count();
+        }
+    };
+    clatch::prepare_test::get_post_func() = [&]() {
+        if (times >= 2)
+        {
+            const uint32 lua_elapsed = uint32((get_lua_init_total_seconds() - lua_clock) * 1000);
+            const char* lua_elapsed_color = (lua_elapsed > 50) ? c_lua_time_warn : c_lua_time;
+            printf("\x1b[A\x1b[53G%s(lua: %s%5u%s ms, %3u inits)%s\x1b[K\n",
+                   c_lua_time, lua_elapsed_color, lua_elapsed, c_lua_time, get_lua_init_count() - old_lua_init_count, c_norm);
+        }
     };
 
     const char* prefix = (argc > 0) ? argv[0] : "";
@@ -196,6 +228,28 @@ int32 main(int32 argc, char** argv)
                num_color, slept, clatch::colors::get_normal());
     }
     printf("\nElapsed time %u.%03u seconds.\n", elapsed / 1000, elapsed % 1000);
+
+    const lua_init_timings* const t = get_lua_init_timings();
+    if (times >= 2 && t)
+    {
+        const uint32 n = t->init_count;
+        const double total_secs = elapsed / 1000.0;
+        auto row = [&](const char* name, double secs) {
+            printf("  %-12s %9.1f ms  %6.2f ms/init  %5.1f%%\n", name, secs * 1000,
+                   n ? secs * 1000 / n : 0.0, total_secs > 0 ? 100 * secs / total_secs : 0.0);
+        };
+        printf("\nLua init timings (%u inits; %% of elapsed):\n", n);
+        row("newstate", t->newstate);
+        row("c_api", t->c_api);
+        row("core_load", t->core_load);
+        row("core_exec", t->core_exec);
+        row("extra_load", t->extra_load);
+        row("extra_exec", t->extra_exec);
+        row("shutdown", t->shutdown);
+        row("TOTAL", t->total());
+        printf("  bytecode cache: %u hits, %u misses\n", t->cache_hits, t->cache_misses);
+        print_lua_script_load_timings();
+    }
 
     return result;
 }

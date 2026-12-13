@@ -24,10 +24,11 @@ clink.argmatcher(args[1])
 	{ "/x86",			"Run clink_test_x86.exe" },
 	{ "/rel",			"Run release version (runs debug version by default)" },
 	{ "-d",				"Load Lua debugger" },
-	{ "-dd",			"Force break on Lua errors" },
+	{ "-dd",			"Force break on Lua errors (implies -d)" },
 	{ "-k",				"Capture allocation callstacks (only in DEBUG builds)" },
 	{ "-o",				"Use stdout for native assertions instead of GUI" },
-	{ "-t",				"Show execution time" },
+	{ "-t",				"Show individual test times" },
+	{ "-tt",			"Show Lua initialization times (implies -t)" },
 })
 :addarg(test_names)
 :nofiles()
