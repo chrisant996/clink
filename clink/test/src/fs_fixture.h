@@ -13,6 +13,8 @@ public:
                     ~fs_fixture();
     const char*     get_root() const;
 
+    static DWORD    get_total_retry_sleep_duration();
+
 private:
     void            clean(const char* path);
     str<>           m_root;

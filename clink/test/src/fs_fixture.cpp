@@ -23,25 +23,40 @@ static const char* g_default_fs[] = {
 };
 
 //------------------------------------------------------------------------------
-bool unlink_with_retry(const char* name)
+static DWORD s_elapsed_retries = 0;
+static void sleep_for_retry()
 {
-    for (uint16 attempts = 3; attempts--; Sleep(50))
-    {
-        if (os::unlink(name))
-            return true;
-    }
-    return false;
+    const DWORD ms = 50;
+    Sleep(ms);
+    s_elapsed_retries += ms;
 }
 
 //------------------------------------------------------------------------------
-bool remove_dir_with_retry(const char* name)
+static bool unlink_with_retry(const char* name)
 {
-    for (uint16 attempts = 3; attempts--; Sleep(50))
+    uint16 attempts = 5;
+    while (true)
+    {
+        if (os::unlink(name))
+            return true;
+        if (--attempts == 0)
+            return false;
+        sleep_for_retry();
+    }
+}
+
+//------------------------------------------------------------------------------
+static bool remove_dir_with_retry(const char* name)
+{
+    uint16 attempts = 5;
+    while (true)
     {
         if (os::remove_dir(name))
             return true;
+        if (--attempts == 0)
+            return false;
+        sleep_for_retry();
     }
-    return false;
 }
 
 //------------------------------------------------------------------------------
@@ -87,6 +102,12 @@ fs_fixture::~fs_fixture()
 }
 
 //------------------------------------------------------------------------------
+DWORD fs_fixture::get_total_retry_sleep_duration()
+{
+    return s_elapsed_retries;
+}
+
+//------------------------------------------------------------------------------
 void fs_fixture::clean(const char* path)
 {
     str<> file;
@@ -99,10 +120,14 @@ void fs_fixture::clean(const char* path)
         if (os::get_path_type(file.c_str()) == os::path_type_dir)
             clean(file.c_str());
         else
-            REQUIRE(unlink_with_retry(file.c_str()));
+            REQUIRE(unlink_with_retry(file.c_str()), [&] () {
+                printf("unlink with retry failed for '%s'", file.c_str());
+            });
     }
 
-    REQUIRE(remove_dir_with_retry(path));
+    REQUIRE(remove_dir_with_retry(path), [&] () {
+        printf("remove dir with retry failed for '%s'", path);
+    });
 }
 
 //------------------------------------------------------------------------------

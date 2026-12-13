@@ -2,6 +2,7 @@
 // License: http://opensource.org/licenses/MIT
 
 #include "pch.h"
+#include "fs_fixture.h"
 
 #include <core/str.h>
 #include <core/settings.h>
@@ -168,10 +169,6 @@ int32 main(int32 argc, char** argv)
     // outcomes.
     os::set_env("clink_inputrc", "dummy_to_use_defaults");
 
-    // Prevent loading a live .inputrc file, which could interfere with test
-    // outcomes.
-    os::set_env("clink_inputrc", "dummy_to_use_defaults");
-
     // Make console input work, e.g. for the Lua debugger.
     console_config cc(nullptr, false);
     __lua_set_clink_callbacks(&g_lua_callbacks);
@@ -191,6 +188,13 @@ int32 main(int32 argc, char** argv)
     shutdown_task_manager(true/*final*/);
 
     DWORD elapsed = GetTickCount() - start;
+    const DWORD slept = fs_fixture::get_total_retry_sleep_duration();
+    if (times || slept > 250)
+    {
+        const char* num_color = (slept > 250) ? clatch::colors::get_warning() : clatch::colors::get_normal();
+        printf("\nElapsed time for unlink/rmdir retries %s%u%s ms.",
+               num_color, slept, clatch::colors::get_normal());
+    }
     printf("\nElapsed time %u.%03u seconds.\n", elapsed / 1000, elapsed % 1000);
 
     return result;
