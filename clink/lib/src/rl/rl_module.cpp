@@ -2118,15 +2118,6 @@ static void init_readline_hooks()
 //------------------------------------------------------------------------------
 static void save_restore_initial_state(const bool restore)
 {
-    // Keymaps.
-
-    if (restore)
-    {
-        init_emacs_standard_binds(true/*force*/);
-        init_vi_movement_binds(true/*force*/);
-        init_vi_insertion_binds(true/*force*/);
-    }
-
     // Config variables.
 
     static struct {
@@ -2247,83 +2238,11 @@ void rl_postinit()
 }
 
 //------------------------------------------------------------------------------
-void initialise_readline(bool no_user)
+// Adds Clink's own bindings to the default key tables.  The result depends
+// only on the arguments, which initialise_readline() records along with the
+// baseline.
+static void bind_clink_keys(int32 default_bindings, const char* bindableEsc)
 {
-    // Can't give a more specific scope like "Readline initialization", because
-    // realloc of some things will use "Readline" and assert on label change.
-    dbg_ignore_scope(snapshot, "Readline");
-
-    int32 id;
-    host_context context;
-    host_get_app_context(id, context);
-    const char* const state_dir = context.profile.empty() ? nullptr : context.profile.c_str();
-    const char* const default_inputrc = context.default_inputrc.empty() ? nullptr : context.default_inputrc.c_str();
-
-#if 0
-    // Readline needs a tweak of its handling of 'meta' (i.e. IO bytes >=0x80)
-    // so that it handles UTF-8 correctly (convert=input, output=output).
-    // Because these affect key binding translations, these are set even before
-    // calling rl_initialize() or binding any other keys.
-    _rl_convert_meta_chars_to_ascii = 0;
-    _rl_output_meta_chars = 1;
-#endif
-
-    // "::" was already in use as a common idiom as a comment prefix.
-    // Note:  Depending on the CMD parser state and what follows the :: there
-    // are degenerate cases where it causes a syntax error, so technically "rem"
-    // would be more functionally correct.
-    _rl_comment_begin = savestring("::");
-
-    // CMD does not consider backslash to be an escape character (in particular,
-    // it cannot escape a space).
-    history_host_backslash_escape = 0;
-
-    // Initialize globals.
-    static bool s_rl_initialized = false;
-    const bool initialized = s_rl_initialized;
-    if (!initialized)
-    {
-        s_rl_initialized = true;
-
-        static str_moveable s_default_inputrc(default_inputrc);
-        rl_preinit(s_default_inputrc.c_str());
-
-        init_readline_hooks();
-        init_emacs_standard_binds();
-        init_vi_movement_binds();
-        init_vi_insertion_binds();
-
-        // Clink manages showing and hiding the cursor; tib should not.
-        tib::g_show_hide_cursor = false;
-    }
-    if (!g_tib)
-    {
-        // Wait until after registering the editor commands, so it doesn't
-        // trigger auto-registering tib's list of commands.
-        g_tib = std::make_shared<tib::input_box>();
-    }
-    if (!initialized)
-    {
-        // Do a first rl_initialize() before setting any key bindings or config
-        // variables.  Otherwise it would happen when rl_module installs the
-        // Readline callback, after having loaded the Lua scripts.  That would
-        // mean certain key bindings would not take effect yet.  Also, Clink
-        // prevents rl_init_read_line() from loading the inputrc file both so it
-        // doesn't initially read the wrong inputrc file, and because
-        // rl_initialize() set some default key bindings AFTER it loaded the
-        // inputrc file.  Those were interfering with suppressing the
-        // *-mode-string config variables.
-        rl_readline_name = "clink";
-        rl_initialize();
-
-        rl_postinit();
-    }
-
-    // Save/restore the original keymap table definitions and original config
-    // variable values so that reloading the inputrc doesn't have lingering
-    // key bindings or config variables values.
-    save_restore_initial_state(initialized);
-
     // Bind extended keys so editing follows Windows' conventions.
     static constexpr const char* const emacs_key_binds[][2] = {
         { "\\e[1;5F",       "kill-line" },               // ctrl-end
@@ -2475,7 +2394,6 @@ void initialise_readline(bool no_user)
     };
 #endif
 
-    const char* bindableEsc = get_bindable_esc();
     if (bindableEsc)
     {
         // REVIEW: When not using `terminal.raw_esc`, there's no clean way via
@@ -2490,7 +2408,7 @@ void initialise_readline(bool no_user)
         clink_bind("\\e", nullptr, vi_insertion_table);
         clink_bind(bindableEsc, "clink-reset-line", emacs_table);
         clink_bind(bindableEsc, "vi-movement-mode", vi_insertion_table);
-        if (g_default_bindings.get() == 0/*bash*/)
+        if (default_bindings == 0/*bash*/)
         {
             str<16> tmp;
             tmp.concat(bindableEsc);
@@ -2503,7 +2421,7 @@ void initialise_readline(bool no_user)
     clink_bind_list(general_key_binds, emacs_table);
     clink_bind_list(emacs_key_binds, emacs_table);
     clink_bind_list(bash_emacs_key_binds, emacs_table);
-    if (g_default_bindings.get() == 1)
+    if (default_bindings == 1)
         clink_bind_list(windows_emacs_key_binds, emacs_table);
 
 #ifdef DEBUG
@@ -2518,6 +2436,120 @@ void initialise_readline(bool no_user)
     clink_bind_list(general_key_binds, vi_movement_table);
     clink_bind_list(vi_insertion_key_binds, vi_insertion_table);
     clink_bind_list(vi_movement_key_binds, vi_movement_table);
+}
+
+//------------------------------------------------------------------------------
+void initialise_readline(bool no_user)
+{
+    // Can't give a more specific scope like "Readline initialization", because
+    // realloc of some things will use "Readline" and assert on label change.
+    dbg_ignore_scope(snapshot, "Readline");
+
+    int32 id;
+    host_context context;
+    host_get_app_context(id, context);
+    const char* const state_dir = context.profile.empty() ? nullptr : context.profile.c_str();
+    const char* const default_inputrc = context.default_inputrc.empty() ? nullptr : context.default_inputrc.c_str();
+
+#if 0
+    // Readline needs a tweak of its handling of 'meta' (i.e. IO bytes >=0x80)
+    // so that it handles UTF-8 correctly (convert=input, output=output).
+    // Because these affect key binding translations, these are set even before
+    // calling rl_initialize() or binding any other keys.
+    _rl_convert_meta_chars_to_ascii = 0;
+    _rl_output_meta_chars = 1;
+#endif
+
+    // "::" was already in use as a common idiom as a comment prefix.
+    // Note:  Depending on the CMD parser state and what follows the :: there
+    // are degenerate cases where it causes a syntax error, so technically "rem"
+    // would be more functionally correct.
+    _rl_comment_begin = savestring("::");
+
+    // CMD does not consider backslash to be an escape character (in particular,
+    // it cannot escape a space).
+    history_host_backslash_escape = 0;
+
+    // Initialize globals.
+    static bool s_rl_initialized = false;
+    const bool initialized = s_rl_initialized;
+    if (!initialized)
+    {
+        s_rl_initialized = true;
+
+        static str_moveable s_default_inputrc(default_inputrc);
+        rl_preinit(s_default_inputrc.c_str());
+
+        init_readline_hooks();
+        init_emacs_standard_binds();
+        init_vi_movement_binds();
+        init_vi_insertion_binds();
+
+        // Clink manages showing and hiding the cursor; tib should not.
+        tib::g_show_hide_cursor = false;
+    }
+    if (!g_tib)
+    {
+        // Wait until after registering the editor commands, so it doesn't
+        // trigger auto-registering tib's list of commands.
+        g_tib = std::make_shared<tib::input_box>();
+    }
+    if (!initialized)
+    {
+        // Do a first rl_initialize() before setting any key bindings or config
+        // variables.  Otherwise it would happen when rl_module installs the
+        // Readline callback, after having loaded the Lua scripts.  That would
+        // mean certain key bindings would not take effect yet.  Also, Clink
+        // prevents rl_init_read_line() from loading the inputrc file both so it
+        // doesn't initially read the wrong inputrc file, and because
+        // rl_initialize() set some default key bindings AFTER it loaded the
+        // inputrc file.  Those were interfering with suppressing the
+        // *-mode-string config variables.
+        rl_readline_name = "clink";
+        rl_initialize();
+
+        rl_postinit();
+    }
+
+    // Save/restore the original config variable values so that reloading the
+    // inputrc doesn't have lingering or config variables values.
+    save_restore_initial_state(initialized);
+
+    // The default key tables plus Clink's own bindings depend only on these
+    // conditions, which rarely change during a session.  When they match the
+    // saved baseline, restoring the baseline discards any bindings added or
+    // removed since then, which is much faster than rebuilding the tables.
+    // Bindings from the inputrc file are applied afterwards, so they are
+    // never part of the baseline.
+    static bool s_has_baseline = false;
+    static int32 s_baseline_default_bindings = 0;
+    static const char* s_baseline_bindable_esc = nullptr;
+    const int32 default_bindings = g_default_bindings.get();
+    const char* const bindableEsc = get_bindable_esc();
+    if (s_has_baseline &&
+        s_baseline_default_bindings == default_bindings &&
+        s_baseline_bindable_esc == bindableEsc)
+    {
+        bool ok = true;
+        ok = s_emacs_standard_bindings->restore_baseline() && ok;
+        ok = s_vi_movement_bindings->restore_baseline() && ok;
+        ok = s_vi_insertion_bindings->restore_baseline() && ok;
+        assert(ok);
+    }
+    else
+    {
+        init_emacs_standard_binds(true/*force*/);
+        init_vi_movement_binds(true/*force*/);
+        init_vi_insertion_binds(true/*force*/);
+        bind_clink_keys(default_bindings, bindableEsc);
+        s_emacs_standard_bindings->save_baseline();
+        s_vi_movement_bindings->save_baseline();
+        s_vi_insertion_bindings->save_baseline();
+        s_baseline_default_bindings = default_bindings;
+        s_baseline_bindable_esc = bindableEsc;
+        s_has_baseline = true;
+    }
+
 
     // Finally, load the inputrc file.
     load_user_inputrc(state_dir, no_user);
