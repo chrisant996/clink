@@ -175,18 +175,6 @@ extern int _rl_maybe_replace_line (int);
 /* parens.c */
 extern void _rl_enable_paren_matching (int);
 
-/* rltty.c */
-extern int _rl_disable_tty_signals (void);
-extern int _rl_restore_tty_signals (void);
-
-/* signals.c */
-extern void _rl_signal_handler (int);
-
-extern void _rl_block_sigint (void);
-extern void _rl_release_sigint (void);
-
-extern void _rl_state_sigcleanup (void);
-
 /* terminal.c */
 extern void _rl_get_screen_size (int, int);
 extern int _rl_init_terminal_io (const char *);
@@ -220,10 +208,6 @@ extern void _rl_free_history_entry (HIST_ENTRY *);
 /* bind.c */
 extern const char * const _rl_possible_control_prefixes[];
 extern const char * const _rl_possible_meta_prefixes[];
-
-/* callback.c */
-extern _rl_callback_func_t *_rl_callback_func;
-extern _rl_callback_generic_arg *_rl_callback_data;
 
 /* complete.c */
 extern int _rl_complete_show_all;
@@ -295,9 +279,6 @@ extern int volatile _rl_caught_signal;
 extern int volatile _rl_handling_signal;
 
 extern _rl_sigcleanup_func_t *_rl_sigcleanup;
-extern void *_rl_sigcleanarg;
-
-extern int _rl_intr_char;
 
 /* terminal.c */
 extern int _rl_enable_keypad;

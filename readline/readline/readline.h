@@ -84,13 +84,6 @@ extern char** rl_get_completions (int, int*, char**, int*, int*, int*, char*);
 extern void rl_insert_match (const char*, char*, int, int, char);
 /* end_clink_change */
 
-/* Bindable terminal control commands. */
-extern int rl_restart_output (int, int);
-extern int rl_stop_output (int, int);
-
-/* Not available unless READLINE_CALLBACKS is defined. */
-extern void rl_callback_sigcleanup (void);
-
 /* **************************************************************** */
 /*								    */
 /*			Well Published Functions		    */

@@ -59,11 +59,6 @@ extern int errno;
 #include "rldefs.h"
 #include "rlmbutil.h"
 
-#if defined (__EMX__)
-#  define INCL_DOSPROCESS
-#  include <os2.h>
-#endif /* __EMX__ */
-
 /* Some standard library routines. */
 #include "readline.h"
 #include "history.h"

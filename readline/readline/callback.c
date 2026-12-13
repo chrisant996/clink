@@ -49,12 +49,12 @@
 #include "rlprivate.h"
 #include "xmalloc.h"
 
+#if 0
+
 /* Private data for callback registration functions.  See comments in
    rl_callback_read_char for more details. */
 _rl_callback_func_t *_rl_callback_func = 0;
 _rl_callback_generic_arg *_rl_callback_data = 0;
-
-#if 0
 
 /* **************************************************************** */
 /*								    */
@@ -376,35 +376,6 @@ void
 _rl_callback_data_dispose (_rl_callback_generic_arg *arg)
 {
   xfree (arg);
-}
-
-/* Make sure that this agrees with cases in rl_callback_read_char */
-void
-rl_callback_sigcleanup (void)
-{
-  if (RL_ISSTATE (RL_STATE_CALLBACK) == 0)
-    return;
-
-  if (RL_ISSTATE (RL_STATE_ISEARCH))
-    _rl_isearch_cleanup (_rl_iscxt, 0);
-  else if (RL_ISSTATE (RL_STATE_NSEARCH))
-    _rl_nsearch_sigcleanup (_rl_nscxt, 0);
-  else if (RL_ISSTATE (RL_STATE_VIMOTION))
-    RL_UNSETSTATE (RL_STATE_VIMOTION);
-  else if (RL_ISSTATE (RL_STATE_NUMERICARG))
-    {
-      _rl_argcxt = 0;
-      RL_UNSETSTATE (RL_STATE_NUMERICARG);
-    }
-  else if (RL_ISSTATE (RL_STATE_MULTIKEY))
-    RL_UNSETSTATE (RL_STATE_MULTIKEY);
-  else if (RL_ISSTATE (RL_STATE_READSTR))
-    _rl_readstr_sigcleanup (_rl_rscxt, 0);
-
-  if (RL_ISSTATE (RL_STATE_CHARSEARCH))
-    RL_UNSETSTATE (RL_STATE_CHARSEARCH);
-
-  _rl_callback_func = 0;
 }
 #endif
 

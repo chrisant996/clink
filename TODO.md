@@ -25,6 +25,7 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 ### Done
 
 - [x] Signal handling.
+- [x] Fix edge cases in order of precedence between input types (pending, macro, pushed, stdin, live).
 - [x] History commands.
   - [x] History itself is relatively easy.
   - [x] Undo stack saving/restoring is the unclear part.
@@ -71,7 +72,6 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
   - But it could be very risky/destabilizing to allow arbitrary execution inside editor commands.
   - Is it really safe to allow `clink.refilterprompt()` inside a nested dispatch loop?  The whole purpose is to allow that case.
   - Or maybe having a native Lua API for showing bars might make the event callbacks safer -- but probably the Clink Lua API extensions would need a way to disable certain functions inside a nested dispatch loop, and that would create a fragile perpetual tax to keep function disablement accurate as Clink Lua API extensions evolve.
-- Readline's order of precedence in `rl_read_key` is Clink, pending, macro, pushed, stdin -- but why wouldn't pushed be the highest precedence?
 - Some way for `io.popen`, `io.popenyield`, `os.execute`, etc to run without a console window.  `clink.execute` exists, but has quirks and doesn't support yielding.  This is a problem for any match generators that want to run Powershell, because Powershell insists on changing the window title.  Either they have to accept asynchronous window title changes, or they block until the Powershell command finishes.  For example, the `pid_complete.lua` module is impacted by this.
 
 ## Low Priority

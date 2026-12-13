@@ -60,11 +60,6 @@
 /* System-specific feature definitions and include files. */
 #include "rldefs.h"
 
-#ifdef __MSDOS__
-#  include <pc.h>
-#endif
-
-#include "rltty.h"
 #if defined (HAVE_SYS_IOCTL_H)
 #  include <sys/ioctl.h>		/* include for declaration of ioctl */
 #endif
@@ -96,10 +91,6 @@ extern HANDLE get_std_handle (DWORD n);
 static void _win_get_screensize (int *, int *);
 #endif
 
-#if defined (__EMX__)
-static void _emx_get_screensize (int *, int *);
-#endif
-
 /* If the calling application sets this to a non-zero value, readline will
    use the $LINES and $COLUMNS environment variables to set its idea of the
    window size before interrogating the kernel. */
@@ -125,9 +116,6 @@ static int tcap_initialized;
 /* Systems for which PC/BC/UP are defined in the curses library and need an
    extern definition here. */
 #if !defined (__linux__) && !defined (__gnu_hurd__) && !defined (NCURSES_VERSION)
-#  if defined (__EMX__) || defined (NEED_EXTERN_PC)
-extern
-#  endif /* __EMX__ || NEED_EXTERN_PC */
 char PC, *BC, *UP;
 #endif /* !__linux__ && !NCURSES_VERSION */
 

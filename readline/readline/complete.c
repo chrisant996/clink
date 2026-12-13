@@ -38,8 +38,6 @@
 #  include <sys/file.h>
 #endif
 
-#include <signal.h>
-
 #if defined (HAVE_UNISTD_H)
 #  include <unistd.h>
 #endif /* HAVE_UNISTD_H */
@@ -145,8 +143,6 @@ static void colored_prefix_end (void);
 static int path_isdir (const char *);
 
 static char *rl_quote_filename (char *, int, char *);
-
-static void _rl_complete_sigcleanup (int, void *);
 
 static void set_completion_defaults (int);
 static char *printable_part (char *);
@@ -552,8 +548,6 @@ static int last_completion_failed = 0;
 /* The result of the query to the user about displaying completion matches */
 static int completion_y_or_n;
 
-static int _rl_complete_display_matches_interrupt = 0;
-
 /*************************************/
 /*				     */
 /*    Bindable completion functions  */
@@ -618,40 +612,6 @@ rl_completion_mode (rl_command_func_t *cfunc)
     return TAB;
 }
 
-/********************************************/
-/*					    */
-/*  Completion signal handling and cleanup  */
-/*					    */
-/********************************************/
-
-/* State to clean up and free if completion is interrupted by a signal. */
-typedef struct {
-  char **matches;
-  char *saved_line;
-} complete_sigcleanarg_t;
-
-static void
-_rl_complete_sigcleanup (int sig, void *ptr)
-{
-  complete_sigcleanarg_t *arg;
-
-/* begin_clink_change */
-#if defined (SIGBREAK)
-  if (sig == SIGINT || sig == SIGBREAK)	/* XXX - for now */
-#else
-/* end_clink_change */
-  if (sig == SIGINT)	/* XXX - for now */
-/* begin_clink_change */
-#endif
-/* end_clink_change */
-    {
-      arg = ptr;
-      _rl_free_match_list (arg->matches);
-      FREE (arg->saved_line);
-      _rl_complete_display_matches_interrupt = 1;
-    }
-}
-
 /************************************/
 /*				    */
 /*    Completion utility functions  */
@@ -699,7 +659,6 @@ set_completion_defaults (int what_to_do)
   rl_completion_mark_symlink_dirs = _rl_complete_mark_symlink_dirs;
 
   /* Reset private state. */
-  _rl_complete_display_matches_interrupt = 0;
 /* begin_clink_change */
   quote_lcd = 0;
   force_quoting = 0;
@@ -2156,7 +2115,6 @@ rl_complete_internal (int what_to_do)
   char *text, *saved_line_buffer;
   char quote_char;
   int tlen, mlen, saved_last_completion_failed;
-  complete_sigcleanarg_t cleanarg;	/* state to clean up on signal */
 /* begin_clink_change */
   int end_undo_group = 0;
   force_quoting = 0;
@@ -2412,31 +2370,7 @@ rl_complete_internal (int what_to_do)
      a signal and do it here. If the application has registered a function to
      display the matches, let it do the work. */
   if (do_display)
-    {
-      if (rl_completion_display_matches_hook == 0)
-	{
-	  _rl_sigcleanup = _rl_complete_sigcleanup;
-	  cleanarg.matches = matches;
-	  cleanarg.saved_line = saved_line_buffer;
-	  _rl_sigcleanarg = &cleanarg;
-	  _rl_complete_display_matches_interrupt = 0;
-	}
-
-      display_matches (matches);
-
-      if (_rl_complete_display_matches_interrupt)
-	{
-	  matches = 0;		/* Both already freed by _rl_complete_sigcleanup */
-	  saved_line_buffer = 0;
-	  _rl_complete_display_matches_interrupt = 0;
-#ifdef TIB_TODO
-	  if (rl_signal_event_hook)
-	    (*rl_signal_event_hook) ();
-#endif
-	}
-      _rl_sigcleanup = 0;
-      _rl_sigcleanarg = 0;
-    }
+    display_matches (matches);
 
   _rl_free_match_list (matches);
 

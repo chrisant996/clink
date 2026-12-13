@@ -36,11 +36,6 @@ extern setting_enum g_default_bindings;
 //------------------------------------------------------------------------------
 static void init_readline_testbed()
 {
-    // Clink handles Ctrl+C and Ctrl+Break itself; Readline must not install
-    // signal handlers.
-    rl_catch_signals = 0;
-    _rl_intr_char = CTRL('C');
-
     // Override some defaults.
     _rl_bell_preference = VISIBLE_BELL;     // Because audible is annoying.
     rl_complete_with_tilde_expansion = 1;   // Since CMD doesn't understand tilde.

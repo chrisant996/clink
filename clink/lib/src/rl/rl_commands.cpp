@@ -2487,13 +2487,6 @@ ding:
 //------------------------------------------------------------------------------
 static void finish_win_f2(char_reader_result result)
 {
-#ifdef TIB_TODO
-#if defined (HANDLE_SIGNALS)
-    if (RL_ISSTATE(RL_STATE_CALLBACK) == 0)
-        _rl_restore_tty_signals();
-#endif
-#endif
-
     auto& ctx = *g_tib;
     ctx.set_message_text(nullptr, 0);
     if (!result.success)
@@ -2555,13 +2548,6 @@ int32_t win_f3(tib::editor_context& ctx, int32_t key, const char* name, const ti
 //------------------------------------------------------------------------------
 static void finish_win_f4(char_reader_result result)
 {
-#ifdef TIB_TODO
-#if defined (HANDLE_SIGNALS)
-    if (RL_ISSTATE(RL_STATE_CALLBACK) == 0)
-        _rl_restore_tty_signals();
-#endif
-#endif
-
     auto& ctx = *g_tib;
     ctx.set_message_text(nullptr, 0);
     if (!result.success)
@@ -2655,13 +2641,6 @@ static void update_win_f9_message(int32 number)
 //------------------------------------------------------------------------------
 static void finish_win_f9(read_number_result result)
 {
-#ifdef TIB_TODO
-#if defined (HANDLE_SIGNALS)
-    if (RL_ISSTATE(RL_STATE_CALLBACK) == 0)
-        _rl_restore_tty_signals();
-#endif
-#endif
-
     g_tib->set_message_text(nullptr, 0);
     if (!result.success || result.number <= 0)
         return;

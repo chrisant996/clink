@@ -40,7 +40,7 @@ static void echo_signal_char(int32 sig)
     {
     case SIGINT:
     case SIGBREAK:
-        c = _rl_intr_char;
+        c = CTRL('C');
         break;
     default:
         return;

@@ -2304,12 +2304,6 @@ void initialise_readline(bool no_user)
     }
     if (!initialized)
     {
-        // Clink handles Ctrl+C and Ctrl+Break itself; Readline must not
-        // install signal handlers.
-        rl_catch_signals = 0;
-
-        _rl_intr_char = CTRL('C');
-
         // Do a first rl_initialize() before setting any key bindings or config
         // variables.  Otherwise it would happen when rl_module installs the
         // Readline callback, after having loaded the Lua scripts.  That would
