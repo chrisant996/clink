@@ -55,7 +55,8 @@ TEST_CASE("Rl matches")
         nullptr,
     };
 
-    fs_fixture fs(dir_fs);
+    TEST_SCOPED(fs_fixture, fs, dir_fs);
+    fs.make_current();
 
     lua_state lua;
     lua_match_generator lua_generator(lua);
@@ -101,7 +102,8 @@ TEST_CASE("Rl matches")
 TEST_CASE("Named command completion")
 {
     static const char* files[] = { "11111111", "11112222", nullptr };
-    fs_fixture fs(files);
+    TEST_SCOPED(fs_fixture, fs, files);
+    fs.make_current();
 
     lua_state lua;
     lua_match_generator lua_generator(lua);

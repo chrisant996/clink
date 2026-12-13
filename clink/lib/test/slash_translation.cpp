@@ -35,7 +35,8 @@ TEST_CASE("Slash translation")
         nullptr,
     };
 
-    fs_fixture fs(dir_fs);
+    TEST_SCOPED(fs_fixture, fs, dir_fs);
+    fs.make_current();
 
     cmd_command_tokeniser command_tokeniser;
     cmd_word_tokeniser word_tokeniser;

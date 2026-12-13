@@ -119,7 +119,8 @@ TEST_CASE("Abbreviated paths.")
         nullptr,
     };
 
-    fs_fixture fs(dir_fs);
+    TEST_SCOPED(fs_fixture, fs, dir_fs);
+    fs.make_current();
 
     setting* setting = settings::find("match.translate_slashes");
     setting->set("system");

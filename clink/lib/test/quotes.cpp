@@ -28,7 +28,8 @@ TEST_CASE("Quoting")
         nullptr,
     };
 
-    fs_fixture fs(space_fs);
+    TEST_SCOPED(fs_fixture, fs, space_fs);
+    fs.make_current();
 
     setting* setting = settings::find("match.translate_slashes");
     setting->set("system");

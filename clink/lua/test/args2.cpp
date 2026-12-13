@@ -94,7 +94,8 @@ void verify_data(lua_state& lua, const onarg_case* cases, size_t count)
 //------------------------------------------------------------------------------
 TEST_CASE("Lua advanced arg parsers")
 {
-    fs_fixture fs;
+    TEST_SCOPED(fs_fixture, fs);
+    fs.make_current();
 
     setting* const translate_slashes = settings::find("match.translate_slashes");
     setting* const show_hints = settings::find("comment_row.show_hints");

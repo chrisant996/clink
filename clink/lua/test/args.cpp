@@ -31,7 +31,8 @@ extern "C" {
 //------------------------------------------------------------------------------
 TEST_CASE("Lua arg parsers")
 {
-    fs_fixture fs;
+    TEST_SCOPED(fs_fixture, fs);
+    fs.make_current();
 
     setting* const translate_slashes = settings::find("match.translate_slashes");
     setting* const show_hints = settings::find("comment_row.show_hints");

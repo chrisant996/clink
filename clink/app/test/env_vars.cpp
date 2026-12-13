@@ -25,7 +25,8 @@ TEST_CASE("Env. vars")
     };
 
     const char* empty_fs[] = { nullptr };
-    fs_fixture fs(empty_fs);
+    TEST_SCOPED(fs_fixture, fs, empty_fs);
+    fs.make_current();
     env_fixture env(env_desc);
 
     lua_state lua;

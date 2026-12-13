@@ -94,7 +94,8 @@ TEST_CASE("Lua globmatch")
             nullptr,
     };
 
-    fs_fixture fs(dir_fs);
+    TEST_SCOPED(fs_fixture, fs, dir_fs);
+    fs.make_current();
 
     lua_state lua;
     str_moveable s;

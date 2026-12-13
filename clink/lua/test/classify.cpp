@@ -25,7 +25,8 @@ TEST_CASE("Lua word classification")
     wchar_t* host = const_cast<wchar_t*>(os::get_shellname());
 
     const char* empty_fs[] = { nullptr };
-    fs_fixture fs(empty_fs);
+    TEST_SCOPED(fs_fixture, fs, empty_fs);
+    fs.make_current();
 
     lua_state lua;
     lua_match_generator lua_generator(lua); // This loads the required lua scripts.

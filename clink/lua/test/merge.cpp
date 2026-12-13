@@ -22,7 +22,8 @@ extern "C" {
 //------------------------------------------------------------------------------
 TEST_CASE("Merge argmatchers")
 {
-    fs_fixture fs; // Use an isolated file system, not the live %TEMP%.
+    TEST_SCOPED(fs_fixture, fs); // Use an isolated file system, not the live %TEMP%.
+    fs.make_current();
 
     lua_state lua;
     lua_match_generator lua_generator(lua); // This loads the required lua scripts.

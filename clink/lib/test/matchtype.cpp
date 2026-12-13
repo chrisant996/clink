@@ -88,7 +88,8 @@ static const char *matchtype_fs[] = {
 //------------------------------------------------------------------------------
 TEST_CASE("Match type : simple")
 {
-    fs_fixture fs(matchtype_fs);
+    TEST_SCOPED(fs_fixture, fs, matchtype_fs);
+    fs.make_current();
 
     lua_state lua;
     lua_match_generator lua_generator(lua);
@@ -129,7 +130,8 @@ TEST_CASE("Match type : simple")
 //------------------------------------------------------------------------------
 TEST_CASE("Match type : slash")
 {
-    fs_fixture fs(matchtype_fs);
+    TEST_SCOPED(fs_fixture, fs, matchtype_fs);
+    fs.make_current();
 
     setting* setting = settings::find("match.translate_slashes");
     setting->set("system");
@@ -175,7 +177,8 @@ TEST_CASE("Match type : slash")
 //------------------------------------------------------------------------------
 TEST_CASE("Match type : compound")
 {
-    fs_fixture fs(matchtype_fs);
+    TEST_SCOPED(fs_fixture, fs, matchtype_fs);
+    fs.make_current();
 
     setting* setting = settings::find("match.translate_slashes");
     setting->set("system");
@@ -221,7 +224,8 @@ TEST_CASE("Match type : compound")
 //------------------------------------------------------------------------------
 TEST_CASE("Match type : lcd")
 {
-    fs_fixture fs(matchtype_fs);
+    TEST_SCOPED(fs_fixture, fs, matchtype_fs);
+    fs.make_current();
 
     lua_state lua;
     lua_match_generator lua_generator(lua);
@@ -251,7 +255,8 @@ TEST_CASE("Match type : lcd")
 //------------------------------------------------------------------------------
 TEST_CASE("Match type : files")
 {
-    fs_fixture fs(matchtype_fs);
+    TEST_SCOPED(fs_fixture, fs, matchtype_fs);
+    fs.make_current();
 
     setting* setting = settings::find("match.translate_slashes");
     setting->set("system");

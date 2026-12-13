@@ -24,7 +24,8 @@ TEST_CASE("Set command.")
         nullptr
     };
 
-    fs_fixture fs;
+    TEST_SCOPED(fs_fixture, fs);
+    fs.make_current();
     env_fixture env(env_desc);
 
     lua_state lua;

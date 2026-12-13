@@ -26,7 +26,8 @@ static const char script[] =
 //------------------------------------------------------------------------------
 TEST_CASE("Select complete")
 {
-    fs_fixture fs;
+    TEST_SCOPED(fs_fixture, fs);
+    fs.make_current();
 
     lua_state lua;
     lua_match_generator lua_generator(lua);

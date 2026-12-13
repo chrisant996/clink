@@ -29,7 +29,8 @@ static const char* dyn_section(const char* section, const char* mode)
 //------------------------------------------------------------------------------
 TEST_CASE("File match generator")
 {
-    fs_fixture fs;
+    TEST_SCOPED(fs_fixture, fs);
+    fs.make_current();
 
     setting* setting = settings::find("match.translate_slashes");
     setting->set("system");
