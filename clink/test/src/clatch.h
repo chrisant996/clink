@@ -7,6 +7,8 @@
 #include <stdlib.h>
 #include <exception>
 #include <functional>
+#include <utility>
+#include <vector>
 
 #include <core/str.h>
 #include <core/os.h>
@@ -140,6 +142,67 @@ struct cleanup
 };
 
 //------------------------------------------------------------------------------
+// Clatch runs a TEST_CASE body once per leaf SECTION.  A test-scoped object is
+// constructed the first time its TEST_SCOPED() line executes, the same object
+// is reused by later passes through the TEST_CASE body, and it is destroyed
+// after the TEST_CASE's last pass.  Objects are destroyed in reverse order of
+// construction.
+struct test_scoped
+{
+    struct holder_base
+    {
+        virtual         ~holder_base() = default;
+    };
+
+    template <typename T>
+    struct holder : public holder_base
+    {
+        template <typename... Args>
+                        holder(Args&&... args) : m_value(std::forward<Args>(args)...) {}
+        T               m_value;
+    };
+
+    template <typename T, typename F>
+    static T& get(const void* key, F&& make)
+    {
+        auto& list = get_list();
+        for (const auto& entry : list)
+        {
+            if (entry.first == key)
+                return static_cast<holder<T>*>(entry.second)->m_value;
+        }
+        holder<T>* h = make();
+        list.emplace_back(key, h);
+        return h->m_value;
+    }
+
+    // The root section is made current so that REQUIRE works in destructors.
+    static void destroy_all(section& root)
+    {
+        section*& outer = section::get_outer_store();
+        section* const prev = outer;
+        outer = &root;
+
+        auto& list = get_list();
+        while (!list.empty())
+        {
+            holder_base* const h = list.back().second;
+            list.pop_back();
+            delete h;
+        }
+
+        outer = prev;
+    }
+
+private:
+    static std::vector<std::pair<const void*, holder_base*>>& get_list()
+    {
+        static std::vector<std::pair<const void*, holder_base*>> s_list;
+        return s_list;
+    }
+};
+
+//------------------------------------------------------------------------------
 inline void list()
 {
     for (test* test = test::get_head(); test != nullptr; test = test->m_next)
@@ -228,6 +291,8 @@ inline bool run(const char* prefix="", int32 times=0)
             caught = true;
             ++fail_count;
         }
+
+        test_scoped::destroy_all(root);
 
         assert_count += root.m_assert_count;
 
@@ -318,6 +383,15 @@ void fail(const char* expr, const char* file, int32 line, callback&& cb)
 #define SECTION(name)\
     static clatch::section CLATCH_IDENT(section);\
     if (clatch::section::scope CLATCH_IDENT(scope) = clatch::section::scope(_clatch_tree_iter, CLATCH_IDENT(section), name))
+
+// Declares `type& name`, referring to an object constructed with the given
+// arguments the first time this line executes in a TEST_CASE, and reused for
+// the rest of the TEST_CASE.  The arguments are only evaluated when the object
+// is constructed.  See clatch::test_scoped.
+#define TEST_SCOPED(type, name, ...)\
+    static const char CLATCH_IDENT(scoped_key) = 0;\
+    type& name = clatch::test_scoped::get<type>(&CLATCH_IDENT(scoped_key), [&]() {\
+        return new clatch::test_scoped::holder<type>(__VA_ARGS__); })
 
 #define MAKE_CLEANUP(lambda)\
     clatch::cleanup CLATCH_IDENT(cleanup)(std::move(lambda));

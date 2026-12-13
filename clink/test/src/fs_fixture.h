@@ -12,6 +12,7 @@ public:
                     fs_fixture(const char** fs=nullptr);
                     ~fs_fixture();
     const char*     get_root() const;
+    void            make_current() const;
 
     static DWORD    get_total_retry_sleep_duration();
 

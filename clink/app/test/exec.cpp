@@ -38,8 +38,10 @@ TEST_CASE("Executable match generation.")
         nullptr,
     };
 
-    fs_fixture path_fs(path_fs_desc);
-    fs_fixture exec_fs(exec_fs_desc);
+    // The tests only read these files, so build them once for all sections.
+    TEST_SCOPED(fs_fixture, path_fs, path_fs_desc);
+    TEST_SCOPED(fs_fixture, exec_fs, exec_fs_desc);
+    exec_fs.make_current();
 
     str<260> path_env_var(path_fs.get_root());
     path::append(path_env_var, "_path");

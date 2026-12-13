@@ -135,3 +135,12 @@ const char* fs_fixture::get_root() const
 {
     return m_root.c_str();
 }
+
+//------------------------------------------------------------------------------
+// The constructor makes the fixture's root the current directory.  When a
+// fixture is shared across multiple passes through a TEST_CASE (TEST_SCOPED),
+// call this at the start of each pass to make the root current again.
+void fs_fixture::make_current() const
+{
+    os::set_current_dir(m_root.c_str());
+}
