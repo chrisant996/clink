@@ -345,6 +345,22 @@ void key_table::clear()
     m_bindings.clear();
 }
 
+void key_table::save_baseline()
+{
+    m_baseline = m_bindings;
+    m_has_baseline = true;
+}
+
+bool key_table::restore_baseline()
+{
+    if (!m_has_baseline)
+        return false;
+
+    // Copy assignment reuses the existing elements' storage where possible.
+    m_bindings = m_baseline;
+    return true;
+}
+
 
 
 binding_handle::operator bool() const noexcept

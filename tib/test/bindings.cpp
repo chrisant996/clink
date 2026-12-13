@@ -6,7 +6,10 @@
 #include "test_util.h"
 #include "tib.h"
 #include "tib_private.h"
+#include <string>
+#include <tuple>
 #include <type_traits>
+#include <vector>
 
 #ifdef _WIN32
 TEST_CASE("Repeated key input")
@@ -96,6 +99,79 @@ TEST_CASE("Adding a key binding moves its sequence storage")
 
     REQUIRE(table.add(std::move(binding)));
     REQUIRE(table.begin()->sequence.c_str() == sequence_storage);
+}
+
+TEST_CASE("Key table baseline")
+{
+    const auto snapshot = [](const tib::key_table& table) {
+        std::vector<std::tuple<std::string, bool, tib::binding_type, std::string>> out;
+        for (const auto& binding : table)
+        {
+            out.emplace_back(std::string(binding.sequence.c_str(), binding.sequence.length()),
+                             binding.pattern, binding.target.get_type(), binding.target.get_text());
+        }
+        return out;
+    };
+
+    tib::key_table table;
+    REQUIRE(!table.has_baseline());
+    REQUIRE(table.add("b", tib::binding_target_func("bee")));
+    REQUIRE(table.add("d", tib::binding_target_func("dee")));
+    REQUIRE(table.add("%#", tib::binding_target_func("number"), true));
+
+    SECTION("Restore without a baseline changes nothing")
+    {
+        const auto before = snapshot(table);
+        REQUIRE(!table.restore_baseline());
+        REQUIRE(snapshot(table) == before);
+    }
+
+    SECTION("Restore discards adds, replacements, and removals")
+    {
+        table.save_baseline();
+        REQUIRE(table.has_baseline());
+        const auto baseline = snapshot(table);
+
+        REQUIRE(table.add("a", tib::binding_target_func("ay")));
+        REQUIRE(table.add("c", tib::binding_target_macro("see")));
+        REQUIRE(table.add("d", tib::binding_target_func("replaced")));
+        REQUIRE(table.remove("b"));
+        REQUIRE(table.add("%s", tib::binding_target_func("insert"), true));
+        REQUIRE(snapshot(table) != baseline);
+
+        REQUIRE(table.restore_baseline());
+        REQUIRE(snapshot(table) == baseline);
+
+        SECTION("Restore is repeatable")
+        {
+            REQUIRE(table.remove("d"));
+            REQUIRE(table.restore_baseline());
+            REQUIRE(snapshot(table) == baseline);
+        }
+    }
+
+    SECTION("Clear does not discard the baseline")
+    {
+        table.save_baseline();
+        const auto baseline = snapshot(table);
+
+        table.clear();
+        REQUIRE(table.begin() == table.end());
+        REQUIRE(table.restore_baseline());
+        REQUIRE(snapshot(table) == baseline);
+    }
+
+    SECTION("Saving again replaces the baseline")
+    {
+        table.save_baseline();
+        REQUIRE(table.add("e", tib::binding_target_func("ee")));
+        table.save_baseline();
+        const auto baseline = snapshot(table);
+
+        REQUIRE(table.remove("e"));
+        REQUIRE(table.restore_baseline());
+        REQUIRE(snapshot(table) == baseline);
+    }
 }
 
 namespace tib {

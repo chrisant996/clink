@@ -108,6 +108,15 @@ public:
     bool                remove(const cstring& sequence, bool pattern=false);
     void                clear();
 
+    // save_baseline() remembers a copy of the current bindings.
+    // restore_baseline() replaces the current bindings with that copy, and
+    // returns false (changing nothing) if no baseline has been saved.  This
+    // lets a host build a table once and then cheaply discard later changes,
+    // instead of rebuilding the table.  clear() does not affect the baseline.
+    void                save_baseline();
+    bool                restore_baseline();
+    bool                has_baseline() const noexcept { return m_has_baseline; }
+
     auto                begin() const noexcept { return m_bindings.cbegin(); }
     auto                end() const noexcept { return m_bindings.cend(); }
     auto                cbegin() const noexcept { return m_bindings.cbegin(); }
@@ -118,6 +127,8 @@ private:
 
 private:
     std::vector<key_binding> m_bindings;
+    std::vector<key_binding> m_baseline;
+    bool                m_has_baseline = false;
 };
 
 // A supplier owns this list and may change its tables while it is registered.
