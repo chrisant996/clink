@@ -26,8 +26,6 @@
 extern "C" {
 #endif
 
-#include <time.h>		/* XXX - for history timestamp code */
-
 #if defined READLINE_LIBRARY
 #  include "rlstdc.h"
 #  include "rltypedefs.h"
@@ -49,146 +47,6 @@ typedef struct _hist_entry {
   char *timestamp;		/* char * rather than time_t for read/write */
   histdata_t data;
 } HIST_ENTRY;
-
-#ifndef HIST_ENTRY_DEFINED
-#  define HIST_ENTRY_DEFINED
-#endif
-
-/* Size of the history-library-managed space in history entry HS. */
-#define HISTENT_BYTES(hs)	(strlen ((hs)->line) + strlen ((hs)->timestamp))
-
-/* A structure used to pass the current state of the history stuff around. */
-typedef struct _hist_state {
-  HIST_ENTRY **entries;		/* Pointer to the entries themselves. */
-  int offset;			/* The location pointer within this array. */
-  int length;			/* Number of elements within this array. */
-  int size;			/* Number of slots allocated to this array. */
-  int flags;
-} HISTORY_STATE;
-
-/* Initialization and state management. */
-
-/* Begin a session in which the history functions might be used.  This
-   just initializes the interactive variables. */
-extern void using_history (void);
-
-/* Return the current HISTORY_STATE of the history. */
-extern HISTORY_STATE *history_get_history_state (void);
-
-/* Set the state of the current history array to STATE. */
-extern void history_set_history_state (HISTORY_STATE *);
-
-/* Manage the history list. */
-
-/* Remove a set of entries from the history list: FIRST to LAST, inclusive */
-extern HIST_ENTRY **remove_history_range (int, int);
-
-/* Allocate a history entry consisting of STRING and TIMESTAMP and return
-   a pointer to it. */
-extern HIST_ENTRY *alloc_history_entry (char *, char *);
-
-/* Copy the history entry H, but not the (opaque) data pointer */
-extern HIST_ENTRY *copy_history_entry (HIST_ENTRY *);
-
-/* Free the history entry H and return any application-specific data
-   associated with it. */
-extern histdata_t free_history_entry (HIST_ENTRY *);
-
-/* Make the history entry at WHICH have LINE and DATA.  This returns
-   the old entry so you can dispose of the data.  In the case of an
-   invalid WHICH, a NULL pointer is returned. */
-extern HIST_ENTRY *replace_history_entry (int, const char *, histdata_t);
-
-/* Clear the history list and start over. */
-#ifdef BUILD_READLINE
-extern void clear_history (void);
-#endif
-
-/* Information about the history list. */
-
-/* Return a NULL terminated array of HIST_ENTRY which is the current input
-   history.  Element 0 of this list is the beginning of time.  If there
-   is no history, return NULL. */
-#ifdef BUILD_READLINE
-extern HIST_ENTRY **history_list (void);
-#endif
-
-/* Returns the number which says what history element we are now
-   looking at.  */
-#ifdef BUILD_READLINE
-extern int where_history (void);
-#endif
-  
-/* Return the history entry at the current position, as determined by
-   history_offset.  If there is no entry there, return a NULL pointer. */
-#ifdef BUILD_READLINE
-extern HIST_ENTRY *current_history (void);
-#endif
-
-/* Moving around the history list. */
-
-/* Set the position in the history list to POS. */
-#ifdef BUILD_READLINE
-extern int history_set_pos (int);
-#endif
-
-/* Back up history_offset to the previous history entry, and return
-   a pointer to that entry.  If there is no previous entry, return
-   a NULL pointer. */
-extern HIST_ENTRY *previous_history (void);
-
-/* Move history_offset forward to the next item in the input_history,
-   and return the a pointer to that entry.  If there is no next entry,
-   return a NULL pointer. */
-extern HIST_ENTRY *next_history (void);
-
-/* Searching the history list. */
-
-/* Search the history for STRING, starting at history_offset.
-   If DIRECTION < 0, then the search is through previous entries,
-   else through subsequent.  If the string is found, then
-   current_history () is the history entry, and the value of this function
-   is the offset in the line of that history entry that the string was
-   found in.  Otherwise, nothing is changed, and a -1 is returned. */
-extern int history_search (const char *, int);
-
-/* Search the history for STRING, starting at history_offset.
-   The search is anchored: matching lines must begin with string.
-   DIRECTION is as in history_search(). */
-extern int history_search_prefix (const char *, int);
-
-/* Search for STRING in the history list, starting at POS, an
-   absolute index into the list.  DIR, if negative, says to search
-   backwards from POS, else forwards.
-   Returns the absolute index of the history element where STRING
-   was found, or -1 otherwise. */
-extern int history_search_pos (const char *, int, int);
-
-/* Managing the history file. */
-
-/* Add the contents of FILENAME to the history list, a line at a time.
-   If FILENAME is NULL, then read from ~/.history.  Returns 0 if
-   successful, or errno if not. */
-extern int read_history (const char *);
-
-/* Read a range of lines from FILENAME, adding them to the history list.
-   Start reading at the FROM'th line and end at the TO'th.  If FROM
-   is zero, start at the beginning.  If TO is less than FROM, read
-   until the end of the file.  If FILENAME is NULL, then read from
-   ~/.history.  Returns 0 if successful, or errno if not. */
-extern int read_history_range (const char *, int, int);
-
-/* Write the current history to FILENAME.  If FILENAME is NULL,
-   then write the history list to ~/.history.  Values returned
-   are as in read_history ().  */
-extern int write_history (const char *);
-
-/* Append NELEMENT entries to FILENAME.  The entries appended are from
-   the end of the list minus NELEMENTs up to the end of the list. */
-extern int append_history (int, const char *);
-
-/* Truncate the history file, leaving only the last NLINES lines. */
-extern int history_truncate_file (const char *, int);
 
 /* History expansion. */
 
@@ -224,15 +82,6 @@ extern char *get_history_event (const char *, int *, int);
 extern char **history_tokenize (const char *);
 
 /* Exported history variables. */
-#ifdef BUILD_READLINE
-extern int history_base;
-extern int history_length;
-extern int history_offset;
-#endif
-
-extern int history_lines_read_from_file;
-extern int history_lines_written_to_file;
-
 extern char history_expansion_char;
 extern char history_subst_char;
 extern char *history_word_delimiters;
@@ -256,26 +105,16 @@ extern void save_history_expansion_state (void);
 extern void restore_history_expansion_state (void);
 
 extern int history_return_expansions;
-extern int history_search_time_limit;
 /* end_clink_change */
 
 extern int history_quotes_inhibit_expansion;
 extern int history_quoting_state;
-
-extern int history_write_timestamps;
 
 /* begin_clink_change */
 /* The next prev-history type of command should use the current history entry
    rather than moving to the previous entry. */
 extern int history_prev_use_curr;
 /* end_clink_change */
-
-/* These two are undocumented; the second is reserved for future use */
-extern int history_multiline_entries;
-extern int history_file_version;
-
-/* Backwards compatibility */
-extern int max_input_history;
 
 /* If set, this function is called to decide whether or not a particular
    history expansion should be treated as a special case for the calling

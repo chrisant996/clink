@@ -73,18 +73,8 @@
 /* Possible definitions for history starting point specification. */
 #define NON_ANCHORED_SEARCH	0
 #define ANCHORED_SEARCH		0x01
-#define PATTERN_SEARCH		0x02
-#define CASEFOLD_SEARCH		0x04
-
-/* Possible definitions for what style of writing the history file we want. */
-#define HISTORY_APPEND 0
-#define HISTORY_OVERWRITE 1
 
 /* internal extern function declarations used by other parts of the library */
-
-/* histsearch.c */
-extern int _hs_history_patsearch (const char *, int, int, int);
-extern int _hs_history_search (const char *, int, int, int);
 
 /* begin_clink_change */
 typedef struct {
@@ -97,13 +87,5 @@ typedef struct {
 } history_event_lookup_cache_t;
 extern history_event_lookup_cache_t history_event_lookup_cache;
 /* end_clink_change */
-
-/* history.c */
-extern void _hs_replace_history_data (int, histdata_t *, histdata_t *);
-extern int _hs_search_history_data (histdata_t *);
-extern int _hs_at_end_of_history (void);
-
-/* histfile.c */
-extern void _hs_append_history_line (int, const char *);
 
 #endif /* !_HISTLIB_H_ */

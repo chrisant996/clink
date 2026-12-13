@@ -227,6 +227,11 @@ static HIST_ENTRY* history_get (int index)
   s_tmp.data = 0;       // histexpand doesn't need this.
   return &s_tmp;
 }
+
+static HIST_ENTRY* current_history (void)
+{
+  return history_get (get_history_base () + get_history_offset ());
+}
 /* end_clink_change */
 
 /* Return the event specified at TEXT + OFFSET modifying OFFSET to
@@ -423,9 +428,8 @@ get_history_event (const char *string, int *caller_index, int delimiting_quote)
 	{
 /* begin_clink_change */
 return_found_event:
-	  //entry = current_history ();
-	  entry = history_get (history_base + history_offset);
 /* end_clink_change */
+	  entry = current_history ();
 	  if (entry == 0)
 	    FAIL_SEARCH ();
 /* begin_clink_change */

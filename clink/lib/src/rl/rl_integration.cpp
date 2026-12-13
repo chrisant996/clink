@@ -50,6 +50,14 @@ extern "C" int _rl_history_preserve_point = 0;
 /* Saved target point for when _rl_history_preserve_point is set.  Special
    value of -1 means that point is at the end of the line. */
 extern "C" int _rl_history_saved_point = -1;
+
+/* The next prev-history type of command should use the current history entry
+   rather than moving to the previous entry. */
+extern "C" int history_prev_use_curr = 0;
+
+/* The list of alternate characters that can delimit a history search
+   string. */
+extern "C" char *history_search_delimiter_chars = nullptr;
 #endif
 
 //------------------------------------------------------------------------------

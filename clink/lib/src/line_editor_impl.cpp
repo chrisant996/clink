@@ -19,6 +19,7 @@
 #include "suggestions.h"
 #include "recognizer.h"
 #include "hinter.h"
+#include "history_list.h"
 #include "rl/rl_vi_mode.h"
 
 #ifdef DEBUG
@@ -160,7 +161,8 @@ static void calc_history_expansions(const line_buffer& buffer, history_expansion
 
         // Reset history offset so expansion is always relative to the end of
         // the history list.
-        using_history();
+        history_list* histlist = history_list::get();
+        histlist->reset_cursor();
 
         // Perform history expansion.
         char* output = nullptr;

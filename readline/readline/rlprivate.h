@@ -162,16 +162,6 @@ extern void _rl_refresh_line (void);
 #define BRACK_PASTE_INIT	"\033[?2004h"
 #define BRACK_PASTE_FINI	"\033[?2004l\r"
 
-/* misc.c */
-extern void _rl_start_using_history (void);
-#if defined (HIST_ENTRY_DEFINED)
-extern HIST_ENTRY *_rl_alloc_saved_line (void);
-extern void _rl_free_saved_line (HIST_ENTRY *);
-extern void _rl_unsave_line (HIST_ENTRY *);
-#endif
-extern int _rl_free_saved_history_line (void);
-extern int _rl_maybe_replace_line (int);
-
 /* parens.c */
 extern void _rl_enable_paren_matching (int);
 
@@ -194,12 +184,6 @@ extern int _rl_null_function (int, int);
 extern char *_rl_strindex (const char *, const char *);
 extern int _rl_strcaseeqn (const char *, const char *, size_t, int);
 extern int _rl_qsort_string_compare (char **, char **);
-
-/* Use HS_HISTORY_VERSION as the sentinel to see if we've included history.h
-   and so can use HIST_ENTRY */
-#if defined (HS_HISTORY_VERSION)
-extern void _rl_free_history_entry (HIST_ENTRY *);
-#endif
 
 /*************************************************************************
  * Undocumented private variables					 *

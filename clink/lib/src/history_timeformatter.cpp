@@ -7,6 +7,8 @@
 #include <core/settings.h>
 #include <terminal/ecma48_iter.h>
 
+#include <time.h>
+
 #include <new>
 extern "C" {
 #include <readline/history.h>

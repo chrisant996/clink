@@ -18,7 +18,6 @@
 #include <readline/readline.h>
 #include <readline/rlprivate.h>
 #include <readline/posixstat.h>
-#include <readline/posixtime.h>
 
 #define sizeof_array(x) (sizeof(x) / sizeof(x[0]))
 
