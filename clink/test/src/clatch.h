@@ -302,7 +302,7 @@ inline bool run(const char* prefix="", int32 times=0)
             if (times)
             {
                 const uint32 elapsed = uint32((os::clock() - clock) * 1000);
-                const char* time_color = (elapsed >= 500) ? colors::get_warning() : colors:: get_normal();
+                const char* time_color = (elapsed >= 300) ? colors::get_warning() : colors:: get_normal();
                 printf("%s%5u ms%s ", time_color, elapsed, colors::get_normal());
             }
             printf("\n");
