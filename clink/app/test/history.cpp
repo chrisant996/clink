@@ -52,12 +52,12 @@ struct test_history_db
     }
 
     template<size_t N>
-    test_history_db(const char* (&history_lines)[N])
+    test_history_db(const char* (&history_lines)[N], bool apply_dupe_mode=true)
     : history_db(::get_history_path(), app_context::get()->get_id(), true/*use_master_bank*/)
     {
         initialise();
         for (const char* line : history_lines)
-            add(line);
+            add(line, apply_dupe_mode);
         load_history_list();
     }
 
@@ -1055,37 +1055,56 @@ TEST_CASE("history entries have separate undo histories")
 //------------------------------------------------------------------------------
 TEST_CASE("history list incremental search")
 {
-    const char* empty_fs[] = { nullptr };
-    fs_fixture fs(empty_fs);
+    static const char* empty_fs[] = { nullptr };
+    TEST_SCOPED(fs_fixture, fs, empty_fs);
+    fs.make_current();
     static const char* env_desc[] = { "=clink.id", "493", nullptr };
-    env_fixture env(env_desc);
+    TEST_SCOPED(env_fixture, env, env_desc);
     app_context::desc context_desc;
     context_desc.inherit_id = true;
     str_base(context_desc.state_dir).copy(fs.get_root());
-    app_context context(context_desc);
+    TEST_SCOPED(app_context, context, context_desc);
 
+    // The history is shared by all sections, so sections must not modify it.
     static const char* history_lines[] = {
+        "caf\xc3\xa9" " extra",
+        "one\ttwo",
+        "one\x07\x1b" "two",
+        "arg123 tail",
         "first arg",
+        "second arg arg",
         "unrelated middle",
         "second arg arg",
         "unrelated latest",
     };
-    test_history_db history(history_lines);
+    enum { idx_arg123 = 3, idx_first, idx_dupe, idx_middle, idx_second, idx_latest };
+    TEST_SCOPED(test_history_db, history, history_lines, false/*apply_dupe_mode*/);
+
     line_editor_tester tester;
     REQUIRE(tester.get_editor()->update());
     auto* list = history_list::get();
 
+    // Each pass starts a new input line at the end of the shared history.
+    list->reset_cursor();
+    REQUIRE(list->length() == sizeof_array(history_lines));
+    for (int32 i = 0; i < list->length(); ++i)
+    {
+        REQUIRE(strcmp(list->get_line(i, history_text::original), history_lines[i]) == 0);
+        REQUIRE(!list->is_modified(i));
+    }
+
     SECTION("Needle updates the match and marked region immediately")
     {
         tester.feed_input(CTRL_R "arg");
-        REQUIRE(g_tib->get_text() == history_lines[2]);
+        REQUIRE(g_tib->get_text() == history_lines[idx_second]);
         REQUIRE(g_tib->get_caret() == 11);
         REQUIRE(g_tib->get_mark() == 14);
         tester.feed_input(CTRL_R);
         REQUIRE(g_tib->get_caret() == 7);
-        REQUIRE(list->get_index() == 2);
+        REQUIRE(list->get_index() == idx_second);
         tester.feed_input(CTRL_R);
-        REQUIRE(g_tib->get_text() == history_lines[0]);
+        REQUIRE(g_tib->get_text() == history_lines[idx_first]);
+        REQUIRE(list->get_index() == idx_first);
         REQUIRE(g_tib->get_caret() == 6);
     }
 
@@ -1114,7 +1133,7 @@ TEST_CASE("history list incremental search")
         REQUIRE(g_tib->get_caret() == 7);
         tester.feed_input("\x13");
         REQUIRE(g_tib->get_caret() == 11);
-        REQUIRE(list->get_index() == 2);
+        REQUIRE(list->get_index() == idx_second);
     }
 
     SECTION("Changing direction retains the current match before advancing")
@@ -1135,25 +1154,25 @@ TEST_CASE("history list incremental search")
         int32 end;
         int32 found;
 
-        found = searcher.search(*list, 2, 1, begin, end);
-        REQUIRE(found == 2);
+        found = searcher.search(*list, idx_second, 1, begin, end);
+        REQUIRE(found == idx_second);
         REQUIRE(begin == 7);
 
         found = searcher.search(*list, found, 1, begin, end, true);
-        REQUIRE(found == 2);
+        REQUIRE(found == idx_second);
         REQUIRE(begin == 11);
         found = searcher.search(*list, found, -1, begin, end, false);
-        REQUIRE(found == 2);
+        REQUIRE(found == idx_second);
         REQUIRE(begin == 11);
         found = searcher.search(*list, found, -1, begin, end, true);
-        REQUIRE(found == 2);
+        REQUIRE(found == idx_second);
         REQUIRE(begin == 7);
 
         // Refining the needle retains the last match position, even if the
         // displayed caret is elsewhere.
         searcher.init(*list, "arg ", 14, history_search_mode::incremental, false/*start_new*/);
         found = searcher.search(*list, found, -1, begin, end);
-        REQUIRE(found == 2);
+        REQUIRE(found == idx_second);
         REQUIRE(begin == 7);
         REQUIRE(end == 11);
 
@@ -1175,13 +1194,13 @@ TEST_CASE("history list incremental search")
 
         // Empty non-incremental searches still fail.
         searcher.init(*list, "", 0, history_search_mode::noninc);
-        REQUIRE(searcher.search(*list, 2, -1, begin, end) == -1);
+        REQUIRE(searcher.search(*list, idx_second, -1, begin, end) == -1);
 
         // A non-incremental search advances to another entry before matching.
         searcher.init(*list, "arg", 0, history_search_mode::noninc);
-        found = searcher.search(*list, 2, -1, begin, end);
-        REQUIRE(found == 0);
-        REQUIRE(begin == 6);
+        found = searcher.search(*list, idx_second, -1, begin, end);
+        REQUIRE(found == idx_dupe);
+        REQUIRE(begin == 11);
     }
 
     SECTION("Incremental search starts at the original caret")
@@ -1212,53 +1231,6 @@ TEST_CASE("history list incremental search")
         REQUIRE(g_tib->get_mark() == 11);
     }
 
-    SECTION("Backspacing to an empty needle collapses the match at its start")
-    {
-        str<> previous(rl_variable_value("history-point-at-end-of-substring-search"));
-        MAKE_CLEANUP([&]() { rl_variable_bind("history-point-at-end-of-substring-search", previous.c_str()); });
-        list->clear();
-        REQUIRE(list->add_history("before switch after"));
-        const struct {
-            bool point_at_end;
-            bool reverse;
-        } cases[] = {
-            { false, true },
-            { true,  true },
-            { false, false },
-            { true,  false },
-        };
-        for (const auto& entry : cases)
-        {
-            REQUIRE(rl_variable_bind("history-point-at-end-of-substring-search", entry.point_at_end ? "on" : "off") == 0);
-            const char* command = entry.reverse ? CTRL_R : "\x13";
-            // Start a new input line, which reverts the entry edited by the
-            // previous case.
-            reset_tib();
-            list->reset_cursor();
-            if (!entry.reverse)
-                tester.feed_input(CTRL_P CTRL_A);
-            tester.feed_input(command);
-            tester.feed_input("switch\x08\x08\x08\x08\x08");
-            REQUIRE(g_tib->get_caret() == (entry.point_at_end ? 8 : 7));
-
-            // Repeating cannot find another occurrence.  Emptying the needle
-            // must still use the retained match start after that failure.
-            tester.feed_input(command);
-            tester.feed_input("\x08");
-            REQUIRE(g_tib->get_text() == "before switch after");
-            REQUIRE(list->get_index() == 0);
-            REQUIRE(g_tib->get_caret() == 7);
-            REQUIRE(g_tib->get_mark() == 7);
-            REQUIRE(!g_tib->is_mark_active());
-
-            // New needle input continues from the same position.
-            tester.feed_input("switch");
-            REQUIRE(g_tib->get_caret() == (entry.point_at_end ? 13 : 7));
-            tester.feed_input("\n" CTRL_E "\x15");
-            REQUIRE(g_tib->get_text().empty());
-        }
-    }
-
     SECTION("Emptying a needle that never matched retains the original caret")
     {
         str<> previous(rl_variable_value("history-point-at-end-of-substring-search"));
@@ -1278,7 +1250,7 @@ TEST_CASE("history list incremental search")
     SECTION("Failure keeps the last match and backspace recovers")
     {
         tester.feed_input(CTRL_R "argZ");
-        REQUIRE(g_tib->get_text() == history_lines[2]);
+        REQUIRE(g_tib->get_text() == history_lines[idx_second]);
         REQUIRE(g_tib->get_caret() == 11);
         REQUIRE(!g_tib->is_mark_active());
         tester.feed_input("\x08" CTRL_R);
@@ -1303,7 +1275,7 @@ TEST_CASE("history list incremental search")
     {
         tester.feed_input(CTRL_P CTRL_E " edited" CTRL_R "arg\x07");
         REQUIRE(g_tib->get_text() == "unrelated latest edited");
-        REQUIRE(list->get_index() == 3);
+        REQUIRE(list->get_index() == idx_latest);
 
         // The entry's undo history is restored too.
         REQUIRE(list->is_live_modified());
@@ -1346,7 +1318,7 @@ TEST_CASE("history list incremental search")
     SECTION("Repeated empty needle recalls the last search")
     {
         tester.feed_input(CTRL_R "middle\n" CTRL_E CTRL_R CTRL_R);
-        REQUIRE(g_tib->get_text() == history_lines[1]);
+        REQUIRE(g_tib->get_text() == history_lines[idx_middle]);
         REQUIRE(g_tib->get_caret() == 10);
         REQUIRE(g_tib->get_mark() == 16);
     }
@@ -1354,7 +1326,7 @@ TEST_CASE("history list incremental search")
     SECTION("Word yank extends the needle from the match")
     {
         tester.feed_input(CTRL_R "mi\x17");
-        REQUIRE(g_tib->get_text() == history_lines[1]);
+        REQUIRE(g_tib->get_text() == history_lines[idx_middle]);
         REQUIRE(g_tib->get_mark() == 16);
     }
 
@@ -1435,30 +1407,27 @@ TEST_CASE("history list incremental search")
     SECTION("Forward search stops at the end of stored history")
     {
         tester.feed_input("draft arg" CTRL_R "arg" "\x13\x13");
-        REQUIRE(g_tib->get_text() == history_lines[2]);
-        REQUIRE(list->get_index() == 2);
+        REQUIRE(g_tib->get_text() == history_lines[idx_second]);
+        REQUIRE(list->get_index() == idx_second);
     }
 
     SECTION("Negative argument reverses the initial search direction")
     {
-        tester.feed_input(CTRL_P CTRL_P CTRL_P CTRL_P CTRL_A ESC "-1" CTRL_R "arg");
-        REQUIRE(g_tib->get_text() == history_lines[0]);
+        tester.feed_input(CTRL_P CTRL_P CTRL_P CTRL_P CTRL_P CTRL_A ESC "-1" CTRL_R "arg");
+        REQUIRE(g_tib->get_text() == history_lines[idx_first]);
+        REQUIRE(list->get_index() == idx_first);
         REQUIRE(g_tib->get_caret() == 6);
     }
 
     SECTION("Unicode input and backspace preserve character boundaries")
     {
-        REQUIRE(list->add_history("caf\xc3\xa9"));
-        list->reset_cursor();
         tester.feed_input(CTRL_R "caf\xc3\xa9\x08");
-        REQUIRE(g_tib->get_text() == "caf\xc3\xa9");
+        REQUIRE(g_tib->get_text() == "caf\xc3\xa9" " extra");
         REQUIRE(g_tib->get_mark() == 3);
     }
 
     SECTION("Quoted input includes a control character in the needle")
     {
-        REQUIRE(list->add_history("one\ttwo"));
-        list->reset_cursor();
         tester.feed_input(CTRL_R "one\x16\t");
         REQUIRE(g_tib->get_text() == "one\ttwo");
         REQUIRE(g_tib->get_mark() == 4);
@@ -1466,8 +1435,6 @@ TEST_CASE("history list incremental search")
 
     SECTION("Unicode typing updates the search needle")
     {
-        REQUIRE(list->add_history("caf\xc3\xa9" " extra"));
-        list->reset_cursor();
         tester.feed_input(CTRL_R "caf\xc3\xa9");
         REQUIRE(g_tib->get_text() == "caf\xc3\xa9" " extra");
         REQUIRE(g_tib->get_caret() == 0);
@@ -1479,17 +1446,13 @@ TEST_CASE("history list incremental search")
 
     SECTION("Quoted Unicode is collected before searching")
     {
-        REQUIRE(list->add_history("caf\xc3\xa9"));
-        list->reset_cursor();
         tester.feed_input(CTRL_R "caf\x16\xc3\xa9");
-        REQUIRE(g_tib->get_text() == "caf\xc3\xa9");
+        REQUIRE(g_tib->get_text() == "caf\xc3\xa9" " extra");
         REQUIRE(g_tib->get_mark() == 5);
     }
 
     SECTION("Quoted abort and Escape are literal search input")
     {
-        REQUIRE(list->add_history("one\x07\x1b" "two"));
-        list->reset_cursor();
         tester.feed_input(CTRL_R "one\x16\x07\x16");
         tester.feed_input(get_bindable_esc());
         REQUIRE(g_tib->get_text() == "one\x07\x1b" "two");
@@ -1501,19 +1464,9 @@ TEST_CASE("history list incremental search")
 
     SECTION("Identical history lines are skipped on repeat")
     {
-        REQUIRE(list->add_history(history_lines[2]));
-        list->reset_cursor();
         tester.feed_input(CTRL_R "arg" CTRL_R CTRL_R);
-        REQUIRE(g_tib->get_text() == history_lines[0]);
-    }
-
-    SECTION("Empty history leaves the input unchanged")
-    {
-        list->clear();
-        tester.feed_input("draft arg" CTRL_R "arg\x08\x08\x08");
-        REQUIRE(g_tib->get_text() == "draft arg");
-        REQUIRE(g_tib->get_caret() == g_tib->get_length());
-        REQUIRE(!g_tib->is_mark_active());
+        REQUIRE(g_tib->get_text() == history_lines[idx_first]);
+        REQUIRE(list->get_index() == idx_first);
     }
 
     SECTION("Search respects the case folding setting")
@@ -1526,7 +1479,7 @@ TEST_CASE("history list incremental search")
         tester.feed_input("\x07");
         REQUIRE(rl_variable_bind("search-ignore-case", "on") == 0);
         tester.feed_input(CTRL_R "ARG");
-        REQUIRE(g_tib->get_text() == history_lines[2]);
+        REQUIRE(g_tib->get_text() == history_lines[idx_second]);
         REQUIRE(g_tib->get_caret() == 11);
     }
 
@@ -1538,8 +1491,6 @@ TEST_CASE("history list incremental search")
         fuzzy->get(previous);
         MAKE_CLEANUP([&]() { fuzzy->set(previous.c_str()); });
         REQUIRE(fuzzy->set("true"));
-        REQUIRE(list->add_history("caf\xc3\xa9" " extra"));
-        list->reset_cursor();
         tester.feed_input(CTRL_R "cafe");
         REQUIRE(g_tib->get_caret() == 0);
         REQUIRE(g_tib->get_mark() == 5);
@@ -1560,9 +1511,11 @@ TEST_CASE("history list incremental search")
 
     SECTION("Word yank uses native word boundaries")
     {
-        REQUIRE(list->add_history("arg123 tail"));
-        list->reset_cursor();
-        tester.feed_input(CTRL_R "ar\x17");
+        // The "ar" needle also matches the "arg" words in newer entries.
+        tester.feed_input(CTRL_R "ar" CTRL_R CTRL_R CTRL_R);
+        REQUIRE(list->get_index() == idx_arg123);
+        tester.feed_input("\x17");
+        REQUIRE(g_tib->get_caret() == 0);
         REQUIRE(g_tib->get_mark() == 6);
     }
 
@@ -1576,13 +1529,11 @@ TEST_CASE("history list incremental search")
         REQUIRE(resolved.dispatch());
         REQUIRE(!handle);
         REQUIRE(g_tib->is_done());
-        REQUIRE(g_tib->get_text() == history_lines[2]);
+        REQUIRE(g_tib->get_text() == history_lines[idx_second]);
     }
 
     SECTION("Quoted needle input records and plays back in keyboard macros")
     {
-        REQUIRE(list->add_history("one\ttwo"));
-        list->reset_cursor();
         tester.feed_input("\x18" "(");
         const auto recorder = g_terminal->get_macro_recorder_if_recording();
         REQUIRE(recorder);
@@ -1606,8 +1557,83 @@ TEST_CASE("history list incremental search")
         REQUIRE(!recorder->is_recording_kbd_macro());
         REQUIRE(recorder->get_last_kbd_macro() == CTRL_R "arg\n");
         tester.feed_input(CTRL_E "\x18" "e");
-        REQUIRE(g_tib->get_text() == history_lines[2]);
+        REQUIRE(g_tib->get_text() == history_lines[idx_second]);
         REQUIRE(g_tib->get_caret() == 11);
+    }
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("history list incremental search (empty)")
+{
+    const char* empty_fs[] = { nullptr };
+    fs_fixture fs(empty_fs);
+    static const char* env_desc[] = { "=clink.id", "493", nullptr };
+    env_fixture env(env_desc);
+    app_context::desc context_desc;
+    context_desc.inherit_id = true;
+    str_base(context_desc.state_dir).copy(fs.get_root());
+    app_context context(context_desc);
+
+    test_history_db history;
+    history.load_history_list();
+    line_editor_tester tester;
+    REQUIRE(tester.get_editor()->update());
+    auto* list = history_list::get();
+    REQUIRE(list->length() == 0);
+
+    SECTION("Backspacing to an empty needle collapses the match at its start")
+    {
+        str<> previous(rl_variable_value("history-point-at-end-of-substring-search"));
+        MAKE_CLEANUP([&]() { rl_variable_bind("history-point-at-end-of-substring-search", previous.c_str()); });
+        REQUIRE(history.add("before switch after"));
+        REQUIRE(list->length() == 1);
+        const struct {
+            bool point_at_end;
+            bool reverse;
+        } cases[] = {
+            { false, true },
+            { true,  true },
+            { false, false },
+            { true,  false },
+        };
+        for (const auto& entry : cases)
+        {
+            REQUIRE(rl_variable_bind("history-point-at-end-of-substring-search", entry.point_at_end ? "on" : "off") == 0);
+            const char* command = entry.reverse ? CTRL_R : "\x13";
+            // Start a new input line, which reverts the entry edited by the
+            // previous case.
+            reset_tib();
+            list->reset_cursor();
+            if (!entry.reverse)
+                tester.feed_input(CTRL_P CTRL_A);
+            tester.feed_input(command);
+            tester.feed_input("switch\x08\x08\x08\x08\x08");
+            REQUIRE(g_tib->get_caret() == (entry.point_at_end ? 8 : 7));
+
+            // Repeating cannot find another occurrence.  Emptying the needle
+            // must still use the retained match start after that failure.
+            tester.feed_input(command);
+            tester.feed_input("\x08");
+            REQUIRE(g_tib->get_text() == "before switch after");
+            REQUIRE(list->get_index() == 0);
+            REQUIRE(g_tib->get_caret() == 7);
+            REQUIRE(g_tib->get_mark() == 7);
+            REQUIRE(!g_tib->is_mark_active());
+
+            // New needle input continues from the same position.
+            tester.feed_input("switch");
+            REQUIRE(g_tib->get_caret() == (entry.point_at_end ? 13 : 7));
+            tester.feed_input("\n" CTRL_E "\x15");
+            REQUIRE(g_tib->get_text().empty());
+        }
+    }
+
+    SECTION("Empty history leaves the input unchanged")
+    {
+        tester.feed_input("draft arg" CTRL_R "arg\x08\x08\x08");
+        REQUIRE(g_tib->get_text() == "draft arg");
+        REQUIRE(g_tib->get_caret() == g_tib->get_length());
+        REQUIRE(!g_tib->is_mark_active());
     }
 }
 
