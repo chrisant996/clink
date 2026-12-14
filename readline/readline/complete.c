@@ -958,47 +958,6 @@ stat_char (const char *filename, char match_type)
 }
 #endif /* VISIBLE_STATS */
 
-#if defined (COLOR_SUPPORT)
-/* begin_clink_change */
-#if !defined (EXTERNAL_COLOR_SUPPORT)
-/* end_clink_change */
-static int
-/* begin_clink_change */
-//colored_stat_start (const char *filename)
-colored_stat_start (const char *filename, unsigned char match_type)
-/* end_clink_change */
-{
-  _rl_set_normal_color ();
-/* begin_clink_change */
-  //return (_rl_print_color_indicator (filename));
-  return (_rl_print_color_indicator (filename, match_type));
-/* end_clink_change */
-}
-
-static void
-colored_stat_end (void)
-{
-  _rl_prep_non_filename_text ();
-  _rl_put_indicator (&_rl_color_indicator[C_CLR_TO_EOL]);
-}
-
-static int
-colored_prefix_start (void)
-{
-  _rl_set_normal_color ();
-  return (_rl_print_prefix_color ());
-}
-
-static void
-colored_prefix_end (void)
-{
-  colored_stat_end ();		/* for now */
-}
-/* begin_clink_change */
-#endif // !EXTERNAL_COLOR_SUPPORT
-/* end_clink_change */
-#endif
-
 /* Return the portion of PATHNAME that should be output when listing
    possible completions.  If we are hacking filename completion, we
    are only interested in the basename, the portion following the
@@ -3443,65 +3402,4 @@ int __stat_char (const char *filename, char match_type)
 {
   return stat_char (filename, match_type);
 }
-/* end_clink_change */
-
-/* This implements a protocol to export completions to another process or
-   calling application via rl_outstream.
-
-   MATCHES are the possible completions for TEXT, which is the text between
-   START and END in rl_complete_line_buffer.
-
-   We print:
-   	N - the number of matches
-   	T - the word being completed
-   	S:E - the start and end offsets of T in rl_complete_line_buffer
-   	then each match, one per line
-
-  If there are no matches, MATCHES is NULL, N will be 0, and there will be
-  no output after S:E.
-
-  Since MATCHES[0] can be empty if there is no common prefix of the elements
-  of MATCHES, applications should be prepared to deal with an empty line
-  preceding the matches.
-*/
-
-/* begin_clink_change */
-#ifdef INCLUDE_EXPORT_COMPLETIONS
-/* end_clink_change */
-static void
-_rl_export_completions (char **matches, char *text, int start, int end)
-{
-  size_t len, i;
-
-  len = vector_len (matches);
-
-  if (RL_ISSTATE (RL_STATE_TERMPREPPED))
-    fprintf (rl_outstream, "\r\n");
-  fprintf (rl_outstream, "%zd\n", len);
-  fprintf (rl_outstream, "%s\n", text);
-  fprintf (rl_outstream, "%d:%d\n", start, end);	/* : because it's not a radix character */
-  for (i = 0; i < len; i++)
-    {
-      print_filename (matches[i], matches[i], 0);
-      fprintf (rl_outstream, "\n");
-    }
-  fflush (rl_outstream);
-}
-
-int
-rl_export_completions (int count, int key)
-{
-  rl_complete_internal ('$');
-
-  /* Clear the line buffer, currently requires a count argument. */
-  if (count > 1)
-    {
-      rl_complete_delete_text (0, rl_complete_end);		/* undoable */
-      rl_set_complete_point (rl_set_complete_mark (0));
-    }
-
-  return 0;
-}
-/* begin_clink_change */
-#endif
 /* end_clink_change */

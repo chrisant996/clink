@@ -117,20 +117,7 @@ extern void rl_set_screen_size (int, int);
 extern void rl_get_screen_size (int *, int *);
 extern void rl_reset_screen_size (void);
 
-extern char *rl_get_termcap (const char *);
 extern void rl_reparse_colors (void);
-
-/* Readline signal handling, from signals.c */
-extern int rl_set_signals (void);
-extern int rl_clear_signals (void);
-extern void rl_cleanup_after_signal (void);
-extern void rl_reset_after_signal (void);
-extern void rl_free_line_state (void);
-
-extern int rl_pending_signal (void);
-extern void rl_check_signals (void);
-
-extern void rl_echo_signal_char (int); 
 
 extern int rl_set_paren_blink_timeout (int);
 
@@ -166,9 +153,6 @@ extern int rl_need_match_quoting (const char *match, const char *quotable_match)
 extern const char *rl_library_version;		/* e.g., "4.2" */
 extern int rl_readline_version;			/* e.g., 0x0402 */
 
-/* True if this is real GNU readline. */
-extern int rl_gnu_readline_p;
-
 /* begin_clink_change */
 /* Init file to load as defaults, before loading the user's init file. */
 extern const char *_rl_default_init_file;
@@ -200,17 +184,6 @@ extern int rl_end;
 /* The mark, or saved cursor position. */
 extern int rl_mark;
 
-/* Flag to indicate that readline has finished with the current input
-   line and should return it. */
-extern int rl_done;
-
-/* Flag to indicate that readline has read an EOF character or read has
-   returned 0 or error, and is returning a NULL line as a result. */
-extern int rl_eof_found;
-
-/* If set to a character value, that will be the next keystroke read. */
-extern int rl_pending_input;
-
 /* Non-zero if we called this function from _rl_dispatch().  It's present
    so functions can find out whether they were called from a key binding
    or directly from an application. */
@@ -237,9 +210,6 @@ extern FILE *rl_outstream;
    greater precedence than values fetched from the kernel when computing the
    screen dimensions. */
 extern int rl_prefer_env_winsize;
-
-/* The address of a function to call if a read is interrupted by a signal. */
-extern rl_hook_func_t *rl_signal_event_hook;
 
 /* begin_clink_change */
 /* If non-zero, adds backslash as a path separator. */

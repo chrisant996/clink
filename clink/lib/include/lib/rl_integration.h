@@ -130,5 +130,14 @@ int32 keymap_name_to_table(const char* name);
 tib::resolved_binding lookup_keyseq_in_table(binding_table table, const char* keyseq, size_t len);
 
 //------------------------------------------------------------------------------
+// extern uint32 g_ambiguous_keyseq_timeout;
+#define g_ambiguous_keyseq_timeout _rl_keyseq_timeout
+extern "C" int g_ambiguous_keyseq_timeout;
+extern "C" int _rl_enable_keypad;
+extern "C" int _rl_enable_meta;
+extern "C" int _rl_meta_flag;
+extern "C" int _rl_output_meta_chars;
+
+//------------------------------------------------------------------------------
 extern "C" char *rl_variable_value (const char *);
 extern "C" int rl_variable_bind (const char *, const char *);

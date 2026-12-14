@@ -17,7 +17,10 @@
 
 extern setting_bool g_debug_log_terminal;
 
-uint32 g_ambiguous_keyseq_timeout = 500;
+// uint32 g_ambiguous_keyseq_timeout = 500;
+#define g_ambiguous_keyseq_timeout _rl_keyseq_timeout
+extern "C" int g_ambiguous_keyseq_timeout = 500;
+
 bool g_debug_log_input_pipeline = false;
 
 #ifdef _MSC_VER

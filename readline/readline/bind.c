@@ -1528,7 +1528,7 @@ static const struct {
 /* end_clink_change */
   { "completion-ignore-case",	&_rl_completion_case_fold,	0 },
   { "completion-map-case",	&_rl_completion_case_map,	0 },
-//   { "convert-meta",		&_rl_convert_meta_chars_to_ascii, 0 },
+  { "convert-meta",		&_rl_convert_meta_chars_to_ascii, 0 },
   { "disable-completion",	&rl_inhibit_completion,		0 },
   { "echo-control-characters",	&_rl_echo_control_chars,	0 },
   { "enable-active-region",	&_rl_enable_active_region,	0 },

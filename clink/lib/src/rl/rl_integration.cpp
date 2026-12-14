@@ -58,6 +58,14 @@ extern "C" int history_prev_use_curr = 0;
 /* The list of alternate characters that can delimit a history search
    string. */
 extern "C" char *history_search_delimiter_chars = nullptr;
+
+extern "C" int _rl_enable_keypad = 1;
+extern "C" int _rl_enable_meta = 1;
+extern "C" int _rl_meta_flag = 1;
+extern "C" int _rl_convert_meta_chars_to_ascii = 0;
+extern "C" int _rl_output_meta_chars = 1;
+extern "C" int _rl_bind_stty_chars = 1;
+extern "C" int _rl_revert_all_at_newline = 1;
 #endif
 
 //------------------------------------------------------------------------------

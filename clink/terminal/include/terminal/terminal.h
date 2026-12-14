@@ -18,7 +18,8 @@ enum class bell_preference { none, audible, visible };
 
 //------------------------------------------------------------------------------
 extern tib_terminal_bridge* g_terminal;
-extern uint32 g_ambiguous_keyseq_timeout;
+//extern uint32 g_ambiguous_keyseq_timeout;
+extern "C" int g_ambiguous_keyseq_timeout;
 extern bell_preference g_bell_preference;
 extern bool g_debug_log_input_pipeline;
 

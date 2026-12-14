@@ -25,7 +25,6 @@
 
 #include "rlconf.h"	/* for VISIBLE_STATS */
 #include "rlstdc.h"
-#include "posixjmp.h"	/* defines procenv_t */
 #include "rlmbutil.h"	/* for HANDLE_MULTIBYTE */
 
 /*************************************************************************
@@ -43,30 +42,6 @@ extern int clink_rl_is_signaled (void);
 #define RL_SIG_RECEIVED() (clink_rl_is_signaled () != 0)
 #define RL_SIGINT_RECEIVED() (clink_rl_is_signaled () == SIGINT)
 /* end_clink_change */
-
-/*************************************************************************
- *									 *
- * Global structs undocumented in texinfo manual and not in readline.h   *
- *									 *
- *************************************************************************/
-/* fill in more as needed */
-/* `Generic' callback data and functions */
-typedef struct __rl_callback_generic_arg
-{
-  int count;
-  int i1, i2;
-  /* add here as needed */
-} _rl_callback_generic_arg;
-
-typedef int _rl_callback_func_t (_rl_callback_generic_arg *);
-
-typedef void _rl_sigcleanup_func_t (int, void *);
-
-/*************************************************************************
- *									 *
- * Global functions undocumented in texinfo manual and not in readline.h *
- *									 *
- *************************************************************************/
 
 /*************************************************************************
  *									 *
@@ -170,11 +145,7 @@ extern void _rl_get_screen_size (int, int);
 extern int _rl_init_terminal_io (const char *);
 extern int _rl_output_character_function (int);
 extern void _rl_output_some_chars (const char *, int);
-extern void _rl_enable_meta_key (void);
-extern void _rl_disable_meta_key (void);
 extern int _rl_reset_region_color (int, const char *);
-extern void _rl_region_color_on (void);
-extern void _rl_region_color_off (void);
 
 /* util.c */
 extern void _rl_ttymsg (const char *, ...)  __attribute__((__format__ (printf, 1, 2)));
@@ -235,6 +206,7 @@ extern int _rl_utf8locale;
 extern int _rl_horizontal_scroll_mode;
 extern int _rl_mark_modified_lines;
 extern int _rl_bell_preference;
+extern int _rl_convert_meta_chars_to_ascii;
 extern int _rl_bind_stty_chars;
 extern int _rl_revert_all_at_newline;
 extern int _rl_echo_control_chars;
@@ -247,8 +219,6 @@ extern char *_rl_comment_begin;
 extern unsigned char _rl_parsing_conditionalized_out;
 extern FILE *_rl_in_stream;
 extern FILE *_rl_out_stream;
-extern int _rl_eof_char;
-extern procenv_t _rl_top_level;
 extern int _rl_keyseq_timeout;
 
 /* search.c */
@@ -258,42 +228,15 @@ extern int _rl_history_point_at_end_of_anchored_search;
 extern int _rl_history_point_at_end_of_substring_search;
 /* end_clink_change */
 
-/* signals.c */
-extern int volatile _rl_caught_signal;
-extern int volatile _rl_handling_signal;
-
-extern _rl_sigcleanup_func_t *_rl_sigcleanup;
-
 /* terminal.c */
 extern int _rl_enable_keypad;
 extern int _rl_enable_meta;
-extern char *_rl_term_im;
-extern char *_rl_term_ic;
-extern char *_rl_term_ei;
-extern char *_rl_term_DC;
-extern char *_rl_term_up;
-extern char *_rl_term_dc;
-extern char *_rl_term_IC;
-extern char *_rl_term_forward_char;
-/* begin_clink_change */
-extern char *_rl_term_ch;
-/* end_clink_change */
 extern int _rl_screenheight;
 extern int _rl_screenwidth;
 extern int _rl_screenchars;
-extern int _rl_terminal_can_insert;
 extern int _rl_term_autowrap;
 
 /* text.c */
 extern int _rl_optimize_typeahead;
-
-/* vi_mode.c */
-extern int _rl_vi_last_command;
-
-/* Use HS_HISTORY_VERSION as the sentinel to see if we've included history.h
-   and so can use HIST_ENTRY */
-#if defined (HS_HISTORY_VERSION)
-extern HIST_ENTRY *_rl_saved_line_for_history;
-#endif
 
 #endif /* _RL_PRIVATE_H_ */

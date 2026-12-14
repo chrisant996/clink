@@ -1273,6 +1273,7 @@ Variable | Description
 <a name="confighorizontalscrollmode"></a>`horizontal-scroll-mode` | This variable can be set to either "on" or "off". Setting it to "on" means that the text of the lines being edited will scroll horizontally on a single screen line when they are longer than the width of the screen, instead of wrapping onto a new screen line. This variable is automatically set to "on" for terminals of height 1. By default, this variable is set to "off".
 <a name="configisearchterminators"></a>`isearch-terminators` | The string of characters that should terminate an incremental search without subsequently executing the character as a command (see [Searching for Commands in the History](#rlsearchinhistory)). If this variable has not been given a value, the characters <kbd>Esc</kbd> and <kbd>Ctrl</kbd>-<kbd>j</kbd> will terminate an incremental search.
 <a name="configkeymap"></a>`keymap` | Sets Readline's idea of the current keymap for key binding commands. Built-in keymap names are `emacs`, `emacs-standard`, `emacs-meta`, `emacs-ctlx`, `vi`, `vi-move`, `vi-command`, and `vi-insert`. `vi` is equivalent to `vi-command` (`vi-move` is also a synonym); `emacs` is equivalent to `emacs-standard`. The default value is `emacs`. The value of the [`editing-mode`](#configeditingmode) variable also affects the default keymap.
+<a name="configkeyseqtimeout"></a>`keyseq-timeout` | Specifies the duration Clink will wait for a character when reading an ambiguous key sequence (one that can form a complete key sequence using the input read so far, or can take additional input to complete a longer key sequence).  If Clink doesn't receive any input within the timeout, it uses the shorter but complete key sequence.  The value is specified in milliseconds, so a value of 1000 means that Clink will wait one second for additional input.  If this variable is set to a value less than or equal to zero, or to a non-numeric value, Clink waits until another key is pressed to decide which key sequence to complete.  The default value is `500`.
 <a name="configmarkdirectories"></a>`mark-directories` | If set to "on", completed directory names have a slash appended. The default is "on".
 <a name="configmarkmodifiedlines"></a>`mark-modified-lines` | This variable, when set to "on", causes Readline to display an asterisk (`*`) at the start of history lines which have been modified. This variable is "off" by default.
 <a name="configmarksymlinkeddirectories"></a>`mark-symlinked-directories` | If set to "on", completed names which are symbolic links to directories have a slash appended (subject to the value of [`mark-directories`](#configmarkdirectories)). The default is "off".
@@ -1302,17 +1303,17 @@ Some configuration variables are deprecated in Clink:
 
 Variable | Description
 -|-
-<a name="configbindttyspecialchars"></a>`bind-tty-special-chars` | Clink doesn't need or use this.
+<a name="configbindttyspecialchars"></a>`bind-tty-special-chars` | Clink doesn't need or use this, and always includes arrow key bindings.
 <a name="configcompletionmapcase"></a>`completion-map-case` | Instead, use the <code><a href="#match_ignore_case">match.ignore_case</a></code> Clink setting (see the `relaxed` mode).
-<a name="configconvertmeta"></a>`convert-meta` | Clink requires this to be "on", and sets it to "on".
+<a name="configconvertmeta"></a>`convert-meta` | Clink doesn't need or use this.
 <a name="configdisablecompletion"></a>`disable-completion` | If set to "on", Readline will inhibit word completion. Completion characters will be inserted into the line as if they had been mapped to [`self-insert`](#rlcmd-self-insert). The default is "off".
 <a name="configenablebracketedpaste"></a>`enable-bracketed-paste` | Clink doesn't support this. Instead use the [`clink-paste``](#rlcmd-clink-paste) command to perform the equivalent of a bracketed paste.
-<a name="configenablemetakey"></a>`enable-meta-key` | Clink requires this to be "on", and sets it to "on".
+<a name="configenablekeypad"></a>`enable-keypad` | Clink doesn't need or use this, and keypad input is always enabled.
+<a name="configenablemetakey"></a>`enable-meta-key` | Clink doesn't need or use this, and the meta key (<kbd>Alt</kbd>) is always enabled.
 <a name="confighistorysize"></a>`history-size` | Instead, use the <code><a href="#history_max_lines">history.max_lines</a></code> Clink setting.
-<a name="configinputmeta"></a>`input-meta` | Clink requires this to be "on", and sets it to "on".
-<a name="configkeyseqtimeout"></a>`keyseq-timeout` | Clink does not support this.
-<a name="configoutputmeta"></a>`output-meta` | Clink requires this to be "on", and sets it to "on".
-<a name="configrevertallatnewline"></a>`revert-all-at-newline` | Clink always reverts all in-memory changes to history lines each time a new input prompt starts.
+<a name="configinputmeta"></a>`input-meta` | Clink doesn't need or use this.
+<a name="configoutputmeta"></a>`output-meta` | Clink doesn't need or use this.
+<a name="configrevertallatnewline"></a>`revert-all-at-newline` | Clink always reloads history at a new prompt.
 
 #### Readline key bindings
 

@@ -35,25 +35,10 @@
 #  include <ncurses/termcap.h>
 #else
 
-/* On Solaris2, sys/types.h #includes sys/reg.h, which #defines PC.
-   Unfortunately, PC is a global variable used by the termcap library. */
-#ifdef PC
-#  undef PC
-#endif
-
-extern char PC;
-extern char *UP, *BC;
-
-extern short ospeed;
-
 extern int tgetent (char *, const char *);
 extern int tgetflag (const char *);
 extern int tgetnum (const char *);
 extern char *tgetstr (const char *, char **);
-
-extern int tputs (const char *, int, int (*)(int));
-
-extern char *tgoto (const char *, int, int);
 
 #endif /* HAVE_TERMCAP_H */
 

@@ -111,89 +111,13 @@ static char *term_buffer = (char *)NULL;
 static char *term_string_buffer = (char *)NULL;
 #endif
 
-static int tcap_initialized;
-
-/* Systems for which PC/BC/UP are defined in the curses library and need an
-   extern definition here. */
-#if !defined (__linux__) && !defined (__gnu_hurd__) && !defined (NCURSES_VERSION)
-char PC, *BC, *UP;
-#endif /* !__linux__ && !NCURSES_VERSION */
-
-
 /* Some strings to control terminal actions.  These are output by tputs (). */
-char *_rl_term_ho;
 char *_rl_term_backspace;
 char *_rl_term_goto;
 char *_rl_term_pc;
 
-/* Non-zero if we determine that the terminal can do character insertion. */
-int _rl_terminal_can_insert = 0;
-
-/* How to insert characters. */
-char *_rl_term_im;
-char *_rl_term_ei;
-char *_rl_term_ic;
-char *_rl_term_ip;
-char *_rl_term_IC;
-
-/* How to delete characters. */
-char *_rl_term_dc;
-char *_rl_term_DC;
-
-/* How to move forward a char, non-destructively */
-char *_rl_term_forward_char;
-/* begin_clink_change */
-char *_rl_term_ch;
-/* end_clink_change */
-
-/* How to go up a line. */
-char *_rl_term_up;
-
 /* Non-zero means the terminal can auto-wrap lines. */
 int _rl_term_autowrap = -1;
-
-/* Non-zero means that this terminal has a meta key. */
-static int term_has_meta;
-
-/* The sequences to write to turn on and off the meta key, if this
-   terminal has one. */
-static char *_rl_term_mm;
-static char *_rl_term_mo;
-
-/* The sequences to enter and exit standout mode. */
-static char *_rl_term_so;
-static char *_rl_term_se;
-
-/* The key sequences output by the arrow keys, if this terminal has any. */
-static char *_rl_term_ku;
-static char *_rl_term_kd;
-static char *_rl_term_kr;
-static char *_rl_term_kl;
-
-/* How to initialize and reset the arrow keys, if this terminal has any. */
-static char *_rl_term_ks;
-static char *_rl_term_ke;
-
-/* The key sequences sent by the Home and End keys, if any. */
-static char *_rl_term_kh;
-static char *_rl_term_kH;
-static char *_rl_term_at7;	/* @7 */
-
-/* Delete key */
-static char *_rl_term_kD;
-
-/* Insert key */
-static char *_rl_term_kI;
-
-/* Page up and page down keys */
-static char *_rl_term_kP;
-static char *_rl_term_kN;
-
-/* Bracketed paste */
-static char *_rl_term_BE;	/* enable */
-static char *_rl_term_BD;	/* disable */
-static char *_rl_term_PS;	/* paste start */
-static char *_rl_term_PE;	/* paste end */
 
 /* User-settable color sequences to begin and end the active region. Defaults
    are rl_term_so and rl_term_se on non-dumb terminals. */
@@ -215,15 +139,6 @@ char *_rl_active_region_end_color = NULL;
 
 /* Variables that hold the screen dimensions, used by the display code. */
 int _rl_screenwidth, _rl_screenheight, _rl_screenchars;
-
-/* Non-zero means the user wants to enable the keypad. */
-int _rl_enable_keypad;
-
-/* Non-zero means the user wants to enable a meta key. */
-int _rl_enable_meta = 1;
-
-/* Non-zero means this is an ANSI-compatible terminal; assume it is. */
-int _rl_term_isansi = RL_ANSI_TERM_DEFAULT;
 
 #if defined (_WIN32)
 static void
@@ -357,237 +272,19 @@ rl_reset_screen_size (void)
   _rl_get_screen_size (fileno (rl_instream), 0);
 }
 
-struct _tc_string {
-     const char * const tc_var;
-     char **tc_value;
-};
-
-/* This should be kept sorted, just in case we decide to change the
-   search algorithm to something smarter. */
-static const struct _tc_string tc_strings[] =
-{
-  { "mm", &_rl_term_mm },
-  { "mo", &_rl_term_mo },
-};
-
-#define NUM_TC_STRINGS (sizeof (tc_strings) / sizeof (struct _tc_string))
-
-/* Read the desired terminal capability strings into BP.  The capabilities
-   are described in the TC_STRINGS table. */
-static void
-get_term_capabilities (char **bp)
-{
-  register int i;
-
-  for (i = 0; i < NUM_TC_STRINGS; i++)
-    *(tc_strings[i].tc_value) = tgetstr ((char *)tc_strings[i].tc_var, bp);
-  tcap_initialized = 1;
-}
-
-struct _term_name {
-     const char * const name;
-     size_t len;
-};
-
-/* Non-exhaustive list of ANSI/ECMA terminals. */
-static const struct _term_name ansiterms[] =
-{
-  { "xterm",	5 },
-  { "rxvt",	4 },
-  { "eterm",	5 },
-  { "screen",	6 },
-  { "tmux",	4 },
-  { "vt100",	5 },
-  { "vt102",	5 },
-  { "vt220",	5 },
-  { "vt320",	5 },
-  { "ansi",	4 },
-  { "scoansi",	7 },
-  { "cygwin",	6 },
-  { "linux", 	5 },
-  { "konsole",	7 },
-  { "bvterm",	6 },
-  {  0, 0 }
-};
-
-static inline int
-iscsi (const char *s)
-{
-  return ((s[0] == ESC && s[1] == '[') ? 2
-				       : ((unsigned char)s[0] == 0x9b) ? 1 : 0);
-}
-
-static int
-_rl_check_ansi_terminal (const char *terminal_name)
-{
-  int i;
-  size_t len;
-
-  for (i = 0; ansiterms[i].name; i++)
-    if (STREQN (terminal_name, ansiterms[i].name, ansiterms[i].len))
-      return 1;
-
-  if (_rl_term_forward_char == 0 ||
-      _rl_term_ho == 0 || _rl_term_up == 0)
-    return 0;
-
-  /* check some common capabilities */
-  if (((len = iscsi (_rl_term_forward_char)) && _rl_term_forward_char[len] == 'C') &&	/* nd */
-      ((len = iscsi (_rl_term_ho)) && _rl_term_ho[len] == 'H') &&	/* ho */
-      ((len = iscsi (_rl_term_up)) && _rl_term_up[len] == 'A'))		/* up */
-    return 1;
-
-  return 0;
-}
-
 int
 _rl_init_terminal_io (const char *terminal_name)
 {
-  const char *term;
-  char *buffer;
-  int tty, tgetent_ret, dumbterm, reset_region_colors;
-
-  term = terminal_name ? terminal_name : sh_get_env_value ("TERM");
-  tty = rl_instream ? fileno (rl_instream) : 0;
-
-  if (term == 0)
-    term = "dumb";
-
-  _rl_term_isansi = RL_ANSI_TERM_DEFAULT;
-  dumbterm = STREQ (term, "dumb") || STREQ (term, "vt52") || STREQ (term, "adm3a");
-  if (dumbterm)
-    _rl_term_isansi = 0;
-
-  reset_region_colors = 1;
-
-    {
-      if (term_string_buffer == 0)
-	term_string_buffer = (char *)xmalloc(2032);
-
-      if (term_buffer == 0)
-	term_buffer = (char *)xmalloc(4080);
-
-      buffer = term_string_buffer;
-
-      tgetent_ret = tgetent (term_buffer, term);
-    }
-
-  if (tgetent_ret != TGETENT_SUCCESS)
-    {
-      FREE (term_string_buffer);
-      FREE (term_buffer);
-      buffer = term_buffer = term_string_buffer = (char *)NULL;
-
-      _rl_term_autowrap = 0;	/* used by _rl_get_screen_size */
-
-      /* Allow calling application to set default height and width, using
-	 rl_set_screen_size */
-      if (_rl_screenwidth <= 0 || _rl_screenheight <= 0)
-	{
-	  _rl_get_screen_size (tty, 0);
-	}
-
-      /* Defaults. */
-      if (_rl_screenwidth <= 0 || _rl_screenheight <= 0)
-        {
-	  _rl_screenwidth = 79;
-	  _rl_screenheight = 24;
-        }
-
-      /* Everything below here is used by the redisplay code (tputs). */
-      _rl_screenchars = _rl_screenwidth * _rl_screenheight;
-      _rl_term_ho = (char *)NULL;
-      _rl_term_im = _rl_term_ei = _rl_term_ic = _rl_term_IC = (char *)NULL;
-      _rl_term_up = _rl_term_dc = _rl_term_DC = (char *)NULL;
-      _rl_term_ku = _rl_term_kd = _rl_term_kl = _rl_term_kr = (char *)NULL;
-      _rl_term_kh = _rl_term_kH = _rl_term_kI = _rl_term_kD = (char *)NULL;
-      _rl_term_ks = _rl_term_ke = _rl_term_at7 = (char *)NULL;
-      _rl_term_kN = _rl_term_kP = (char *)NULL;
-      _rl_term_mm = _rl_term_mo = (char *)NULL;
-      _rl_term_forward_char = (char *)NULL;
-      _rl_term_so = _rl_term_se = (char *)NULL;
-      _rl_terminal_can_insert = term_has_meta = 0;
-
-      _rl_term_isansi = 0;	/* not an ANSI terminal */
-
-      /* Assume generic unknown terminal can't handle the enable/disable
-	 escape sequences */
-      _rl_term_BD = _rl_term_BE = _rl_term_PE = _rl_term_PS = (char *)NULL;
-      _rl_enable_bracketed_paste = 0;
-
-      /* No terminal so/se capabilities. */
-      _rl_enable_active_region = 0;
-      _rl_reset_region_color (0, NULL);
-      _rl_reset_region_color (1, NULL);
-    
-      /* Reasonable defaults for tgoto().  Readline currently only uses
-         tgoto if _rl_term_IC or _rl_term_DC is defined, but just in case we
-         change that later... */
-      PC = '\0';
-      BC = _rl_term_backspace = "\b";
-      UP = _rl_term_up;
-
-      return 0;
-    }
-
-  get_term_capabilities (&buffer);
-
   /* Set up the variables that the termcap library expects the application
      to provide. */
-  PC = _rl_term_pc ? *_rl_term_pc : 0;
-  BC = _rl_term_backspace;
-  UP = _rl_term_up;
-
-  _rl_term_autowrap = TGETFLAG ("am") && TGETFLAG ("xn");
+  _rl_term_autowrap = 1;
 
   /* Allow calling application to set default height and width, using
      rl_set_screen_size */
   if (_rl_screenwidth <= 0 || _rl_screenheight <= 0)
-    _rl_get_screen_size (tty, 0);
-
-  /* "An application program can assume that the terminal can do
-      character insertion if *any one of* the capabilities `IC',
-      `im', `ic' or `ip' is provided."  But we can't do anything if
-      only `ip' is provided, so... */
-  _rl_terminal_can_insert = (_rl_term_IC || _rl_term_im || _rl_term_ic);
-
-  /* Check to see if this terminal has a meta key and clear the capability
-     variables if there is none. */
-  term_has_meta = TGETFLAG ("km");
-  if (term_has_meta == 0)
-    _rl_term_mm = _rl_term_mo = (char *)NULL;
-
-  if (dumbterm == 0 && _rl_term_isansi == 0)
-    _rl_term_isansi = _rl_check_ansi_terminal (terminal_name);
-
-  /* There's no way to determine whether or not a given terminal supports
-     bracketed paste mode, so we assume a non-ANSI terminal (as best as we
-     can determine) does not. */
-  if (_rl_term_isansi == 0)
-    _rl_enable_bracketed_paste = _rl_enable_active_region = 0;
-
-  if (reset_region_colors)
-    {
-      _rl_reset_region_color (0, _rl_term_so);
-      _rl_reset_region_color (1, _rl_term_se);
-    }
+    _rl_get_screen_size (0, 0);
 
   return 0;
-}
-
-char *
-rl_get_termcap (const char *cap)
-{
-  register int i;
-
-  if (tcap_initialized == 0)
-    return ((char *)NULL);
-  for (i = 0; i < NUM_TC_STRINGS; i++)
-    {
-      if (tc_strings[i].tc_var[0] == cap[0] && strcmp (tc_strings[i].tc_var, cap) == 0)
-        return *(tc_strings[i].tc_value);
-    }
-  return ((char *)NULL);
 }
 
 /* A function for the use of tputs () */
@@ -645,46 +342,4 @@ _rl_reset_region_color (int which, const char *value)
     }
 
   return 0;
-}
-
-void
-_rl_region_color_on (void)
-{
-  if (_rl_active_region_start_color && _rl_active_region_end_color)
-    tputs (_rl_active_region_start_color, 1, _rl_output_character_function);
-}
-
-void
-_rl_region_color_off (void)
-{
-  if (_rl_active_region_start_color && _rl_active_region_end_color)
-    tputs (_rl_active_region_end_color, 1, _rl_output_character_function);
-}
-
-/* **************************************************************** */
-/*								    */
-/*	 	Controlling the Meta Key and Keypad		    */
-/*								    */
-/* **************************************************************** */
-
-static int enabled_meta = 0;	/* flag indicating we enabled meta mode */
-
-void
-_rl_enable_meta_key (void)
-{
-  if (term_has_meta && _rl_term_mm)
-    {
-      tputs (_rl_term_mm, 1, _rl_output_character_function);
-      enabled_meta = 1;
-    }
-}
-
-void
-_rl_disable_meta_key (void)
-{
-  if (term_has_meta && _rl_term_mo && enabled_meta)
-    {
-      tputs (_rl_term_mo, 1, _rl_output_character_function);
-      enabled_meta = 0;
-    }
 }

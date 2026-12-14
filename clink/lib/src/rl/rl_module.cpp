@@ -2070,6 +2070,8 @@ static void init_readline_hooks()
         return;
     s_first_time = false;
 
+    _rl_utf8locale = 1;
+
     // Match completion.
     rl_lookup_match_type = lookup_match_type;
     rl_override_match_append = override_match_append;
@@ -2136,7 +2138,7 @@ static void save_restore_initial_state(const bool restore)
         { &_rl_completion_case_fold                     },  // "completion-ignore-case"
         { &_rl_completion_case_map                      },  // "completion-map-case"
         { &_rl_completion_prefix_display_length         },  // "completion-prefix-display-length"
-        // { &_rl_convert_meta_chars_to_ascii              },  // "convert-meta"
+        { &_rl_convert_meta_chars_to_ascii              },  // "convert-meta"
         { &rl_inhibit_completion                        },  // "disable-completion"
         { &_rl_echo_control_chars                       },  // "echo-control-characters"
         { &rl_editing_mode                              },  // "editing-mode"
@@ -2150,7 +2152,7 @@ static void save_restore_initial_state(const bool restore)
         { &_rl_history_preserve_point                   },  // "history-preserve-point"
         // { nullptr                                       },  // "history-size"
         { &_rl_horizontal_scroll_mode                   },  // "horizontal-scroll-mode"
-        // { &_rl_meta_flag                                },  // "input-meta"
+        { &_rl_meta_flag                                },  // "input-meta"
         { &_rl_keyseq_timeout                           },  // "keyseq-timeout"
         { &_rl_complete_mark_directories                },  // "mark-directories"
         { &_rl_mark_modified_lines                      },  // "mark-modified-lines"
@@ -2158,8 +2160,8 @@ static void save_restore_initial_state(const bool restore)
         { &_rl_match_hidden_files                       },  // "match-hidden-files"
         { &_rl_menu_complete_prefix_first               },  // "menu-complete-display-prefix"
         { &_rl_menu_complete_wraparound                 },  // "menu-complete-wraparound"
-        // { &_rl_meta_flag                                },  // "meta-flag"
-        // { &_rl_output_meta_chars                        },  // "output-meta"
+        { &_rl_meta_flag                                },  // "meta-flag"
+        { &_rl_output_meta_chars                        },  // "output-meta"
         { &_rl_page_completions                         },  // "page-completions"
         { &_rl_bell_preference                          },  // "prefer-visible-bell"
         { &_rl_print_completions_horizontally           },  // "print-completions-horizontally"
@@ -2451,15 +2453,6 @@ void initialise_readline(bool no_user)
     const char* const state_dir = context.profile.empty() ? nullptr : context.profile.c_str();
     const char* const default_inputrc = context.default_inputrc.empty() ? nullptr : context.default_inputrc.c_str();
 
-#if 0
-    // Readline needs a tweak of its handling of 'meta' (i.e. IO bytes >=0x80)
-    // so that it handles UTF-8 correctly (convert=input, output=output).
-    // Because these affect key binding translations, these are set even before
-    // calling rl_initialize() or binding any other keys.
-    _rl_convert_meta_chars_to_ascii = 0;
-    _rl_output_meta_chars = 1;
-#endif
-
     // "::" was already in use as a common idiom as a comment prefix.
     // Note:  Depending on the CMD parser state and what follows the :: there
     // are degenerate cases where it causes a syntax error, so technically "rem"
@@ -2550,6 +2543,9 @@ void initialise_readline(bool no_user)
         s_has_baseline = true;
     }
 
+    // Reset
+    _rl_reset_region_color (0, NULL);
+    _rl_reset_region_color (1, NULL);
 
     // Finally, load the inputrc file.
     load_user_inputrc(state_dir, no_user);
