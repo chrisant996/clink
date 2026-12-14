@@ -142,7 +142,8 @@ struct prepare_test
 {
     typedef std::function<void(void)> prepare_func;
 
-    static prepare_func& get_func() { static prepare_func func; return func; }
+    static prepare_func& get_pre_func() { static prepare_func func; return func; }
+    static prepare_func& get_post_func() { static prepare_func func; return func; }
 };
 
 struct cleanup
@@ -150,6 +151,65 @@ struct cleanup
                         cleanup(std::function<void(void)>&& func) : m_func(std::move(func)) {}
                         ~cleanup() { if (m_func) m_func(); }
     std::function<void(void)> m_func;
+};
+
+// A test-scoped object is constructed the first time its TEST_SCOPED() line
+// executes, the same object is reused by later passes through the TEST_CASE
+// body, and it is destroyed after the TEST_CASE's last pass.  Objects are
+// destroyed in reverse order of construction.
+struct test_scoped
+{
+    struct holder_base
+    {
+        virtual         ~holder_base() = default;
+    };
+
+    template <typename T>
+    struct holder : public holder_base
+    {
+        template <typename... Args>
+                        holder(Args&&... args) : m_value(std::forward<Args>(args)...) {}
+        T               m_value;
+    };
+
+    template <typename T, typename F>
+    static T& get(const void* key, F&& make)
+    {
+        auto& list = get_list();
+        for (const auto& entry : list)
+        {
+            if (entry.first == key)
+                return static_cast<holder<T>*>(entry.second)->m_value;
+        }
+        holder<T>* h = make();
+        list.emplace_back(key, h);
+        return h->m_value;
+    }
+
+    // The root section is made current so that REQUIRE works in destructors.
+    static void destroy_all(section& root)
+    {
+        section*& outer = section::get_outer_store();
+        section* const prev = outer;
+        outer = &root;
+
+        auto& list = get_list();
+        while (!list.empty())
+        {
+            holder_base* const h = list.back().second;
+            list.pop_back();
+            delete h;
+        }
+
+        outer = prev;
+    }
+
+private:
+    static std::vector<std::pair<const void*, holder_base*>>& get_list()
+    {
+        static std::vector<std::pair<const void*, holder_base*>> s_list;
+        return s_list;
+    }
 };
 
 inline void list()
@@ -189,14 +249,16 @@ inline bool run(const char* prefix="", bool times=false)
 
         ++test_count;
         printf(".........%s %s", times ? "........" : "", test->m_name);
+        fflush(stdout);
 
         section root;
-        const double began = tib::clock();
+        const double clock = tib::clock();
 
         // Invoke an optional preparation function before each test.
-        if (prepare_test::get_func())
-            prepare_test::get_func()();
+        if (prepare_test::get_pre_func())
+            prepare_test::get_pre_func()();
 
+        bool caught = false;
         try
         {
             section* tree_iter = &root;
@@ -214,7 +276,10 @@ inline bool run(const char* prefix="", bool times=false)
                 if (num_assertions < get_num_assertions())
                 {
                     if (g_use_gui_assertions && num_assertions < get_num_assertions())
+                    {
                         printf("\r%sassert%s \n", colors::get_error(), colors::get_normal());
+                        fflush(stdout);
+                    }
                     throw std::exception();
                 }
 #endif // _MSC_VER
@@ -230,20 +295,30 @@ inline bool run(const char* prefix="", bool times=false)
         }
         catch (...)
         {
+            caught = true;
             ++fail_count;
-            assert_count += root.m_assert_count;
-            continue;
         }
 
+        test_scoped::destroy_all(root);
+
         assert_count += root.m_assert_count;
-        printf("\r%sok%s ", colors::get_ok(), colors::get_normal());
-        if (times)
+
+        if (!caught)
         {
-            const uint32_t elapsed = uint32_t((tib::clock() - began) * 1000);
-            const char* time_color = (elapsed >= 500) ? colors::get_warning() : colors:: get_normal();
-            printf("%s%5u ms%s ", time_color, elapsed, colors::get_normal());
+            printf("\r%sok%s ", colors::get_ok(), colors::get_normal());
+            if (times)
+            {
+                const uint32_t elapsed = uint32_t((tib::clock() - clock) * 1000);
+                const char* time_color = (elapsed >= 300) ? colors::get_warning() : colors:: get_normal();
+                printf("%s%5u ms%s ", time_color, elapsed, colors::get_normal());
+            }
+            printf("\n");
+            fflush(stdout);
         }
-        printf("\n");
+
+        // Invoke an optional cleanup function after each test.
+        if (prepare_test::get_post_func())
+            prepare_test::get_post_func()();
     }
 
     const char* tests_color = fail_count ?  colors::get_normal() : colors::get_ok();
@@ -318,6 +393,15 @@ void fail(const char* expr, const char* file, int32_t line, callback&& cb)
 #define SECTION(name)\
     static test::section TEST_IDENT(section);\
     if (test::section::scope TEST_IDENT(scope) = test::section::scope(_test_tree_iter, TEST_IDENT(section), name))
+
+// Declares `type& name`, referring to an object constructed with the given
+// arguments the first time this line executes in a TEST_CASE, and reused for
+// the rest of the TEST_CASE.  The arguments are only evaluated when the object
+// is constructed.  See clatch::test_scoped.
+#define TEST_SCOPED(type, name, ...)\
+    static const char TEST_IDENT(scoped_key) = 0;\
+    type& name = test::test_scoped::get<type>(&TEST_IDENT(scoped_key), [&]() {\
+        return new test::test_scoped::holder<type>(__VA_ARGS__); })
 
 #define MAKE_CLEANUP(lambda)\
     test::cleanup TEST_IDENT(cleanup)(std::move(lambda))

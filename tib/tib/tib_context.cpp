@@ -1912,7 +1912,7 @@ void editor_context::remove_text(const textpos_t _begin, textpos_t end)
 
     inc_change_counter();
 
-    if (end < 0 || end >= m_buffer.m_text.length())
+    if (end < 0 || size_t(end) >= m_buffer.m_text.length())
     {
         m_buffer.m_text.set_length(begin);
     }

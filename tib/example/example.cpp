@@ -801,7 +801,7 @@ no_border:
             const char* const text = tib->get_text().c_str();
 
             // If caret at end, get last word.
-            tib::textpos_t begin_word = tib->get_caret();
+            size_t begin_word = tib->get_caret();
             if (!tib->get_selection_state().has_selection() &&
                 tib->get_caret() == tib->get_text().length())
             {
