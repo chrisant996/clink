@@ -296,12 +296,12 @@ void print_lua_script_load_timings()
     if (!s_test_support)
         return;
 
-    printf("\n%-53s %6s %6s %8s\n", "script", "count", "hits", "load ms");
+    printf("\n%-55s %6s %6s %8s\n", "script", "count", "hits", "load ms");
     for (const auto& it : s_test_support->scripts)
     {
         const char* name = strstr(it.first.c_str(), "/../../clink/");
         name = (name ? name + 7 : it.first.c_str());
-        printf("%-53s %6u %6u %8.1f\n", name, it.second.count, it.second.hits,
+        printf("%-55s %6u %6u %8.1f\n", name, it.second.count, it.second.hits,
                it.second.load * 1000);
     }
 }
