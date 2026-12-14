@@ -62,7 +62,6 @@ end
 --------------------------------------------------------------------------------
 local function clink_project(name)
     project(name)
-    fatalwarnings("all")
     language("c++")
 
     filter "action:vs*"
@@ -215,6 +214,7 @@ workspace("clink")
     platforms({"x86", "x64", "arm64"})
     location(to)
 
+    fatalwarnings("all")
     characterset("MBCS")
     manifest("off")
     staticruntime("on")
