@@ -25,6 +25,7 @@ local active_clinkprompt = ""           -- Currently active .clinkprompt module,
 local clinkprompt_exports = nil         -- Export table from active .clinkprompt module (may be nil).
 local clinkprompt_module = ""           -- Lowercase copy of active_clinkprompt, for module comparisons.
 local clinkprompt_dependson = {}        -- Index of clinkprompt module(s) the current module depends on (e.g. "flexprompt").
+local old_border = nil                  -- Remembered border, restored when a customprompt is deactivated.
 -- luacheck: pop
 
 --------------------------------------------------------------------------------
@@ -529,6 +530,8 @@ function clink._internal._activate_clinkprompt_module(module)
     if old_clinkprompt_exports then
         if type(old_clinkprompt_exports.ondeactivate) == "function" then
             old_clinkprompt_exports.ondeactivate()
+            clink.setborder(old_border)
+            old_border = nil
         end
     end
 
@@ -539,6 +542,8 @@ function clink._internal._activate_clinkprompt_module(module)
                 clinkprompt_dependson[clink.lower(path.getbasename(n))] = true
             end
         end
+        old_border = clink.getborder()      -- Remember border, if any.
+        clink.setborder()                   -- Clear border; each prompt starts fresh.
         if type(ret.onactivate) == "function" then
             ret.onactivate()
         end

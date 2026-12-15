@@ -1073,6 +1073,119 @@ bad_mode:
 }
 
 //------------------------------------------------------------------------------
+/// -name:  clink.setborder
+/// -ver:   1.99.5
+/// Sets a border around the input line.
+///
+/// TODO: document the capabilities.
+static int32 set_border(lua_State* state)
+{
+    assert(g_tib);
+    if (!g_tib)
+        return 0;
+
+    if (lua_istable(state, 1))
+    {
+        lua_pushvalue(state, 1);
+        int pop_count = 1;
+
+        tib::border_definition b;
+
+        bool all_zero_width = true;
+        auto get_string_field = [&](const char* name, const char*& member, int8_t& width_member)
+        {
+            ++pop_count;
+            lua_pushstring(state, name);
+            lua_rawget(state, 0 - pop_count);
+            const char* value = lua_tostring(state, -1);
+            const uint32 width = value ? cell_count(value, strlen(value)) : 0;
+            if (width && width <= 100)
+            {
+                member = value;
+                width_member = int8_t(width);
+                all_zero_width = false;
+            }
+            else
+            {
+                member = nullptr;
+                width_member = 0;
+            }
+        };
+
+        get_string_field("topleft", b.top_left, b.top_left_width);
+        get_string_field("top", b.top, b.top_width);
+        get_string_field("topright", b.top_right, b.top_right_width);
+        get_string_field("left", b.left, b.left_width);
+        get_string_field("right", b.right, b.right_width);
+        get_string_field("bottomleft", b.bottom_left, b.bottom_left_width);
+        get_string_field("bottom", b.bottom, b.bottom_width);
+        get_string_field("bottomright", b.bottom_right, b.bottom_right_width);
+        get_string_field("left2", b.left_2, b.left_2_width);
+        get_string_field("right2", b.right_2, b.right_2_width);
+
+        // b contains borrowed strings from the Lua stack; must finish using b
+        // before calling lua_pop.
+        if (!all_zero_width)
+            g_tib->set_border(&b);
+
+        lua_pop(state, pop_count);
+
+        if (all_zero_width)
+            goto clear_border;
+    }
+    else
+    {
+clear_border:
+        g_tib->set_border(nullptr);
+    }
+
+    lua_pushboolean(state, true);
+    return 1;
+}
+
+//------------------------------------------------------------------------------
+/// -name:  clink.getborder
+/// -ver:   1.99.5
+/// -ret:   table | nil
+/// Gets the current border, if any.  Returns a table describing the current
+/// border, or nil if there is no border.
+///
+/// TODO: document the capabilities.
+static int32 get_border(lua_State* state)
+{
+    assert(g_tib);
+    if (!g_tib)
+        return 0;
+
+    const auto b = g_tib->get_border();
+    if (!b)
+        return 0;
+
+    lua_createtable(state, 0, 10);
+
+    auto set_string_field = [&](const char* name, const char* value)
+    {
+        lua_pushstring(state, name);
+        lua_pushstring(state, value);
+        lua_rawset(state, -3);
+    };
+
+    set_string_field("topleft", b->top_left);
+    set_string_field("top", b->top);
+    set_string_field("topright", b->top_right);
+    set_string_field("left", b->left);
+    set_string_field("right", b->right);
+    set_string_field("bottomleft", b->bottom_left);
+    set_string_field("bottom", b->bottom);
+    set_string_field("bottomright", b->bottom_right);
+
+    set_string_field("left2", b->left_2);
+    set_string_field("right2", b->right_2);
+
+    return 1;
+}
+
+//------------------------------------------------------------------------------
 /// -name:  clink.reload
 /// -ver:   1.2.29
 /// Reloads Lua scripts and Readline config file at the next prompt.
@@ -1415,6 +1528,8 @@ void clink_lua_initialise(lua_state& lua, bool lua_interpreter)
         { 1,    "parseline",              &parse_line },
         { 0,    "recognizecommand",       &api_recognize_command },
         { 1,    "opensessionstream",      &open_session_stream },
+        { 0,    "setborder",              &set_border },
+        { 0,    "getborder",              &get_border },
         // Backward compatibility with the Clink 0.4.8 API.  Clink 1.0.0a1 had
         // moved these APIs away from "clink.", but backward compatibility
         // requires them here as well.

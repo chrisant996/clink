@@ -2974,9 +2974,9 @@ void rl_module::on_begin_line(const context& context)
 
 #ifndef TIB_TODO
     g_tib->initialize();
+    // The border is controlled directly by clink.setborder() and is
+    // automatically reset when activating a new clinkprompt script.
     vi_on_begin_line();
-    g_tib->set_border(nullptr);
-    // g_tib->set_border(&tib::c_light_border);
     g_tib->set_max_width(tib::int16_max);
     g_tib->set_max_height(tib::int16_max);
     g_tib->set_variable_height(true);

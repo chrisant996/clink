@@ -4,9 +4,9 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 
 # IMPROVEMENTS
 
-- "history list incremental search" test seems a bit slow -- why?
-
 ### Next
+- Border and transient prompt results in 2 blank lines between commands, even with `prompt.spacing` = `sparse`.
+- Need separate transient border.
 - rl_module, init_prompt, set_left_text can't handle wrapping.  I could add the \001 and \002 wrapping mechanism into tib, I suppose, and make set_left_text handle wrapping...  That's probably the right call, but it's annoying because I had gotten Clink to the point where it didn't need the \001 and \002 anymore.
 
 ### Soon
@@ -15,6 +15,7 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 ### Scenarios
 - Make sure it's possible to consistently use a different background color for all Clink output, versus command output.  It's another way to "frame" command output.
 - Make sure it's possible to easily apply different kinds of borders around the Clink input line.
+- Maybe have a way to supersede `color.*` settings, so a custom prompt (or custom theme?) can cohesively control colors without writing them to the `clink_settings` file.
 - [x] Make sure an animated prompt doesn't cause the suggestion list header to flicker.
 
 ## TIB
