@@ -1050,6 +1050,12 @@ void display_manager::display()
             }
         }
     }
+    else if (m_is_transient)
+    {
+        // A transient prompt never has a comment row, so it doesn't need the
+        // placeholder row reserved for input hints.
+        g_tib->clear_additional_lines();
+    }
 
     // Update the display.
 
