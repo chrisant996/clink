@@ -1078,6 +1078,36 @@ bad_mode:
 /// Sets a border around the input line.
 ///
 /// TODO: document the capabilities.
+/// -show:  local left_margin  = "      "
+/// -show:  local right_margin = "  "
+/// -show:  local padding      = " "
+/// -show:
+/// -show:  local rounded_border = {
+/// -show:      topleft     = left_margin..unicode.char(0x256d),
+/// -show:      top         =              unicode.char(0x2500),
+/// -show:      topright    =              unicode.char(0x256e)..right_margin,
+/// -show:
+/// -show:      left        = left_margin..unicode.char(0x2502)..padding,
+/// -show:      right       =     padding..unicode.char(0x2502)..right_margin,
+/// -show:
+/// -show:      bottomleft  = left_margin..unicode.char(0x2570),
+/// -show:      bottom      =              unicode.char(0x2500),
+/// -show:      bottomright =              unicode.char(0x256f)..right_margin,
+/// -show:  }
+/// -show:
+/// -show:  local p = clink.promptfilter()
+/// -show:
+/// -show:  function p:filter()
+/// -show:      -- Apply a border.
+/// -show:      clink.setborder(rounded_border)
+/// -show:      return os.getcwd().."> "
+/// -show:  end
+/// -show:
+/// -show:  function p:transientfilter()
+/// -show:      -- No border for transient prompt.
+/// -show:      clink.setborder(nil)
+/// -show:      return "> "
+/// -show:  end
 static int32 set_border(lua_State* state)
 {
     assert(g_tib);
