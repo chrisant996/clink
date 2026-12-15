@@ -716,6 +716,10 @@ void display_manager::begin_display()
 
     m_modal_input = false;
 
+    // Resetting forgets the relative cursor position and assumes the cursor
+    // is at the origin, so first move to the origin.
+    g_tib->move_to_origin(true);
+
     g_tib->set_origin(1);
     g_tib->begin_display();
 
@@ -1364,8 +1368,7 @@ int32 count_prompt_lines(const char* prompt_prefix)
 }
 
 //------------------------------------------------------------------------------
-// TODO-TIB: ?
-void defer_clear_lines(uint32 prompt_lines, bool transient)
+void defer_clear_lines(uint32 prompt_lines, uint32 input_height, bool transient)
 {
     g_tib->move_to_origin(true);
     if (prompt_lines > 0)
@@ -1373,7 +1376,7 @@ void defer_clear_lines(uint32 prompt_lines, bool transient)
 
     if (transient)
     {
-        s_defer_clear_lines = prompt_lines + get_input_height() + 1;
+        s_defer_clear_lines = prompt_lines + input_height + 1;
         s_defer_erase_extra_lines = 0;
     }
     else

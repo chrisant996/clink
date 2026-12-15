@@ -44,7 +44,7 @@ SHORT calc_max_y_scroll_pos(SHORT y);
 
 extern "C" void clear_comment_row();
 int32 count_prompt_lines(const char* prompt_prefix);
-void defer_clear_lines(uint32 prompt_lines, bool transient);
+void defer_clear_lines(uint32 prompt_lines, uint32 input_height, bool transient);
 
 extern bool g_display_manager_no_comment_row;
 

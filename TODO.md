@@ -5,7 +5,6 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 # IMPROVEMENTS
 
 ### Next
-- Border and transient prompt results in 2 blank lines between commands, even with `prompt.spacing` = `sparse`.
 - Need separate transient border.
 - rl_module, init_prompt, set_left_text can't handle wrapping.  I could add the \001 and \002 wrapping mechanism into tib, I suppose, and make set_left_text handle wrapping...  That's probably the right call, but it's annoying because I had gotten Clink to the point where it didn't need the \001 and \002 anymore.
 
@@ -27,6 +26,7 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 
 ### Done
 
+- [x] Border and transient prompt results in 2 blank lines between commands, even with `prompt.spacing` = `sparse`.
 - [x] Signal handling.
 - [x] Fix edge cases in order of precedence between input types (pending, macro, pushed, stdin, live).
 - [x] History commands.

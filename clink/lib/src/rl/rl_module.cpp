@@ -2788,9 +2788,11 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool redispl
     if (redisplay && m_active)
     {
         g_prompt_redisplay++;
+        // Get the input height before reset_display_readline() clears it.
+        const int32 input_height = get_input_height();
         if (transient)
             reset_display_readline();
-        defer_clear_lines(clear_lines, transient);
+        defer_clear_lines(clear_lines, input_height, transient);
 
         {
             // Let readline_display know whether it's a transient prompt, so
