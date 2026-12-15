@@ -2441,6 +2441,9 @@ int32_t win_f1(tib::editor_context& ctx, int32_t key, const char* name, const ti
         return 0;
 
     auto count = max(ctx.get_numeric_argument(), 1);
+    if (count > 0 && had_selection && ctx.get_caret() == ctx.get_length())
+        ctx.clear_selection();
+
     while (count && ctx.get_caret() < ctx.get_length())
     {
         ctx.move_right();
