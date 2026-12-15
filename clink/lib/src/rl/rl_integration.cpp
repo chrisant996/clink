@@ -79,13 +79,11 @@ static bool s_force_reload_scripts = false;
 //------------------------------------------------------------------------------
 void reset_tib()
 {
-// BUGBUG: for real?  What about clink-select-complete?  Or is this not needed anymore?
-    end_inc_search_history();
-
     // Initializing the input line discards its undo history, which reverts
     // the live history entry, if any.
     if (history_list* list = history_list::get())
         list->end_edit();
+
     g_tib->initialize();
 
 // TODO-TIB: this is glue for integrating with what little remains of Readline.

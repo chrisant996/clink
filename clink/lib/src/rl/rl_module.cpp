@@ -3002,15 +3002,13 @@ void rl_module::on_end_line()
         return;
 
     s_suggestion.clear(false/*redraw*/);
-// BUGBUG: shouldn't this just end all modes, and wouldn't that be cancel_modes()?
-// BUGBUG: clink-select-complete
-// BUGBUG: execute-named-command
-    end_inc_search_history();
-// BUGBUG: noninc search history
-// BUGBUG: numeric argument
-// BUGBUG: quoted insert
-// BUGBUG: reading vi motion arg
-// BUGBUG: character search
+
+    // End all contextual modes (clink-select-complete, execute-named-command,
+    // incremental and non-incremental history search, quoted insert, vi
+    // motion args, character search, etc).  This also ends the suggestion
+    // list's mode; the next line's suggestion list re-establishes it on its
+    // first input, if appropriate.
+    g_tib->cancel_modes();
     RL_UNSETSTATE(RL_STATE_COMPLETING);
 
     // The line was ended externally (e.g. abort, exit, or a signal) rather
