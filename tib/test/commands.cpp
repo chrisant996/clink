@@ -1631,6 +1631,88 @@ TEST_CASE("Prefix meta command")
     REQUIRE(tib::term_in() == 0x1b);
 }
 
+TEST_CASE("Border definition")
+{
+    SECTION("set_border copies the definition")
+    {
+        tib::editor_context context;
+        char left[] = "|";
+        tib::border_definition border;
+        border.left = left;
+        border.left_width = 1;
+        context.set_border(&border);
+
+        const tib::border_definition* const copy = context.get_border();
+        REQUIRE(copy != nullptr);
+        REQUIRE(copy != &border);
+        REQUIRE(copy->left != left);
+        REQUIRE(!strcmp(copy->left, "|"));
+        REQUIRE(copy->left_width == 1);
+
+        left[0] = '!';
+        REQUIRE(!strcmp(context.get_border()->left, "|"));
+    }
+
+    SECTION("set_border accepts its own definition")
+    {
+        tib::editor_context context;
+        context.set_border(&tib::c_light_border);
+        context.set_border(context.get_border());
+        REQUIRE(context.get_border() != nullptr);
+        REQUIRE(!strcmp(context.get_border()->top, tib::c_light_border.top));
+        REQUIRE(!strcmp(context.get_border()->left, tib::c_light_border.left));
+    }
+
+    SECTION("set_border replaces a different definition")
+    {
+        tib::editor_context context;
+        context.set_border(&tib::c_light_border);
+
+        tib::border_definition other = tib::c_light_border;
+        other.top = "=";
+        context.set_border(&other);
+        REQUIRE(!strcmp(context.get_border()->top, "="));
+    }
+
+    SECTION("set_border clears an empty definition")
+    {
+        tib::editor_context context;
+        context.set_border(&tib::c_light_border);
+
+        tib::border_definition empty;
+        context.set_border(&empty);
+        REQUIRE(context.get_border() == nullptr);
+
+        context.set_border(&tib::c_light_border);
+        context.set_border(nullptr);
+        REQUIRE(context.get_border() == nullptr);
+    }
+
+    SECTION("owned_border_definition copies and reassigns")
+    {
+        tib::owned_border_definition owned(tib::c_light_border);
+        REQUIRE(owned.top != tib::c_light_border.top);
+        REQUIRE(!strcmp(owned.top, tib::c_light_border.top));
+        REQUIRE(owned.top_width == tib::c_light_border.top_width);
+
+        tib::owned_border_definition copy(owned);
+        REQUIRE(copy.top != owned.top);
+        REQUIRE(!strcmp(copy.top, owned.top));
+
+        tib::border_definition other;
+        other.left = "|";
+        copy = other;
+        REQUIRE(copy.top == nullptr);
+        REQUIRE(!strcmp(copy.left, "|"));
+
+        copy = owned;
+        REQUIRE(!strcmp(copy.top, tib::c_light_border.top));
+
+        copy = copy;
+        REQUIRE(!strcmp(copy.top, tib::c_light_border.top));
+    }
+}
+
 TEST_CASE("Abort command")
 {
     SECTION("resets editor state")
@@ -1652,7 +1734,9 @@ TEST_CASE("Abort command")
         REQUIRE(context.get_selection_state().get_anchor() == 0);
         REQUIRE(context.get_selection_state().get_caret() == 2);
         REQUIRE(context.get_overwrite_mode());
-        REQUIRE(context.get_border() == &border);
+        REQUIRE(context.get_border() != nullptr);
+        REQUIRE(context.get_border() != &border);
+        REQUIRE(!strcmp(context.get_border()->left, "|"));
         REQUIRE(context.get_named_value("operation") == nullptr);
         REQUIRE(!context.has_numeric_argument());
         REQUIRE(!strcmp(context.get_last_command_name(), ""));

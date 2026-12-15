@@ -33,6 +33,9 @@ struct border_definition
     bool                is_valid() const;
 #endif
 
+    bool                operator==(const border_definition&) const noexcept = delete;
+    bool                operator!=(const border_definition&) const noexcept = delete;
+
     // FUTURE: Allow callback functions for header and footer, or for building
     // a custom strings for the top and bottom borders?
 
@@ -52,6 +55,16 @@ struct border_definition
     int8_t              get_bottom_left_width() const { return !this ? 0 : get_width(bottom_left, bottom_left_width); }
     int8_t              get_bottom_width() const { return !this ? 0 : get_width(bottom, bottom_width); }
     int8_t              get_bottom_right_width() const { return !this ? 0 : get_width(bottom_right, bottom_right_width); }
+    int8_t              get_left_2_width() const { return !this ? 0 : get_width(left_2, left_2_width); }
+    int8_t              get_right_2_width() const { return !this ? 0 : get_width(right_2, right_2_width); }
+
+    // The number of columns occupied by the left or right border, which is
+    // the wider of left and left_2 (or right and right_2).  The left_2 and
+    // right_2 strings are only used when left or right is present.  When
+    // drawing the border, the narrower string is padded with spaces on the
+    // side toward the input text.
+    int8_t              get_left_column_width() const;
+    int8_t              get_right_column_width() const;
 
     const char*         top_left = nullptr;
     const char*         top = nullptr;
@@ -74,8 +87,22 @@ struct border_definition
     const char*         left_2 = nullptr;
     const char*         right_2 = nullptr;
 
+    int8_t              left_2_width = -1;
+    int8_t              right_2_width = -1;
+
 private:
     int8_t              get_width(const char* s, int8_t width) const;
+};
+
+struct owned_border_definition : public border_definition
+{
+    ~owned_border_definition() noexcept;
+    owned_border_definition(const border_definition& other) noexcept { *this = other; }
+    owned_border_definition(const owned_border_definition& other) noexcept { *this = other; }
+    owned_border_definition& operator=(const border_definition& other) noexcept;
+    owned_border_definition& operator=(const owned_border_definition& other) noexcept { return *this = static_cast<const border_definition&>(other); }
+    owned_border_definition(border_definition&&) noexcept = delete;
+    owned_border_definition& operator=(border_definition&&) noexcept = delete;
 };
 
 extern const border_definition c_light_border;
@@ -104,7 +131,7 @@ struct layout_info
 struct style_info
 {
     bool                horiz_scroll_markers = true;
-    const border_definition* border = nullptr;
+    std::unique_ptr<const owned_border_definition> border;
     char                empty_face = FACE_EMPTY;
 };
 
@@ -294,6 +321,7 @@ private:
     void                init_horizpos_workaround();
     void                detect_pending_wrap(coord& cursor);
     void                finish_pending_wrap(coord& cursor);
+    const char*         get_pending_wrap_border_text(size_t index) const;
 #endif
     void                clr_to_eol(int32_t spaces);
 

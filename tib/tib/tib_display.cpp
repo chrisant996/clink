@@ -58,6 +58,78 @@ int8_t border_definition::get_width(const char* s, int8_t width) const
     return (!s || !*s) ? 0 : (width < 0) ? __wcswidth(s, -1) : width;
 }
 
+int8_t border_definition::get_left_column_width() const
+{
+    const int8_t width = get_left_width();
+    if (!width || !left_2)
+        return width;
+    return max(width, get_left_2_width());
+}
+
+int8_t border_definition::get_right_column_width() const
+{
+    const int8_t width = get_right_width();
+    if (!width || !right_2)
+        return width;
+    return max(width, get_right_2_width());
+}
+
+static void free_border_strings(border_definition& b) noexcept
+{
+    free(const_cast<char*>(b.top_left));
+    free(const_cast<char*>(b.top));
+    free(const_cast<char*>(b.top_right));
+    free(const_cast<char*>(b.left));
+    free(const_cast<char*>(b.right));
+    free(const_cast<char*>(b.bottom_left));
+    free(const_cast<char*>(b.bottom));
+    free(const_cast<char*>(b.bottom_right));
+    free(const_cast<char*>(b.left_2));
+    free(const_cast<char*>(b.right_2));
+}
+
+owned_border_definition::~owned_border_definition() noexcept
+{
+    free_border_strings(*this);
+}
+
+static const char* copy_border_string(const char* s) noexcept
+{
+    if (!s)
+        return nullptr;
+    const size_t len = strlen(s);
+    char* p = static_cast<char*>(malloc(len + 1));
+    if (!p)
+        return nullptr;
+    memcpy(p, s, len + 1);
+    return p;
+}
+
+owned_border_definition& owned_border_definition::operator=(const border_definition& other) noexcept
+{
+    if (this == &other)
+        return *this;
+
+    // Copy everything before freeing anything, in case other's strings point
+    // into this.
+    border_definition copy = other;
+    copy.top_left = copy_border_string(other.top_left);
+    copy.top = copy_border_string(other.top);
+    copy.top_right = copy_border_string(other.top_right);
+    copy.left = copy_border_string(other.left);
+    copy.right = copy_border_string(other.right);
+    copy.bottom_left = copy_border_string(other.bottom_left);
+    copy.bottom = copy_border_string(other.bottom);
+    copy.bottom_right = copy_border_string(other.bottom_right);
+    copy.left_2 = copy_border_string(other.left_2);
+    copy.right_2 = copy_border_string(other.right_2);
+
+    free_border_strings(*this);
+    border_definition::operator=(copy);
+
+    return *this;
+}
+
 void show_display_manager_statistics(bool show)
 {
     s_show_statistics = show;
@@ -500,9 +572,9 @@ nope:
         return { 0, 0 };
     }
 
-    const border_definition* b = m_style ? m_style->border : nullptr;
-    const uint16_t b_left_width = b->get_left_width();
-    const uint16_t b_right_width = b->get_right_width();
+    const border_definition* b = m_style ? m_style->border.get() : nullptr;
+    const uint16_t b_left_width = b->get_left_column_width();
+    const uint16_t b_right_width = b->get_right_column_width();
     const uint16_t extra_border_width = b_left_width + b_right_width;
     const uint16_t b_height = !!b->has_top() + !!b->has_bottom();
 
@@ -535,9 +607,9 @@ coord display_manager::get_extent() const
 
 coord display_manager::get_inner_extent() const
 {
-    const border_definition* b = m_style ? m_style->border : nullptr;
-    const uint16_t b_left_width = b->get_left_width();
-    const uint16_t b_right_width = b->get_right_width();
+    const border_definition* b = m_style ? m_style->border.get() : nullptr;
+    const uint16_t b_left_width = b->get_left_column_width();
+    const uint16_t b_right_width = b->get_right_column_width();
     const uint16_t extra_border_width = b_left_width + b_right_width;
     const uint16_t b_height = !!b->has_top() + !!b->has_bottom();
 
@@ -755,7 +827,7 @@ bool display_manager::get_pos_from_screen(uint32_t x, uint32_t y, textpos_t& pos
     if (!m_displayed.m_change_counter)
         return false;
 
-    const border_definition* const border = m_style ? m_style->border : nullptr;
+    const border_definition* const border = m_style ? m_style->border.get() : nullptr;
     int32_t screen_origin_x = m_origin.x;
     int32_t screen_origin_y = m_origin.y;
 #ifdef _WIN32
@@ -782,7 +854,7 @@ bool display_manager::get_pos_from_screen(uint32_t x, uint32_t y, textpos_t& pos
 
     const int32_t left = screen_origin_x + m_displayed.m_inner_offset.x;
     const int32_t top = screen_origin_y + m_displayed.m_inner_offset.y;
-    const int32_t width = m_displayed.m_extent.x - m_displayed.m_inner_offset.x - border->get_right_width();
+    const int32_t width = m_displayed.m_extent.x - m_displayed.m_inner_offset.x - border->get_right_column_width();
     const int32_t height = m_displayed.m_extent.y - int32_t(m_displayed.m_additional_lines.size()) -
                            m_displayed.m_inner_offset.y - !!border->has_bottom();
     const bool multiline = get_effective_max_size().y > 1;
@@ -1909,8 +1981,8 @@ bool display_manager::build(display_lines& out)
         const border_definition& b = *m_style->border;
         const uint16_t b_height = !!b.has_top() + !!b.has_bottom();
         tmp.m_inner_offset.y = b.has_top() ? 1 : 0;
-        tmp.m_inner_offset.x = b.get_left_width();
-        tmp.m_extent.x += b.get_left_width() + b.get_right_width();
+        tmp.m_inner_offset.x = b.get_left_column_width();
+        tmp.m_extent.x += b.get_left_column_width() + b.get_right_column_width();
         tmp.m_extent.y += b_height;
         term_size.y -= b_height;
     }
@@ -2313,11 +2385,11 @@ void display_manager::append_border(coord extent)
 
     const border_definition& b = *m_style->border;
 #if 0
-    assert(implies(m_style->border, b.is_valid()));
+    assert(implies(!!m_style->border, b.is_valid()));
 #endif
 
-    const uint16_t b_left_width = b.get_left_width();
-    const uint16_t b_right_width = b.get_right_width();
+    const uint16_t b_left_width = b.get_left_column_width();
+    const uint16_t b_right_width = b.get_right_column_width();
     const uint16_t extra_border_width = b_left_width + b_right_width;
     const uint16_t extra_border_height = b.has_top() + b.has_bottom();
     const coord max_size = get_effective_max_size();
@@ -2367,13 +2439,27 @@ void display_manager::append_border(coord extent)
         ++row;
         if (b_left_width)
         {
+            const bool use_2 = (b.left_2 && !first);
+            const uint16_t width = use_2 ? b.get_left_2_width() : b.get_left_width();
             output(term_col(m_origin.x));
-            output((!b.left_2 || first) ? b.left : b.left_2);
+            output(use_2 ? b.left_2 : b.left);
+            if (width < b_left_width)
+            {
+                output_color(m_colors->get_color(color_element::border));
+                output_spaces(b_left_width - width);
+            }
         }
         if (b_right_width)
         {
+            const bool use_2 = (b.right_2 && !first);
+            const uint16_t width = use_2 ? b.get_right_2_width() : b.get_right_width();
             output(term_col(m_origin.x + extent.x - b_right_width));
-            output((!b.right_2 || first) ? b.right : b.right_2);
+            if (width < b_right_width)
+            {
+                output_color(m_colors->get_color(color_element::border));
+                output_spaces(b_right_width - width);
+            }
+            output(use_2 ? b.right_2 : b.right);
         }
         wrapped = finish_border_wrap(row);
     }
@@ -2509,9 +2595,20 @@ void display_manager::finish_pending_wrap(coord& cursor)
 
     uint32_t bytes = 0;
 
+    // If the row begins with a border, then re-print the border's text to
+    // force wrapping.
+    const size_t index = cursor.y - m_pending_wrap_display->m_inner_offset.y;
+    if (const char* border_text = get_pending_wrap_border_text(index))
+    {
+        // An empty string is drawn as padding spaces.
+        output_color(m_colors->get_color(color_element::border));
+        output(*border_text ? border_text : " ");
+        output("\x1b[m\r", 4);
+        return;
+    }
+
     // If there's a display_line, then re-print its first character to force
     // wrapping.  Otherwise, print a placeholder.
-    const size_t index = cursor.y - m_pending_wrap_display->m_inner_offset.y;
     assert(index >= 0);
     if (index < m_pending_wrap_display->m_lines.size())
     {
@@ -2564,6 +2661,34 @@ void display_manager::finish_pending_wrap(coord& cursor)
             output("\x1b[m \x08", 5);
         }
     }
+}
+
+const char* display_manager::get_pending_wrap_border_text(size_t index) const
+{
+    // The border is only in the terminal's first column when the origin is
+    // in the first column.
+    if (m_origin.x != 1)
+        return nullptr;
+    if (!m_style || !m_style->border || m_pending_wrap_display->m_erase)
+        return nullptr;
+
+    const border_definition& b = *m_style->border;
+    const size_t num_lines = m_pending_wrap_display->m_lines.size();
+
+    // Input rows begin with the left border, as drawn by append_border().
+    if (index < num_lines)
+    {
+        if (!b.get_left_column_width())
+            return nullptr;
+        return (!b.left_2 || index == 0) ? b.left : b.left_2;
+    }
+
+    // The bottom border row begins with the bottom left corner or the bottom
+    // border, as drawn by append_border().
+    if (index == num_lines && b.has_bottom())
+        return (b.bottom_left && *b.bottom_left) ? b.bottom_left : b.bottom;
+
+    return nullptr;
 }
 #endif // _WIN32
 

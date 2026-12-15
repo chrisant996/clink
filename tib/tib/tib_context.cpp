@@ -495,9 +495,16 @@ void editor_context::set_border(const border_definition* border)
 {
     if (border && !border->has_top() && !border->has_bottom() && !border->has_left() && !border->has_right())
         border = nullptr;
-    if (m_style.border != border)
-        m_display.invalidate_border();
-    m_style.border = border;
+
+    if (!border && !m_style.border)
+        return;
+
+    if (!border)
+        m_style.border.reset();
+    else
+        m_style.border = std::make_unique<const owned_border_definition>(*border);
+
+    m_display.invalidate_border();
 }
 
 #if 0

@@ -134,7 +134,7 @@ public:
         m_layout.max_width = max_width;
         m_layout.max_height = max_height;
         m_layout.variable_height = variable_height;
-        m_style.border = border ? border : &m_border;
+        m_style.border = std::make_unique<const tib::owned_border_definition>(border ? *border : tib::border_definition());
         m_style.horiz_scroll_markers = horiz_scroll_markers;
         m_display.init_layout(&m_layout);
         m_display.init_buffer(&m_buffer);
@@ -203,7 +203,6 @@ public:
 private:
     test_output_stream  m_output;
     tib::layout_info m_layout;
-    tib::border_definition m_border;
     tib::style_info m_style;
     bool m_old_coalesce = false;
 };
@@ -1196,6 +1195,40 @@ TEST_CASE("Display pending wrap")
         }
     }
 
+    SECTION("Border pads left2 and right2 to the wider width")
+    {
+        tib::border_definition border;
+        border.left = "> ";
+        border.left_2 = "|";
+        border.right = "|";
+        border.right_2 = "!!";
+        display_test_fixture fixture(10, false, 2, false, &border, 1);
+        fixture.set_text("abc", 3);
+        REQUIRE(fixture.m_display.display() == true);
+
+        // Strip CSI sequences to see the printed cells in order.
+        tib::cstring plain;
+        for (const char* p = s_display_output.c_str(); *p;)
+        {
+            if (p[0] == '\x1b' && p[1] == '[')
+            {
+                p += 2;
+                while (*p && !(*p >= '@' && *p <= '~'))
+                    ++p;
+                if (*p)
+                    ++p;
+                continue;
+            }
+            plain.append(p, 1);
+            ++p;
+        }
+
+        REQUIRE(strstr(plain.c_str(), "\r>  |\r\n") != nullptr);
+        REQUIRE(strstr(plain.c_str(), "\r| !!") != nullptr);
+        REQUIRE(border.get_left_column_width() == 2);
+        REQUIRE(border.get_right_column_width() == 2);
+    }
+
     SECTION("Border pending wrap")
     {
         tib::border_definition border;
@@ -1231,6 +1264,43 @@ TEST_CASE("Display pending wrap")
             REQUIRE(border_end != nullptr);
             const char* const newline = strstr(s_display_output.c_str(), "\r\n");
             REQUIRE((!newline || newline > border_end));
+        }
+
+        SECTION("Re-prints the left border when input wraps at the terminal edge")
+        {
+            tib::border_definition left_border;
+            left_border.left = "||";
+            left_border.left_2 = "!!";
+            left_border.left_width = 2;
+            display_test_fixture fixture(tib::int16_max, false, 3, true, &left_border, 1);
+            const tib::coord term_size = tib::get_terminal_size();
+            tib::cstring text;
+            for (int32_t i = term_size.x - 2 + 1; i--;)
+                text.append("x");
+            fixture.set_text(text.c_str(), int32_t(text.length()));
+            REQUIRE(fixture.m_display.display() == true);
+            REQUIRE(strstr(s_display_output.c_str(), "!!\x1b[m\r") != nullptr);
+            REQUIRE(strstr(s_display_output.c_str(), "\x1b[m \x08") == nullptr);
+        }
+
+        SECTION("Re-prints the bottom border when input wraps at the terminal edge")
+        {
+            tib::border_definition no_right_border;
+            no_right_border.top = "-";
+            no_right_border.bottom = "=";
+            no_right_border.left = "||";
+            no_right_border.top_width = 1;
+            no_right_border.bottom_width = 1;
+            no_right_border.left_width = 2;
+            display_test_fixture fixture(tib::int16_max, false, 1, false, &no_right_border, 1);
+            const tib::coord term_size = tib::get_terminal_size();
+            tib::cstring text;
+            for (int32_t i = term_size.x - 2; i--;)
+                text.append("x");
+            fixture.set_text(text.c_str(), 0);
+            REQUIRE(fixture.m_display.display() == true);
+            REQUIRE(strstr(s_display_output.c_str(), "=\x1b[m\r") != nullptr);
+            REQUIRE(strstr(s_display_output.c_str(), "\x1b[m \x08") == nullptr);
         }
 
         SECTION("Leaves borders short of the terminal edge unchanged")

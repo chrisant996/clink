@@ -84,6 +84,7 @@ struct bar_padding_border_definition : public tib::border_definition
             custom_left.append_color(c_border_first_color);
             custom_left.append(first_left);
             left_width += first_width;
+            left_2_width = left_width;
         }
         if (first_right)
         {
@@ -100,6 +101,7 @@ struct bar_padding_border_definition : public tib::border_definition
             custom_right.append(right);
             right = custom_right.c_str();
             right_width += first_width;
+            right_2_width = right_width;
         }
 
 #if 0
