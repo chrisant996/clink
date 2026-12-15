@@ -1739,6 +1739,9 @@ void display_manager::end_display_lf()
 
 void display_manager::move_to_origin(bool force_left_edge)
 {
+    if (!is_displayed())
+        return;
+
     const uint16_t x = force_left_edge ? (0 - m_origin.x) : 0;
     move_to_row(m_relative_cursor, 0, 0);
     move_to_column(m_relative_cursor, x, 0);
@@ -1746,6 +1749,9 @@ void display_manager::move_to_origin(bool force_left_edge)
 
 void display_manager::move_to_end_of_display(bool cr)
 {
+    if (!is_displayed())
+        return;
+
     if (m_displayed.m_extent.y > 0)
         move_to_row(m_relative_cursor, m_displayed.m_extent.y - 1, 0);
     if (cr)
@@ -2433,10 +2439,15 @@ void display_manager::append_border(coord extent)
     bool first = true;
     for (uint32_t i = extent.y - extra_border_height; i--; first = false)
     {
-        // Finishing a pending wrap already advances to the next row.
-        if (!wrapped)
-            output("\r\n");
-        ++row;
+        // Without a top border, the first row is the origin row, where the
+        // cursor already is.
+        if (!first || b.has_top())
+        {
+            // Finishing a pending wrap already advances to the next row.
+            if (!wrapped)
+                output("\r\n");
+            ++row;
+        }
         if (b_left_width)
         {
             const bool use_2 = (b.left_2 && !first);
