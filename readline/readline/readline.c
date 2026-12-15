@@ -203,14 +203,9 @@ rl_initialize (void)
      terminal and data structures. */
   if (rl_initialized == 0)
     {
-      RL_SETSTATE(RL_STATE_INITIALIZING);
       readline_initialize_everything ();
-      RL_UNSETSTATE(RL_STATE_INITIALIZING);
       rl_initialized++;
-      RL_SETSTATE(RL_STATE_INITIALIZED);
     }
-
-  RL_UNSETSTATE(RL_STATE_DONE|RL_STATE_TIMEOUT|RL_STATE_EOF);
 
   /* Parsing of key-bindings begins in an enabled state. */
   _rl_parsing_conditionalized_out = 0;

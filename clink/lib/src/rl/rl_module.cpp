@@ -64,36 +64,6 @@ extern int _rl_default_init_file_optional_set;
 }
 
 //------------------------------------------------------------------------------
-const int32 RL_RESET_STATES = ~(RL_STATE_INITIALIZED|       // NOT these...
-                                RL_STATE_TERMPREPPED|
-                                RL_STATE_MACROINPUT|
-                                RL_STATE_MACRODEF|
-                                RL_STATE_OVERWRITE|
-                                RL_STATE_CALLBACK|
-                                RL_STATE_VICMDONCE|
-                                RL_STATE_DONE|
-                                RL_STATE_TIMEOUT|
-                                RL_STATE_EOF);
-const int32 RL_MORE_INPUT_STATES = (RL_STATE_READCMD|       // All of these...
-                                    RL_STATE_METANEXT|
-                                    RL_STATE_DISPATCHING|
-                                    RL_STATE_MOREINPUT|
-                                    RL_STATE_ISEARCH|
-                                    RL_STATE_NSEARCH|
-                                    RL_STATE_SEARCH|
-                                    RL_STATE_NUMERICARG|
-                                    RL_STATE_MACROINPUT|
-                                    RL_STATE_MACRODEF|
-                                    RL_STATE_INPUTPENDING|
-                                    RL_STATE_VIMOTION|
-                                    RL_STATE_MULTIKEY|
-                                    RL_STATE_CHARSEARCH|
-                                    RL_STATE_READSTR);
-const int32 RL_SIMPLE_INPUT_STATES = (RL_STATE_MOREINPUT|   // All of these...
-                                      RL_STATE_NSEARCH|
-                                      RL_STATE_CHARSEARCH|
-                                      RL_STATE_READSTR);
-
 extern "C" {
 extern char*        _rl_comment_begin;
 } // extern "C"
@@ -3032,8 +3002,16 @@ void rl_module::on_end_line()
         return;
 
     s_suggestion.clear(false/*redraw*/);
-// BUGBUG: for real?  What about clink-select-complete?
+// BUGBUG: shouldn't this just end all modes, and wouldn't that be cancel_modes()?
+// BUGBUG: clink-select-complete
+// BUGBUG: execute-named-command
     end_inc_search_history();
+// BUGBUG: noninc search history
+// BUGBUG: numeric argument
+// BUGBUG: quoted insert
+// BUGBUG: reading vi motion arg
+// BUGBUG: character search
+    RL_UNSETSTATE(RL_STATE_COMPLETING);
 
     // The line was ended externally (e.g. abort, exit, or a signal) rather
     // than accepted through run_dispatch() or accept_line().  Normal accepts
@@ -3090,11 +3068,6 @@ void rl_module::on_end_line()
     _rl_filtered_color = nullptr;
     _rl_arginfo_color = nullptr;
     _rl_selected_color = nullptr;
-
-    // This prevents any partial Readline state leaking from one line to the
-    // next.  One case where this is necessary is CTRL-BREAK (not CTRL-C) at
-    // the pager's "-- More --" prompt.
-    RL_UNSETSTATE(RL_RESET_STATES);
 
     m_terminal = nullptr;
 

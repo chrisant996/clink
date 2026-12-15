@@ -5,6 +5,7 @@
 #include "display_matches.h"
 #include "matches_lookaside.h"
 #include <core/linear_allocator.h>
+#include <rl/rl_commands.h>  // for is_reading_named_command().
 #include <terminal/ecma48_iter.h>
 
 #include <list>
@@ -219,8 +220,8 @@ match_details lookup_match(const char* match)
             return match_details(match, extra);
     }
 
-    // It's ok to have no lookaside when in RL_STATE_READSTR.
-    assert(RL_ISSTATE(RL_STATE_READSTR));
+    // It's ok to have no lookaside when is_reading_named_command().
+    assert(is_reading_named_command());
     return match_details(nullptr, nullptr);
 }
 
@@ -261,8 +262,8 @@ int32 destroy_matches_lookaside(char** matches)
 
     // Trying to destroy the lookaside for matches that never had one would
     // suggest a bug in lifetime management somewhere.  Except for during
-    // RL_STATE_READSTR, where there's no lookaside.
-    assert(RL_ISSTATE(RL_STATE_READSTR));
+    // execute-named-command, where there's no lookaside.
+    assert(is_reading_named_command());
     return false;
 }
 

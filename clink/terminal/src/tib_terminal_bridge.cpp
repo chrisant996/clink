@@ -352,18 +352,6 @@ nope:
         return true;
     }
 
-#ifdef TIB_TODO
-    // Various states should only accept "simple" input, i.e. not CSI sequences,
-    // so that unrecognized portions of key sequences don't bleed in as textual
-    // input.
-    if (RL_ISSTATE(RL_SIMPLE_INPUT_STATES))
-    {
-        if (seq[0] == '\x1b')
-            goto LNope;
-        return true;
-    }
-#endif
-
     // NOTE:  Checking tib's keymap is incorrect when a special bind group
     // is active that should block on_input from reaching readline.  The way
     // that blocking is achieved is by adding a "" catchall binding that

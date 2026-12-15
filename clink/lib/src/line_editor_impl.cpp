@@ -34,11 +34,11 @@
 #include <core/str_tokeniser.h>
 #include <core/settings.h>
 #include <core/log.h>
+#include <rl/rl_commands.h>
 #include <terminal/terminal.h>
 #include <terminal/terminal_in.h>
 #include <terminal/terminal_out.h>
 #include <terminal/input_idle.h>
-#include <rl/rl_commands.h>
 extern "C" {
 #include <compat/config.h>
 #include <readline/readline.h>
@@ -1170,8 +1170,7 @@ void line_editor_impl::before_display_readline()
     }
 
     // Skip parsing if the line buffer hasn't changed.
-// TODO-TIB: special states.
-    const bool plain = !!RL_ISSTATE(RL_STATE_NSEARCH|RL_STATE_READSTR);
+    const bool plain = is_noninc_search_history_active() || is_reading_named_command();
     const bool plain_changed = (m_prev_plain != plain);
     const bool buffer_changed = (plain_changed || !m_prev_classify.equals(m_buffer.get_buffer(), m_buffer.get_length()));
     const bool skip_classifier = (!m_classifier || !buffer_changed);

@@ -807,10 +807,6 @@ void display_manager::display()
     tib::g_can_optimize_display_lines = !dbg_get_env_int("DEBUG_NOOPT_UPDATE_LINE");
 #endif
 
-#ifdef TIB_TODO
-    RL_SETSTATE(RL_STATE_REDISPLAYING);
-#endif
-
     tib::display_accumulator coalesce;
 
     // Latch the display_manager into transient mode until the next reset.
@@ -819,7 +815,6 @@ void display_manager::display()
     if (s_transient_prompt_context)
         m_is_transient = true;
 
-// TODO-TIB: history expansion preview.
     // Is history expansion preview desired?
     const bool can_show_comment_row = (!m_is_transient &&
                                        !g_display_manager_no_comment_row &&
@@ -836,11 +831,6 @@ void display_manager::display()
         max_rows = 999999;
     max_rows = min<uint32>(max_rows, _rl_screenheight - (want_histexpand_preview && _rl_screenheight > 1));
     max_rows = max<uint32>(max_rows, 1);
-
-    // FUTURE:  Maybe support defining a region in which to display the input
-    // line; configurable left starting column, configurable right ending
-    // column, and configurable max row count (with vertical scrolling and
-    // optional scroll bar).
 
     const char* prompt = g_prompt.c_str();
     const char* prompt_prefix = g_prompt_prefix.c_str();
@@ -1114,7 +1104,6 @@ void display_manager::display()
         s_defer_erase_extra_lines = 0;
     }
 
-// TODO-TIB: suggestion list.
     if (is_suggestion_list_active(false/*even_if_hidden*/))
     {
 // TODO-TIB: figure out the correct conditions for clearing the existing
@@ -1131,9 +1120,6 @@ void display_manager::display()
 
 // TODO-TIB: deduce scroll mode.
     init_deduce_scroll_mode();
-
-// TODO-TIB: is this needed?
-    RL_UNSETSTATE(RL_STATE_REDISPLAYING);
 }
 
 //------------------------------------------------------------------------------

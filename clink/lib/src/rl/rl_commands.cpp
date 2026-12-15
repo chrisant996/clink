@@ -1398,6 +1398,8 @@ static int32_t do_navigate_history(tib::editor_context& ctx, int32_t count) noex
 
 //------------------------------------------------------------------------------
 static history_searcher s_history_searcher;
+static bool s_noninc_search_active = false;
+bool is_noninc_search_history_active() { return s_noninc_search_active; }
 
 //------------------------------------------------------------------------------
 static int32_t search_history_internal(tib::editor_context& ctx, int32_t count, history_search_mode mode, const tib::cstring* search_string=nullptr, bool next=false) noexcept
@@ -1545,6 +1547,17 @@ static int32_t noninc_search_accept(tib::editor_context& ctx, int32_t, const cha
 }
 
 //------------------------------------------------------------------------------
+struct noninc_search_request : tib::parameter_request
+{
+    typedef tib::parameter_request base;
+    void on_end(tib::editor_context& ctx, bool canceled) override
+    {
+        base::on_end(ctx, canceled);
+        s_noninc_search_active = false;
+    }
+};
+
+//------------------------------------------------------------------------------
 static int32_t do_noninc_search_history(tib::editor_context& ctx, bool reverse) noexcept
 {
     static const tib::editor_command c_commands[] =
@@ -1562,11 +1575,13 @@ static int32_t do_noninc_search_history(tib::editor_context& ctx, bool reverse) 
 
     auto tables = std::make_shared<tib::key_table_list>();
     tables->push_back(std::move(bindings));
-    auto request = std::make_shared<tib::parameter_request>();
+    auto request = std::make_shared<noninc_search_request>();
     request->prompt.set(":", 1);
     request->bindings = std::move(tables);
     request->set_commands(c_commands);
-    if (!ctx.start_read_parameter(request))
+    if (ctx.start_read_parameter(request))
+        s_noninc_search_active = true;
+    else
         tib::ding();
     return 0;
 }
@@ -1610,11 +1625,13 @@ int32 vi_noninc_search(tib::editor_context& ctx, bool reverse, char prompt_char)
 
     auto tables = std::make_shared<tib::key_table_list>();
     tables->push_back(std::move(bindings));
-    auto request = std::make_shared<tib::parameter_request>();
+    auto request = std::make_shared<noninc_search_request>();
     request->prompt.set(&prompt_char, 1);
     request->bindings = std::move(tables);
     request->set_commands(c_commands);
-    if (!ctx.start_read_parameter(request))
+    if (ctx.start_read_parameter(request))
+        s_noninc_search_active = true;
+    else
         tib::ding();
     return 0;
 }

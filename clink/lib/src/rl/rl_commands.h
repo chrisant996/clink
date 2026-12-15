@@ -94,6 +94,7 @@ int32_t clink_accept_suggested_line(tib::editor_context& ctx, int32_t key, const
 int32_t clink_popup_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
 
 //------------------------------------------------------------------------------
+bool    is_noninc_search_history_active();
 void    restore_saved_history(tib::editor_context& ctx);
 int32_t operate_and_get_next(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;
 int32_t add_history(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept;

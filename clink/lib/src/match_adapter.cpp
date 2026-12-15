@@ -12,6 +12,7 @@
 #include "line_editor_integration.h"
 
 #include <core/str_compare.h>
+#include <rl/rl_commands.h>
 #include <terminal/ecma48_iter.h>
 
 extern "C" {
@@ -76,7 +77,7 @@ void match_adapter::set_alt_matches(char** matches, bool own)
     // Skip first alt match when counting.
     if (matches && matches[1])
     {
-        assert(RL_ISSTATE(RL_STATE_READSTR) || has_matches_lookaside(matches));
+        assert(is_reading_named_command() || has_matches_lookaside(matches));
 
         uint32 count = 0;
         while (*(++matches))
