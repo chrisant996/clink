@@ -7,6 +7,7 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 ### Next
 - Indent input hints and suggestion list to match input line (origin + left border width).
 - When there's a right border, the suggestion usage hint should be flush right-aligned.
+- The modmark isn't hooked up properly yet.
 - rl_module, init_prompt, set_left_text can't handle wrapping.  I could add the \001 and \002 wrapping mechanism into tib, I suppose, and make set_left_text handle wrapping...  That's probably the right call, but it's annoying because I had gotten Clink to the point where it didn't need the \001 and \002 anymore.
 
 ### Soon
