@@ -83,6 +83,7 @@ static str<>        s_last_prompt;
 static str_moveable s_needle;
 
 static bool s_build_suggestion_hint = false;
+static bool s_suggestion_hint_flush_right = true;
 static uint16 s_suggestion_hint_width = 0;
 static str_moveable s_suggestion_hint_text;
 static suggestion_manager s_suggestion;
@@ -722,6 +723,14 @@ const char* get_suggestion_hint_text(uint16* width)
 //------------------------------------------------------------------------------
 bool can_show_suggestion_hint()
 {
+    const bool flush_right = (g_tib->get_origin().x - 1 + g_tib->get_extent().x == g_terminal->get_columns() &&
+                              (!g_tib->get_border() || !g_tib->get_border()->has_right()));
+    if (flush_right != s_suggestion_hint_flush_right)
+    {
+        s_suggestion_hint_flush_right = flush_right;
+        s_build_suggestion_hint = true;
+    }
+
     if (s_build_suggestion_hint)
     {
         s_suggestion_hint_text.clear();
@@ -786,8 +795,10 @@ bool can_show_suggestion_hint()
                 s_suggestion_hint_text << c_hyperlink << c_BEL;
             }
             s_suggestion_hint_width = cell_count(s_suggestion_hint_text.c_str());
-            if (s_suggestion_hint_width)
-                ++s_suggestion_hint_width;  // Pads it with trailing space to avoid wrap issues.
+            // Pad it with a trailing space to avoid wrap issues, but only if
+            // the input line is flush with the right edge of the terminal.
+            if (s_suggestion_hint_width && s_suggestion_hint_flush_right)
+                ++s_suggestion_hint_width;
         }
         s_build_suggestion_hint = false;
     }
