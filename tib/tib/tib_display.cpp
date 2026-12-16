@@ -38,24 +38,24 @@ const border_definition c_light_border =
     1,      1,      1,
 };
 
-// FUTURE: this project does not yet have an ECMA48 compliant parser, so this
-// can't verify any of the widths.
-#if 0
 bool border_definition::is_valid() const
 {
-    if (has_left() && left_2 && get_width(left, left_width) != cell_count(left_2, -1))
+    if (has_left() && left_2 && get_width(left, left_width) != get_width(left_2, left_2_width))
         return false;
-    if (has_right() && right_2 && get_width(right, right_width) != cell_count(right_2, -1))
+    if (has_right() && right_2 && get_width(right, right_width) != get_width(right_2, right_2_width))
         return false;
 
     // FUTURE: verify that attested widths are accurate.
     return true;
 }
-#endif
 
 int8_t border_definition::get_width(const char* s, int8_t width) const
 {
-    return (!s || !*s) ? 0 : (width < 0) ? __wcswidth(s, -1) : width;
+    if (!s || !*s)
+        return 0;
+    if (width >= 0)
+        return width;
+    return int8_t(min<uint32_t>(cell_count(s), INT8_MAX));
 }
 
 int8_t border_definition::get_left_column_width() const
@@ -217,6 +217,11 @@ void text_and_width::clear()
     m_width = 0;
 }
 
+bool text_and_width::set(const char* text)
+{
+    return set(text, uint16_t(min<uint32_t>(cell_count(text), int16_max)));
+}
+
 bool text_and_width::set(const char* text, uint16_t width)
 {
     const bool has_text = (text && *text);
@@ -274,7 +279,10 @@ void display_line::append(const char* p, uint32_t len, uint32_t width, char face
     this->m_x2 += width;
 }
 
-void display_line::calculate_multiline_scroll_marker(uint16_t max_width)
+// When reserve_last_column is true, the marker's displaced area also covers
+// the last column, and nothing is written there.  Writing the last column of
+// the terminal can scroll the terminal.
+void display_line::calculate_multiline_scroll_marker(uint16_t max_width, bool reserve_last_column)
 {
     assert(!m_trail_scroller_width_displaced);
     assert(!m_trail_scroller_len_displayed);
@@ -286,10 +294,11 @@ void display_line::calculate_multiline_scroll_marker(uint16_t max_width)
     if (width() > c_horz_scroll_indicator_chars)
     {
         const uint32_t num = c_horz_scroll_indicator_chars;
+        const uint32_t reserve = reserve_last_column ? 1 : 0;
         uint32_t width_displaced = 0;
         uint32_t len_displaced = 0;
         uint32_t pos = uint32_t(m_text.length());
-        while (pos > 0 && width_displaced < num)
+        while (pos > 0 && width_displaced < num + reserve)
         {
             uint16_t wc;
             const uint32_t new_pos = backward_one_grapheme(m_text.c_str(), m_text.length(), pos, &wc);
@@ -300,6 +309,7 @@ void display_line::calculate_multiline_scroll_marker(uint16_t max_width)
 
         m_trail_scroller_width_displaced = width_displaced;
         m_trail_scroller_len_displayed = len_displaced;
+        m_trail_scroller_reserve = (width_displaced >= num + reserve) ? reserve : 0;
     }
 }
 
@@ -313,7 +323,6 @@ void display_lines::clear()
 
     m_lines.clear();
     m_rows.clear();
-    m_left_text.clear();
     m_right_text.clear();
     m_right_text_row = -1;
     m_additional_lines.clear();
@@ -324,7 +333,7 @@ void display_lines::clear()
     m_phantom_last_row = false;
 }
 
-void display_lines::apply_scroll_markers(int16_t x_extent, int32_t y_extent, int32_t total_rows)
+void display_lines::apply_scroll_markers(int16_t x_extent, int32_t y_extent, int32_t total_rows, bool reserve_last_column)
 {
     // NOTE:  Horizontal scroll markers work differently and are applied
     // separately.
@@ -335,12 +344,14 @@ void display_lines::apply_scroll_markers(int16_t x_extent, int32_t y_extent, int
     const bool above = (m_top > 0);
     const bool below = (m_top + y_extent < total_rows);
 
-    // Apply scroll marker to last row.
+    // Apply scroll marker to last row.  The caret's row is always visible and
+    // is never a prompt-only row, so the last row is never a prompt-only row.
     if (below)
     {
+        assert(m_rows.empty() || !m_rows.back().prompt_only);
         display_line& d = *m_lines.back();
         if (!d.m_trail_scroller_width_displaced && !d.m_trail_scroller_len_displayed)
-            d.calculate_multiline_scroll_marker(x_extent);
+            d.calculate_multiline_scroll_marker(x_extent, reserve_last_column);
 
         // NOTE: max width should always be at least 8.
         assert(d.width() > c_horz_scroll_indicator_chars);
@@ -360,6 +371,7 @@ void display_lines::apply_scroll_markers(int16_t x_extent, int32_t y_extent, int
                 d.append(">", 1, 1, FACE_SCROLLER);
                 --width_displaced;
             }
+            width_displaced -= d.m_trail_scroller_reserve;
             while (width_displaced--)
                 d.append(" ", 1, 1, FACE_DEFAULT);
         }
@@ -370,7 +382,12 @@ void display_lines::apply_scroll_markers(int16_t x_extent, int32_t y_extent, int
     {
         display_line& d = *m_lines[0].get();
 
-        if (!d.m_text.length())
+        if (d.m_lead.width())
+        {
+            // display_manager::apply_lead_scroll_marker() handles this,
+            // because it needs the scroller color.
+        }
+        else if (!d.m_text.length())
         {
             for (uint32_t num = c_horz_scroll_indicator_chars; num--;)
                 d.append("<", 1, 1, FACE_SCROLLER);
@@ -477,10 +494,28 @@ void display_manager::set_color_table(std::shared_ptr<const color_table> colors)
     invalidate_border();
 }
 
-void display_manager::set_left_text(const char* left, uint16_t width)
+static const char* strip_line_breaks(const char* s, cstring& out)
 {
+    if (!s || !strpbrk(s, "\r\n"))
+        return s;
+
+    out.clear();
+    while (*s)
+    {
+        if (*s != '\r' && *s != '\n')
+            out.append_char(*s);
+        ++s;
+    }
+    return out.c_str();
+}
+
+void display_manager::set_left_text(const char* left)
+{
+    cstring tmp;
+    left = strip_line_breaks(left, tmp);
+
     auto& presentation = m_saved_input_presentation ? *m_saved_input_presentation : m_presentation;
-    if (presentation.m_left_text.set(left, width))
+    if (presentation.m_left_text.set(left))
     {
         if (m_saved_input_presentation)
             update_override_left_text();
@@ -489,10 +524,13 @@ void display_manager::set_left_text(const char* left, uint16_t width)
     }
 }
 
-void display_manager::set_right_text(const char* right, uint16_t width)
+void display_manager::set_right_text(const char* right)
 {
+    cstring tmp;
+    right = strip_line_breaks(right, tmp);
+
     auto& presentation = m_saved_input_presentation ? *m_saved_input_presentation : m_presentation;
-    if (presentation.m_right_text.set(right, width) && !m_saved_input_presentation)
+    if (presentation.m_right_text.set(right) && !m_saved_input_presentation)
         invalidate();
 }
 
@@ -500,27 +538,35 @@ void display_manager::set_suggestion_text(const char* suggestion, size_t len)
 {
     if (!m_presentation.m_suggestion_text.equals(suggestion, len) &&
         m_presentation.m_suggestion_text.set(suggestion, len))
+    {
         invalidate();
+        assert(!strpbrk(m_presentation.m_suggestion_text.c_str(), "\r\n"));
+    }
 }
 
-void display_manager::set_usage_text(const char* usage, uint16_t width)
+void display_manager::set_usage_text(const char* usage)
 {
-    if (m_presentation.m_usage_text.set(usage, width))
+    if (m_presentation.m_usage_text.set(usage))
+    {
         invalidate();
+        assert(!strpbrk(m_presentation.m_usage_text.c_str(), "\r\n"));
+    }
 }
 
-void display_manager::set_message_text(const char* message, uint16_t width)
+void display_manager::set_message_text(const char* message)
 {
-    if (m_presentation.m_message_text.set(message, width))
+    if (m_presentation.m_message_text.set(message))
     {
         m_hwheel_exclusion = false;
         invalidate();
+        assert(!strpbrk(m_presentation.m_message_text.c_str(), "\r\n"));
     }
 }
 
 void display_manager::set_additional_lines(const std::vector<additional_display_line>& lines)
 {
     m_presentation.m_additional_lines = lines;
+    // TODO: assert that no lines contain \r\n characters.
 }
 
 void display_manager::clear_additional_lines()
@@ -535,7 +581,7 @@ void display_manager::override_input_presentation(const char* override_prompt) n
         assert(!m_saved_input_presentation);
         if (!m_saved_input_presentation)
         {
-            m_override_prompt.set(override_prompt, cell_count(override_prompt, -1));
+            m_override_prompt.set(override_prompt);
             m_saved_input_presentation = std::make_unique<input_presentation>(std::move(m_presentation));
             m_presentation = input_presentation();
             update_override_left_text();
@@ -579,9 +625,24 @@ nope:
     const uint16_t extra_border_width = b_left_width + b_right_width;
     const uint16_t b_height = !!b->has_top() + !!b->has_bottom();
 
+    // The input rows, borders, and additional lines must all fit within the
+    // terminal height; otherwise displaying them scrolls the terminal and the
+    // top rows can't be reached anymore.  Keep at least one input row.
+    int32_t term_height = m_term_size.y;
+#ifdef _WIN32
+    // When the autowrap bug is present, writing the last column of the last
+    // row immediately scrolls the terminal.  Leave a spare row so that such a
+    // scroll doesn't push the top of the display off the screen.
+    if (m_autowrap_bug && term_height > 1)
+        --term_height;
+#endif
+    const int32_t addl_height = int32_t(m_presentation.m_additional_lines.size());
+    const int32_t avail_height = max<int32_t>(term_height - b_height - addl_height,
+                                              min<int32_t>(term_height - b_height, 1));
+
     coord max_size;
     max_size.x = m_layout->max_width;
-    max_size.y = clamp<int16_t>(m_layout->max_height, 0, m_term_size.y - b_height);
+    max_size.y = clamp<int32_t>(m_layout->max_height, 0, avail_height);
     if (m_origin.x + max_size.x + extra_border_width > m_term_size.x)
     {
         if (m_term_size.x <= m_origin.x + extra_border_width)
@@ -730,14 +791,19 @@ bool display_manager::get_pos_vertically(int32_t rows, int32_t cursor_column, te
 
     // REVIEW: this seems more complicated and convoluted than necessary.
 
+    // Rows of left text precede the first input row; the caret can't move
+    // into them.
+    std::vector<text_and_width> left_pieces;
+    layout_left_text(max_size, left_pieces);
+    const int32_t first_input_row = left_pieces.empty() ? 0 : int32_t(left_pieces.size() - 1);
+    const uint16_t left_text_width = left_pieces.empty() ? 0 : left_pieces.back().width();
+
     const int32_t current_row = m_displayed.m_top + m_displayed.m_cursor.y;
-    const int32_t wanted_row = max(current_row + rows, 0);
+    const int32_t wanted_row = max(current_row + rows, first_input_row);
     const cstring& text = m_buffer->m_text;
     display_row_start target = { 0, false };
     display_row_start last = target;
-    int32_t row = 0;
-    const uint16_t left_text_width =
-        (m_presentation.m_left_text.length() && m_presentation.m_left_text.width() < max_size.x) ? m_presentation.m_left_text.width() : 0;
+    int32_t row = first_input_row;
     uint16_t row_width = left_text_width;
     wcwidth_iter scan(text.c_str(), text.length());
 
@@ -798,7 +864,7 @@ bool display_manager::get_pos_vertically(int32_t rows, int32_t cursor_column, te
 
     cursor_column = max(cursor_column - m_displayed.m_inner_offset.x, 0);
     caret = target.offset;
-    uint32_t screen_column = (wanted_row == 0) ? left_text_width : 0;
+    uint32_t screen_column = (wanted_row == first_input_row) ? left_text_width : 0;
     if (target.pending)
     {
         if (cursor_column)
@@ -900,6 +966,25 @@ bool display_manager::get_pos_from_screen(uint32_t x, uint32_t y, textpos_t& pos
         }
     }
 
+    // A row that contains only left text has no input positions.  Clicking
+    // its scroll marker scrolls up; clicking elsewhere in it goes to the
+    // beginning of the input.
+    if (row >= 0 && row < height && size_t(row) < m_displayed.m_rows.size() &&
+        m_displayed.m_rows[row].prompt_only)
+    {
+        if (scroll && multiline && row == 0 && m_displayed.m_top > 0 && column < c_horz_scroll_indicator_chars)
+        {
+            scroll->direction = screen_scroll_direction::up;
+            scroll->cursor_column = m_displayed.m_inner_offset.x;
+            scroll->vertical_row_delta = -(m_displayed.m_top + m_displayed.m_cursor.y);
+            return true;
+        }
+        if (column < 0 || column >= width)
+            return false;
+        pos = 0;
+        return true;
+    }
+
     if (scroll && multiline && row == 0 && m_displayed.m_top > 0 && column < 0)
         column = 0;
     else if (scroll && multiline && row == height - 1 && column >= width &&
@@ -922,9 +1007,9 @@ bool display_manager::get_pos_from_screen(uint32_t x, uint32_t y, textpos_t& pos
     pos = start.offset;
     uint32_t screen_column = 0;
 
-    if (row == 0 && m_displayed.m_left_text.width())
+    if (const uint16_t lead_width = m_displayed.m_lines[row]->m_lead.width())
     {
-        screen_column = m_displayed.m_left_text.width();
+        screen_column = lead_width;
         if (uint32_t(column) < screen_column)
             return true;
     }
@@ -993,7 +1078,7 @@ void display_manager::ensure_left()
     m_presentation.m_left = min(m_presentation.m_left, selection.get_caret());
 
     const coord full_max_size = get_effective_max_size();
-    const uint16_t left_text_width = (m_presentation.m_left_text.length() && m_presentation.m_left_text.width() < full_max_size.x) ? m_presentation.m_left_text.width() : 0;
+    const uint16_t left_text_width = get_single_line_left_text_width(full_max_size);
     const cstring& text = m_buffer->m_text;
 
     // Auto-scroll horizontally backward.
@@ -1218,7 +1303,14 @@ bool display_manager::try_update_caret_only()
         return false;
     const bool multiline = (max_size.y > 1);
 
-    uint32_t column = (m_displayed.m_top + row == 0) ? m_displayed.m_left_text.width() : 0;
+    // A full build may scroll more left text into view when the caret moves
+    // to the first input row.  Defer to it when rows above are hidden.
+    if (m_displayed.m_top > 0 &&
+        start->offset == 0 &&
+        (row == 0 || m_displayed.m_rows[row - 1].prompt_only))
+        return false;
+
+    uint32_t column = m_displayed.m_lines[row]->m_lead.width();
     textpos_t pos = start->offset;
     if (start->pending)
     {
@@ -1259,7 +1351,7 @@ bool display_manager::try_update_caret_only()
     {
         const display_line& line = *m_displayed.m_lines[row];
         if (line.m_trail_scroller_width_displaced &&
-            column >= uint32_t(line.width() - line.m_trail_scroller_width_displaced))
+            column >= uint32_t(line.width() + line.m_trail_scroller_reserve - line.m_trail_scroller_width_displaced))
             return false;
     }
 
@@ -1367,7 +1459,7 @@ bool display_manager::display_internal(display_lines& lines)
         size_t begin = 0;
         size_t end = line->m_text.length();
         uint16_t begin_width = 0;
-        bool reuse_left_text = false;
+        bool reuse_lead = false;
         bool reuse_right_text = false;
         int16_t right_gap_dirty_width = int16_max;
         int16_t rest_dirty_width = int16_max;
@@ -1376,7 +1468,7 @@ bool display_manager::display_internal(display_lines& lines)
             const auto& displayed = m_displayed.m_lines[i];
             const bool has_right_text = int32_t(i) == lines.m_right_text_row && lines.m_right_text.length();
             const bool had_right_text = int32_t(i) == m_displayed.m_right_text_row && m_displayed.m_right_text.length();
-            reuse_left_text = !(i == 0 && !(lines.m_left_text == m_displayed.m_left_text));
+            reuse_lead = (line->m_lead == displayed->m_lead);
             reuse_right_text = (!has_right_text && !had_right_text) ||
                                (has_right_text && had_right_text && lines.m_right_text == m_displayed.m_right_text);
             if (input_extent.x == displayed_input_extent.x)
@@ -1404,7 +1496,7 @@ bool display_manager::display_internal(display_lines& lines)
                 // line exactly matches the previously displayed line.  The
                 // grapheme comparison for a whole line is more than 3 orders
                 // of magnitude slower than the memcmp comparison.
-                if (reuse_left_text &&
+                if (reuse_lead &&
                     line->m_text.equals(displayed->m_text) &&
                     line->m_faces.equals(displayed->m_faces) &&
                     reuse_right_text)
@@ -1421,7 +1513,7 @@ bool display_manager::display_internal(display_lines& lines)
                 char face = FACE_EMPTY;
                 bool hyperlink = false;
                 const size_t displayed_length = displayed->m_text.length();
-                while (reuse_left_text && candidate_begin < limit_forward_skip)
+                while (reuse_lead && candidate_begin < limit_forward_skip)
                 {
                     uint16_t width;
                     const size_t next = forward_one_grapheme(line->m_text.c_str(), end, uint32_t(candidate_begin), &width);
@@ -1495,21 +1587,21 @@ bool display_manager::display_internal(display_lines& lines)
 
         // Move the cursor to the start of the text to display.
         move_to_row(cursor, i, lines.m_inner_offset.y);
-        const uint16_t left_text_width = (i == 0) ? lines.m_left_text.width() : 0;
+        const uint16_t lead_width = line->m_lead.width();
 
-        // The left text is kept separate from the input text because it may
-        // contain terminal escape sequences whose width the caller attests.
+        // The lead (part of the left text) is kept separate from the input
+        // text because it may contain terminal escape sequences.
         // BUGBUG: when the console wrapping is off and the console window is
         // narrower than the console buffer, the origin X is handled wrongly.
-        if (i == 0 && !reuse_left_text && begin == 0 && lines.m_left_text.length())
+        if (!reuse_lead && begin == 0 && line->m_lead.length())
         {
             move_to_column(cursor, 0, lines.m_inner_offset.x);
-            output(lines.m_left_text.c_str(), lines.m_left_text.length());
-            cursor.x += left_text_width;
+            output_lead(line->m_lead);
+            cursor.x += lead_width;
         }
         else
         {
-            move_to_column(cursor, begin_width + left_text_width, lines.m_inner_offset.x);
+            move_to_column(cursor, begin_width + lead_width, lines.m_inner_offset.x);
         }
 
         // Display the text.
@@ -1885,6 +1977,185 @@ const char* display_manager::get_face_def(char face) const
     return m_colors->get_color(tib::color_element::base);
 }
 
+// Splits text into pieces no wider than max_width, breaking at grapheme
+// boundaries.  Each piece after the first begins with the SGR and OSC 8 state
+// carried over from the preceding pieces, and each piece closes any open OSC 8
+// hyperlink.  If the last piece is exactly max_width wide, then an empty piece
+// is added after it.
+static void split_left_text(const char* text, size_t len, uint16_t max_width, std::vector<text_and_width>& out)
+{
+    ecma48_carry carry;
+    cstring piece;
+    uint16_t width = 0;
+
+    auto finish_piece = [&]()
+    {
+        carry.append_suffix(piece);
+        out.emplace_back();
+        out.back().set(std::move(piece), width);
+        piece = cstring();
+        width = 0;
+    };
+
+    ecma48_cell_iter iter(text, len);
+    while (iter.next())
+    {
+        if (iter.kind() != ecma48_kind::none)
+        {
+            piece.append(iter.pointer(), iter.length());
+            carry.update(iter.pointer(), iter.length(), iter.kind());
+            continue;
+        }
+
+        if (width && width + iter.width() > max_width)
+        {
+            finish_piece();
+            carry.append_prefix(piece);
+        }
+
+        piece.append(iter.pointer(), iter.length());
+        width += iter.width();
+    }
+
+    const bool full = (width >= max_width);
+    finish_piece();
+    if (full)
+        out.emplace_back();
+}
+
+// Sets out to the tail end of text that fits within max_width.  If any of the
+// text is omitted, the tail begins with the SGR and OSC 8 state carried over
+// from the omitted part.
+static void tail_left_text(const char* text, size_t len, uint16_t max_width, text_and_width& out)
+{
+    const uint32_t total = cell_count(text, len);
+    if (total <= max_width)
+    {
+        out.set(cstring(text, len), uint16_t(total));
+        return;
+    }
+
+    const uint32_t omit = total - max_width;
+    uint32_t omitted = 0;
+    ecma48_carry carry;
+    cstring piece;
+
+    ecma48_cell_iter iter(text, len);
+    while (iter.next())
+    {
+        if (iter.kind() != ecma48_kind::none)
+        {
+            if (omitted < omit)
+                carry.update(iter.pointer(), iter.length(), iter.kind());
+            else
+                piece.append(iter.pointer(), iter.length());
+            continue;
+        }
+
+        if (omitted < omit)
+        {
+            omitted += iter.width();
+            if (omitted >= omit)
+            {
+                carry.append_prefix(piece);
+                // A wide grapheme split by the boundary becomes spaces.
+                piece.append_spaces(omitted - omit);
+            }
+            continue;
+        }
+
+        piece.append(iter.pointer(), iter.length());
+    }
+
+    // Close any hyperlink opened by the omitted part or by the tail.
+    ecma48_carry tail_carry;
+    ecma48_cell_iter tail_iter(piece.c_str(), piece.length());
+    while (tail_iter.next())
+        tail_carry.update(tail_iter.pointer(), tail_iter.length(), tail_iter.kind());
+    tail_carry.append_suffix(piece);
+
+    out.set(std::move(piece), uint16_t(max_width));
+}
+
+void display_manager::layout_left_text(coord max_size, std::vector<text_and_width>& pieces) const
+{
+    pieces.clear();
+    if (max_size.x <= 0 || max_size.y <= 0)
+        return;
+
+    // Message text replaces the left text.
+    cstring message;
+    const char* text;
+    size_t len;
+    if (m_presentation.m_message_text.length())
+    {
+        m_colors->append_color(message, color_element::base, color_element::message);
+        message.append(m_presentation.m_message_text.c_str());
+        text = message.c_str();
+        len = message.length();
+    }
+    else if (m_presentation.m_left_text.length())
+    {
+        text = m_presentation.m_left_text.c_str();
+        len = m_presentation.m_left_text.length();
+    }
+    else
+    {
+        return;
+    }
+
+    if (max_size.y > 1)
+    {
+        split_left_text(text, len, uint16_t(max_size.x), pieces);
+    }
+    else
+    {
+        // In single line mode, show the tail of the left text, leaving at
+        // least half of the width available for the input.
+        pieces.emplace_back();
+        tail_left_text(text, len, uint16_t(max_size.x - max_size.x / 2), pieces.back());
+    }
+}
+
+uint16_t display_manager::get_single_line_left_text_width(coord max_size) const
+{
+    std::vector<text_and_width> pieces;
+    layout_left_text(max_size, pieces);
+    return pieces.empty() ? 0 : pieces.back().width();
+}
+
+void display_manager::apply_lead_scroll_marker(display_line& line) const
+{
+    const text_and_width& lead = line.m_lead;
+    const uint16_t num = c_horz_scroll_indicator_chars;
+
+    // Replace the first cells of the lead with the scroll marker, keeping all
+    // of the lead's escape sequences.
+    cstring text;
+    text.append_color(get_face_def(FACE_SCROLLER));
+    text.append_char('<', num);
+    text.append_color("");
+
+    uint16_t skipped = 0;
+    ecma48_cell_iter iter(lead.c_str(), lead.length());
+    while (iter.next())
+    {
+        if (iter.kind() == ecma48_kind::none && skipped < num)
+        {
+            skipped += iter.width();
+            // A wide grapheme split by the marker becomes spaces.
+            if (skipped > num)
+                text.append_spaces(skipped - num);
+            continue;
+        }
+        text.append(iter.pointer(), iter.length());
+    }
+
+    const uint16_t width = max(lead.width(), num);
+    line.m_x2 += width - lead.width();
+    line.m_lead.set(std::move(text), width);
+}
+
 bool display_manager::build(display_lines& out)
 {
     ++s_build.total;
@@ -2005,36 +2276,22 @@ bool display_manager::build(display_lines& out)
     const bool multiline = (max_size.y > 1);
     assert(implies(multiline, !left));
 
-    // The left text is all-or-nothing and must leave at least one column
-    // available for the input.  Its caller-provided width participates in
-    // wrapping even though the text itself may contain terminal escapes.
-    uint16_t left_text_width = 0;
+    // Lay out the left text.  In multiline mode it wraps into rows that
+    // precede the input, and its last piece shares the first input row.
     // REVIEW: should message be displayed regardless of left offset?
+    std::vector<text_and_width> left_pieces;
     if (!left)
-    {
-        if ((m_presentation.m_message_text.length() && m_presentation.m_message_text.width() < max_size.x) ||
-            (m_presentation.m_left_text.length() && m_presentation.m_left_text.width() < max_size.x))
-        {
-            if (m_presentation.m_message_text.length())
-            {
-                cstring tmp_text;
-                m_colors->append_color(tmp_text, color_element::base, color_element::message);
-                tmp_text.append(m_presentation.m_message_text.c_str());
-                tmp.m_left_text.set(std::move(tmp_text), m_presentation.m_message_text.width());
-            }
-            else
-            {
-                tmp.m_left_text = m_presentation.m_left_text;
-            }
-            left_text_width = tmp.m_left_text.width();
-        }
-    }
+        layout_left_text(max_size, left_pieces);
+    const int32_t first_input_row = left_pieces.empty() ? 0 : int32_t(left_pieces.size() - 1);
+    const uint16_t left_text_width = left_pieces.empty() ? 0 : left_pieces.back().width();
 
     // Calculate row boundaries without allocating display_line strings.
     // Special cases:  (1) a control character can wrap between its '^' and
     // its second displayed byte, and (2) if the final row is full then an
     // extra phantom row is needed for the cursor to land in.
     std::vector<display_row_start> rows;
+    for (int32_t i = 0; i < first_input_row; ++i)
+        rows.push_back({ left, false, false, true/*prompt_only*/ });
     rows.push_back({ left, false });
     uint16_t row_width = left_text_width;
     int32_t y_extent = max_size.y;
@@ -2170,6 +2427,11 @@ bool display_manager::build(display_lines& out)
     const int32_t max_top = min<int32_t>(tmp.m_cursor.y, max<int32_t>(total_rows - y_extent, 0));
     tmp.m_top = clamp<int32_t>(m_presentation.m_top, min_top, max_top);
 
+    // When the caret is on the first input row, show as much of the left
+    // text above it as fits.
+    if (tmp.m_cursor.y == first_input_row)
+        tmp.m_top = min_top;
+
     // Lambda for building a display line.
     char pending = 0;
     bool expanding = false;
@@ -2180,8 +2442,13 @@ bool display_manager::build(display_lines& out)
         wcwidth_iter iter(text.c_str() + start.offset, text.length() - start.offset);
         const char* face = faces.c_str() + start.offset;
 
-        if (index == 0)
-            line->m_x2 += left_text_width;
+        if (index < left_pieces.size())
+        {
+            line->m_lead = left_pieces[index];
+            line->m_x2 += line->m_lead.width();
+        }
+        if (start.prompt_only)
+            return line;
 
         if (start.pending)
         {
@@ -2282,6 +2549,15 @@ again:
         return line;
     };
 
+    // The bottom scroll marker must not write the last column of the last
+    // line when that column is at the right edge of the terminal.  A bottom
+    // border means the marker's row isn't the last line.  Additional lines
+    // don't count, because they can come and go, and the marker's position
+    // shouldn't move when they do.
+    const bool has_bottom_border = (m_style && m_style->border && m_style->border->has_bottom());
+    const bool reserve_last_column = (!has_bottom_border &&
+                                      m_origin.x + tmp.m_inner_offset.x + max_size.x - 1 >= m_term_size.x);
+
     // Scroll vertically when cursor is on a multiline scroll marker.
     if (y_extent < total_rows)
     {
@@ -2297,7 +2573,7 @@ again:
             // the row (it may not be at the very end, depending on grapheme
             // boundaries).
             auto bottom = build_row(tmp.m_top + y_extent - 1);
-            bottom->calculate_multiline_scroll_marker(max_size.x);
+            bottom->calculate_multiline_scroll_marker(max_size.x, reserve_last_column);
             if (bottom->m_trail_scroller_width_displaced &&
                 tmp.m_cursor.x >= bottom->width() - bottom->m_trail_scroller_width_displaced)
                 ++tmp.m_top;
@@ -2307,11 +2583,6 @@ again:
     {
         tmp.m_top = 0;
     }
-
-    // The left text belongs only to the first logical display line.  Its
-    // width still influenced that line's wrapping when it is scrolled away.
-    if (tmp.m_top != 0)
-        tmp.m_left_text.clear();
 
     // Build only the rows that will be visible.
     const int32_t end = min<int32_t>(tmp.m_top + y_extent, total_rows);
@@ -2326,12 +2597,14 @@ again:
     tmp.m_cursor.y -= tmp.m_top;
 
     // Apply scroll markers.
-    tmp.apply_scroll_markers(max_size.x, y_extent, total_rows);
+    tmp.apply_scroll_markers(max_size.x, y_extent, total_rows, reserve_last_column);
+    if (y_extent > 1 && y_extent < total_rows && tmp.m_top > 0 && tmp.m_lines[0]->m_lead.width())
+        apply_lead_scroll_marker(*tmp.m_lines[0]);
 
     // Record the effective right-aligned text in the built display snapshot.
     // Usage text supersedes ordinary right text and is attached only when its
     // target logical row is visible.  Without usage text, place right text on
-    // the first displayed row when it fits.
+    // the first displayed input row when it fits.
     if (m_presentation.m_usage_text.length())
     {
         if (usage_text_row >= tmp.m_top && usage_text_row < end)
@@ -2340,11 +2613,17 @@ again:
             tmp.m_right_text_row = usage_text_row - tmp.m_top;
         }
     }
-    else if (!tmp.m_lines.empty() && m_presentation.m_right_text.width() &&
-             tmp.m_lines.front()->width() + c_right_text_padding + m_presentation.m_right_text.width() <= max_size.x)
+    else if (m_presentation.m_right_text.width())
     {
-        tmp.m_right_text = m_presentation.m_right_text;
-        tmp.m_right_text_row = 0;
+        size_t row = 0;
+        while (row < tmp.m_rows.size() && tmp.m_rows[row].prompt_only)
+            ++row;
+        if (row < tmp.m_lines.size() &&
+            tmp.m_lines[row]->width() + c_right_text_padding + m_presentation.m_right_text.width() <= max_size.x)
+        {
+            tmp.m_right_text = m_presentation.m_right_text;
+            tmp.m_right_text_row = int32_t(row);
+        }
     }
 
     // Handle fixed height mode.
@@ -2405,11 +2684,22 @@ void display_manager::append_border(coord extent)
     assert(extent.x == max_size.x + extra_border_width);
     assert(max_size.y >= extent.y - extra_border_height);
 
+    // The last border row ends the border, and the cursor moves up from it
+    // afterwards.  Finishing its pending wrap could scroll the terminal (when
+    // the border ends at the bottom of the terminal), so instead a CR clears
+    // the pending wrap.  When the autowrap bug is present, the terminal has
+    // already wrapped, and finishing the pending wrap is still needed.
+    const int32_t last_row = extent.y - 1;
     auto finish_border_wrap = [&](int32_t row)
     {
 #ifdef _WIN32
         if (b_right_width && m_origin.x + extent.x - 1 == m_term_size.x)
         {
+            if (row == last_row && !m_autowrap_bug)
+            {
+                output("\r");
+                return false;
+            }
             coord cursor = { extent.x, row };
             detect_pending_wrap(cursor);
             finish_pending_wrap(cursor);
@@ -2541,6 +2831,14 @@ void display_manager::output_color(const char* sgr_params)
     m_any_output = true;
 }
 
+void display_manager::output_lead(const text_and_width& lead)
+{
+    // A lead may contain escape sequences, which assume the default colors
+    // at the start of the lead.
+    output_color("");
+    output(lead.c_str(), lead.length());
+}
+
 void display_manager::output_spaces(size_t n)
 {
 #ifdef _WIN32
@@ -2625,6 +2923,27 @@ void display_manager::finish_pending_wrap(coord& cursor)
     if (index < m_pending_wrap_display->m_lines.size())
     {
         const display_line& d = *m_pending_wrap_display->m_lines[index];
+
+        if (d.m_x1 == 1 && d.m_lead.width())
+        {
+            // The row begins with its lead, so re-print the lead through its
+            // first visible grapheme, including any escape sequences before
+            // it.
+            bool osc8 = false;
+            output_color("");
+            ecma48_cell_iter iter(d.m_lead.c_str(), d.m_lead.length());
+            while (iter.next())
+            {
+                output(iter.pointer(), iter.length());
+                osc8 |= (iter.kind() == ecma48_kind::osc8);
+                if (iter.kind() == ecma48_kind::none && iter.width())
+                    break;
+            }
+            if (osc8)
+                output("\x1b]8;;\x1b\\");
+            output("\x1b[m\r", 4);
+            return;
+        }
 
         if (d.m_x1 == 1)
         {

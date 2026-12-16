@@ -257,11 +257,11 @@ public:
     uint32_t            get_top() const { return m_display.get_top(); }
 
 
-    void                set_left_text(const char* left, uint16_t width);
-    void                set_right_text(const char* right, uint16_t width);
+    void                set_left_text(const char* left);
+    void                set_right_text(const char* right);
     void                set_suggestion_text(const char* suggestion, size_t len=c_auto_length);
-    void                set_usage_text(const char* usage, uint16_t width);
-    void                set_message_text(const char* message, uint16_t width);
+    void                set_usage_text(const char* usage);
+    void                set_message_text(const char* message);
     void                set_additional_lines(const std::vector<additional_display_line>& lines);
     void                clear_additional_lines();
 

@@ -7,6 +7,7 @@
 
 #include "tib_base.h"
 #include "tib_buffer.h"
+#include "tib_ecma48.h"
 #include "tib_colors.h"
 #include "tib_grapheme.h"
 #include "tib_terminal.h"
@@ -29,9 +30,7 @@ constexpr bool g_can_optimize_display_lines = true;
 
 struct border_definition
 {
-#if 0
     bool                is_valid() const;
-#endif
 
     bool                operator==(const border_definition&) const noexcept = delete;
     bool                operator!=(const border_definition&) const noexcept = delete;
@@ -44,9 +43,9 @@ struct border_definition
     bool                has_left() const { return this && left && *left; }
     bool                has_right() const { return this && right && *right; }
 
-    // These allow a border_definition to include embedded ANSI escape
-    // sequences without requiring terminal-input-box to include an ECMA48
-    // compliant escape sequence parser.
+    // These return the width of each border string.  A width field that is
+    // less than 0 means to measure the string, skipping any embedded ECMA48
+    // escape sequences.
     int8_t              get_top_left_width() const { return !this ? 0 : get_width(top_left, top_left_width); }
     int8_t              get_top_width() const { return !this ? 0 : get_width(top, top_width); }
     int8_t              get_top_right_width() const { return !this ? 0 : get_width(top_right, top_right_width); }
@@ -139,6 +138,7 @@ class text_and_width
 {
 public:
     void                clear();
+    bool                set(const char* text);
     bool                set(const char* text, uint16_t width);
     bool                set(cstring&& text, uint16_t width);
     bool                operator==(const text_and_width& other) const;
@@ -166,8 +166,9 @@ struct display_line
                         display_line(uint16_t x1);
     void                append(const char* p, uint32_t len, uint32_t width, char face);
     uint16_t            width() const { return m_x2 - m_x1; }
-    void                calculate_multiline_scroll_marker(uint16_t max_width);
+    void                calculate_multiline_scroll_marker(uint16_t max_width, bool reserve_last_column=false);
 
+    text_and_width      m_lead;         // Text before m_text (part of the left text); may contain escape sequences.
     cstring             m_text;
     cstring             m_faces;
     uint16_t            m_x1 = 0;       // First column in the line (1-based, inclusive).
@@ -178,6 +179,7 @@ struct display_line
 #endif
     uint8_t             m_trail_scroller_width_displaced = 0;
     uint8_t             m_trail_scroller_len_displayed = 0;
+    uint8_t             m_trail_scroller_reserve = 0;   // Columns left unwritten after the marker.
 };
 
 struct display_row_start
@@ -185,6 +187,7 @@ struct display_row_start
     textpos_t           offset;
     bool                pending;
     bool                virtual_text = false;
+    bool                prompt_only = false;    // The row contains only left text.
 };
 
 enum class screen_scroll_direction
@@ -206,7 +209,7 @@ struct screen_scroll_info
 struct display_lines
 {
     void                clear();
-    void                apply_scroll_markers(int16_t x_extent, int32_t y_extent, int32_t total_rows);
+    void                apply_scroll_markers(int16_t x_extent, int32_t y_extent, int32_t total_rows, bool reserve_last_column=false);
 
     int32_t             m_top = 0;
     textpos_t           m_pos = 0;
@@ -217,7 +220,6 @@ struct display_lines
 
     std::vector<std::unique_ptr<display_line>> m_lines;
     std::vector<display_row_start> m_rows;
-    text_and_width      m_left_text;
     text_and_width      m_right_text;
     int32_t             m_right_text_row = -1;
     std::vector<additional_display_line> m_additional_lines;
@@ -261,11 +263,11 @@ public:
     std::shared_ptr<const color_table> get_color_table() const;
     void                set_color_table(std::shared_ptr<const color_table> colors);
 
-    void                set_left_text(const char* left, uint16_t width);
-    void                set_right_text(const char* right, uint16_t width);
-    void                set_message_text(const char* message, uint16_t width);
+    void                set_left_text(const char* left);
+    void                set_right_text(const char* right);
+    void                set_message_text(const char* message);
     void                set_suggestion_text(const char* suggestion, size_t len);
-    void                set_usage_text(const char* usage, uint16_t width);
+    void                set_usage_text(const char* usage);
     void                set_additional_lines(const std::vector<additional_display_line>& lines);
     void                clear_additional_lines();
 
@@ -307,6 +309,10 @@ private:
     bool                display_internal(display_lines& lines);
     void                ensure_left();
     bool                build(display_lines& out);
+    void                layout_left_text(coord max_size, std::vector<text_and_width>& pieces) const;
+    uint16_t            get_single_line_left_text_width(coord max_size) const;
+    void                apply_lead_scroll_marker(display_line& line) const;
+    void                output_lead(const text_and_width& lead);
     void                append_border(coord extent);
 
     void                output(const char* s, size_t len=-1);

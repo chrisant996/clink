@@ -479,8 +479,6 @@ int main(int argc, const char** argv)
     const tib::border_definition* border = nullptr;
     tib::cstring left_text;
     tib::cstring right_text;
-    uint16_t left_width = 0;
-    uint16_t right_width = 0;
     tib::mouse_input_mode mode = tib::mouse_input_mode::none;
     bool sgr_encoding = true;
     bool use_custom_vt_driver = false;
@@ -578,7 +576,6 @@ no_border:
             if (i < argc)
             {
                 left_text = argv[i];
-                left_width = uint16_t(__wcswidth(left_text.c_str(), left_text.length()));
             }
             else
             {
@@ -592,7 +589,6 @@ no_border:
             if (i < argc)
             {
                 right_text = argv[i];
-                right_width = uint16_t(__wcswidth(right_text.c_str(), right_text.length()));
             }
             else
             {
@@ -777,8 +773,8 @@ no_border:
     tib->set_color_table(colors);
     tib->set_face_defs(std::move(face_defs));
     tib->set_border(border);
-    tib->set_left_text(left_text.c_str(), left_width);
-    tib->set_right_text(right_text.c_str(), right_width);
+    tib->set_left_text(left_text.c_str());
+    tib->set_right_text(right_text.c_str());
 
     if (origin_x > 0)
         tib->set_origin(origin_x);
@@ -835,7 +831,7 @@ no_border:
 
             if (suggestion.empty())
             {
-                tib->set_usage_text(nullptr, 0);
+                tib->set_usage_text(nullptr);
                 tib->set_suggestion_text(nullptr);
             }
             else
@@ -846,7 +842,7 @@ no_border:
                 usage.append("\x1b[7mN/A\x1b[27m=Insert");
                 if (pad)
                     usage.append_spaces(1);
-                tib->set_usage_text(usage.c_str(), pad ? 11 : 10);
+                tib->set_usage_text(usage.c_str());
                 tib->set_suggestion_text(suggestion.c_str(), suggestion.length());
             }
         }
@@ -939,7 +935,7 @@ no_border:
         tib->clear_additional_lines();
 #pragma endregion // Show custom feedback.
 
-    tib->set_usage_text(nullptr, 0);
+    tib->set_usage_text(nullptr);
     tib->set_suggestion_text(nullptr);
     tib->clear_additional_lines();
     tib->end_display_lf();

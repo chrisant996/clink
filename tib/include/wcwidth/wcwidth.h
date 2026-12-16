@@ -7,7 +7,6 @@ typedef int32_t wcwidth_func_t(char32_t);
 extern "C" wcwidth_func_t* wcwidth;
 extern "C" uint32_t __wcswidth(const char* s, size_t len/*=-1*/);
 extern "C" uint32_t __wcswidth_expandctrl(const char* s, size_t len/*=-1*/);
-extern "C" uint32_t cell_count(const char* s, size_t len/*=-1*/);
 extern "C" void reset_wcwidths();
 #if 0
 extern "C" void reset_cached_font();

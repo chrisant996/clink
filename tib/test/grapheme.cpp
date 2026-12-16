@@ -638,20 +638,21 @@ TEST_CASE("Display differential updates")
     SECTION("Redraws changed left text")
     {
         display_test_fixture fixture;
-        fixture.m_display.set_left_text("old: ", 5);
+        fixture.m_display.set_left_text("old: ");
         REQUIRE(fixture.display_initial("abc", 0) == true);
 
-        fixture.m_display.set_left_text("new: ", 5);
+        fixture.m_display.set_left_text("new: ");
         REQUIRE(fixture.m_display.display() == true);
-        // A changed left text is printed from the beginning of the row, and
-        // the input follows it without an intervening column move.
-        REQUIRE(strstr(s_display_output.c_str(), "\rnew: ") != nullptr);
+        // A changed left text is printed from the beginning of the row after
+        // resetting the colors, and the input follows it without an
+        // intervening column move.
+        REQUIRE(strstr(s_display_output.c_str(), "\r\x1b[mnew: ") != nullptr);
     }
 
     SECTION("Does not redraw unchanged left text during minimal input updates")
     {
         display_test_fixture fixture(20);
-        fixture.m_display.set_left_text("left: ", 6);
+        fixture.m_display.set_left_text("left: ");
         REQUIRE(fixture.display_initial("abcde", 5) == true);
 
         // A change at the beginning exercises the matching-suffix
@@ -676,7 +677,7 @@ TEST_CASE("Display differential updates")
     SECTION("Does not redraw unchanged message text during minimal input updates")
     {
         display_test_fixture fixture(20);
-        fixture.m_display.set_message_text("message: ", 9);
+        fixture.m_display.set_message_text("message: ");
         REQUIRE(fixture.display_initial("abcde", 5) == true);
 
         // A change at the beginning exercises the matching-suffix
@@ -701,7 +702,7 @@ TEST_CASE("Display differential updates")
     SECTION("Reuses a line only when all displayed text matches")
     {
         display_test_fixture fixture;
-        fixture.m_display.set_right_text("xyz", 3);
+        fixture.m_display.set_right_text("xyz");
         REQUIRE(fixture.display_initial("abc", 0) == true);
 
         // Moving the caret forces a rebuild with an unchanged line.  Reusing
@@ -714,7 +715,7 @@ TEST_CASE("Display differential updates")
         // Right text is part of the first displayed line, so changing it
         // must prevent reuse even though the input text is unchanged.
         s_display_output.clear();
-        fixture.m_display.set_right_text("zzz", 3);
+        fixture.m_display.set_right_text("zzz");
         REQUIRE(fixture.m_display.display() == true);
         REQUIRE(strstr(s_display_output.c_str(), "zzz") != nullptr);
         REQUIRE(strstr(s_display_output.c_str(), "xyz") == nullptr);
@@ -723,7 +724,7 @@ TEST_CASE("Display differential updates")
     SECTION("Displays right text when a scrolled line becomes short enough")
     {
         display_test_fixture fixture(10, false, 2);
-        fixture.m_display.set_right_text("xyz", 3);
+        fixture.m_display.set_right_text("xyz");
         REQUIRE(fixture.display_initial("first\n1234567890\nlast", 21) == true);
 
         fixture.set_text("first\n123\nlast", 14);
@@ -886,7 +887,7 @@ TEST_CASE("Display text components")
         SECTION("Participates in wrapping")
         {
             display_test_fixture fixture(5, false, 3, true);
-            fixture.m_display.set_left_text("> ", 2);
+            fixture.m_display.set_left_text("> ");
             fixture.set_text("abcd", 4);
 
             REQUIRE(fixture.m_display.display() == true);
@@ -895,22 +896,22 @@ TEST_CASE("Display text components")
             REQUIRE(fixture.m_display.get_relative_cursor() == expected);
         }
 
-        SECTION("Is omitted unless an input column remains")
+        SECTION("Input starts on the next row when it fills the row")
         {
             display_test_fixture fixture(5, false, 3, true);
-            fixture.m_display.set_left_text("12345", 5);
+            fixture.m_display.set_left_text("12345");
             fixture.set_text("abcd", 4);
 
             REQUIRE(fixture.m_display.display() == true);
-            REQUIRE(strstr(s_display_output.c_str(), "12345") == nullptr);
-            const tib::coord expected = { 4, 0 };
+            REQUIRE(strstr(s_display_output.c_str(), "12345") != nullptr);
+            const tib::coord expected = { 4, 1 };
             REQUIRE(fixture.m_display.get_relative_cursor() == expected);
         }
 
         SECTION("Is omitted when horizontally scrolled")
         {
             display_test_fixture fixture(8, true);
-            fixture.m_display.set_left_text("1234567", 7);
+            fixture.m_display.set_left_text("1234567");
             fixture.set_text("abcdefghijkl", 12);
 
             REQUIRE(fixture.m_display.display() == true);
@@ -921,7 +922,7 @@ TEST_CASE("Display text components")
         SECTION("Is displayed before horizontal scrolling starts")
         {
             display_test_fixture fixture(8, true);
-            fixture.m_display.set_left_text("> ", 2);
+            fixture.m_display.set_left_text("> ");
             fixture.set_text("abc", 3);
 
             REQUIRE(fixture.m_display.display() == true);
@@ -932,7 +933,7 @@ TEST_CASE("Display text components")
         SECTION("Is not displayed when the first logical line is scrolled away")
         {
             display_test_fixture fixture(5, false, 2);
-            fixture.m_display.set_left_text("> ", 2);
+            fixture.m_display.set_left_text("> ");
             fixture.set_text("abcdefghijkl", 12);
 
             REQUIRE(fixture.m_display.display() == true);
@@ -1047,8 +1048,8 @@ TEST_CASE("Display text components")
         SECTION("Supersedes right text and uses the final input row")
         {
             display_test_fixture fixture(10, false, 3, true);
-            fixture.m_display.set_right_text("right", 5);
-            fixture.m_display.set_usage_text("use", 3);
+            fixture.m_display.set_right_text("right");
+            fixture.m_display.set_usage_text("use");
             fixture.set_text("1234567890\nabc", 14);
 
             REQUIRE(fixture.m_display.display() == true);
@@ -1059,7 +1060,7 @@ TEST_CASE("Display text components")
         SECTION("Adds a row when the final input row is too full")
         {
             display_test_fixture fixture(10, false, 3, true);
-            fixture.m_display.set_usage_text("use", 3);
+            fixture.m_display.set_usage_text("use");
             fixture.set_text("12345678", 8);
 
             REQUIRE(fixture.m_display.display() == true);
@@ -1071,7 +1072,7 @@ TEST_CASE("Display text components")
         SECTION("Uses a fixed-height padding row")
         {
             display_test_fixture fixture(10, false, 3, false);
-            fixture.m_display.set_usage_text("use", 3);
+            fixture.m_display.set_usage_text("use");
             fixture.set_text("12345678", 8);
 
             REQUIRE(fixture.m_display.display() == true);
@@ -1083,8 +1084,8 @@ TEST_CASE("Display text components")
         SECTION("Is omitted at maximum height while still superseding right text")
         {
             display_test_fixture fixture(10);
-            fixture.m_display.set_right_text("right", 5);
-            fixture.m_display.set_usage_text("use", 3);
+            fixture.m_display.set_right_text("right");
+            fixture.m_display.set_usage_text("use");
             fixture.set_text("12345678", 8);
 
             REQUIRE(fixture.m_display.display() == true);
@@ -1281,10 +1282,11 @@ TEST_CASE("Display pending wrap")
             expected.set("-");
             expected.append(suffix);
             REQUIRE(strstr(s_display_output.c_str(), expected.c_str()) != nullptr);
-            expected.set("=");
-            expected.append(suffix);
+            // The bottom border's pending wrap is cleared with CR instead of
+            // being finished, unless the autowrap bug already wrapped it.
+            expected.set("=\r");
             REQUIRE(strstr(s_display_output.c_str(), expected.c_str()) != nullptr);
-            const char* const border_end = strstr(s_display_output.c_str(), "\x1b[4A");
+            const char* const border_end = strstr(s_display_output.c_str(), tib::is_autowrap_bug_present() ? "\x1b[4A" : "\x1b[3A");
             REQUIRE(border_end != nullptr);
             const char* const newline = strstr(s_display_output.c_str(), "\r\n");
             REQUIRE((!newline || newline > border_end));
@@ -1325,6 +1327,27 @@ TEST_CASE("Display pending wrap")
             REQUIRE(fixture.m_display.display() == true);
             REQUIRE(strstr(s_display_output.c_str(), "=\x1b[m\r") != nullptr);
             REQUIRE(strstr(s_display_output.c_str(), "\x1b[m \x08") == nullptr);
+        }
+
+        SECTION("Does not finish the bottom border's pending wrap")
+        {
+            // Finishing the pending wrap after the bottom border would scroll
+            // the terminal when the border is at the bottom of the terminal.
+            const tib::coord term_size = tib::get_terminal_size();
+            display_test_fixture fixture(tib::int16_max, false, tib::int16_max, true, &tib::c_light_border, 1);
+            tib::cstring text;
+            text.append_char('x', term_size.x * (term_size.y + 4));
+            fixture.set_text(text.c_str(), tib::textpos_t(text.length()));
+            REQUIRE(fixture.m_display.display() == true);
+            REQUIRE(fixture.m_display.get_extent().y == term_size.y - (tib::is_autowrap_bug_present() ? 1 : 0));
+
+            if (!tib::is_autowrap_bug_present())
+            {
+                tib::cstring expected("\xe2\x94\x98\r");   // U+2518 is the bottom right corner.
+                expected.append(tib::term_move_up(term_size.y - 1));
+                REQUIRE(strstr(s_display_output.c_str(), expected.c_str()) != nullptr);
+                REQUIRE(strstr(s_display_output.c_str(), "\xe2\x94\x98\x1b[m \x08") == nullptr);
+            }
         }
 
         SECTION("Leaves borders short of the terminal edge unchanged")
@@ -1398,7 +1421,7 @@ TEST_CASE("Display horizontal scrolling")
         constexpr uint16_t max_width = 10;
         constexpr uint16_t left_text_width = 2;
         display_test_fixture fixture(max_width, true);
-        fixture.m_display.set_left_text("> ", left_text_width);
+        fixture.m_display.set_left_text("> ");
         const tib::textpos_t caret = max_width - tib::c_horz_scroll_indicator_chars - left_text_width;
         fixture.set_text("abcdefghijk", caret);
 
@@ -1411,7 +1434,7 @@ TEST_CASE("Display horizontal scrolling")
     SECTION("Scrolling keeps caret out of left marker")
     {
         display_test_fixture fixture(10, true);
-        fixture.m_display.set_left_text("> ", 2);
+        fixture.m_display.set_left_text("> ");
         fixture.m_display.set_scroll_offsets(2, 0);
         REQUIRE(fixture.display_initial("abcdefghijk", 6) == true);
         REQUIRE(fixture.m_display.get_left() == 2);
@@ -1496,6 +1519,83 @@ TEST_CASE("Display vertical scrolling")
             REQUIRE(strstr(s_display_output.c_str(), expected.c_str()) != nullptr);
         }
 
+        SECTION("Leaves the terminal's last column unwritten")
+        {
+            // Writing the last column of the terminal can scroll it.
+            const int32_t term_width = tib::get_terminal_size().x;
+            display_test_fixture fixture(tib::int16_max, false, 2);
+            tib::cstring text;
+            text.append_char('x', term_width * 3);
+            fixture.set_text(text.c_str(), 0);
+
+            REQUIRE(fixture.m_display.display() == true);
+
+            // Strip CSI sequences to see the printed cells in order.
+            tib::cstring plain;
+            for (const char* p = s_display_output.c_str(); *p;)
+            {
+                if (p[0] == '\x1b' && p[1] == '[')
+                {
+                    p += 2;
+                    while (*p && !(*p >= '@' && *p <= '~'))
+                        ++p;
+                    if (*p)
+                        ++p;
+                    continue;
+                }
+                plain.append(p, 1);
+                ++p;
+            }
+
+            // The first row fills the width, so its pending wrap is finished
+            // by re-printing the next row's first character and a CR.
+            tib::cstring expected;
+            expected.append("\r");
+            expected.append_char('x', term_width - 1 - tib::c_horz_scroll_indicator_chars);
+            expected.append_char('>', tib::c_horz_scroll_indicator_chars);
+            REQUIRE(strstr(plain.c_str(), expected.c_str()) != nullptr);
+            const tib::coord cursor = { 0, 0 };
+            REQUIRE(fixture.m_display.get_relative_cursor() == cursor);
+        }
+
+        SECTION("Uses the terminal's last column above a bottom border")
+        {
+            // With a bottom border, the marker's row isn't the last line.
+            tib::border_definition border;
+            border.left = "|";
+            border.bottom = "=";
+            const int32_t term_width = tib::get_terminal_size().x;
+            const int32_t inner_width = term_width - 1;
+            display_test_fixture fixture(tib::int16_max, false, 2, false, &border);
+            tib::cstring text;
+            text.append_char('x', term_width * 3);
+            fixture.set_text(text.c_str(), 0);
+
+            REQUIRE(fixture.m_display.display() == true);
+
+            // Strip CSI sequences to see the printed cells in order.
+            tib::cstring plain;
+            for (const char* p = s_display_output.c_str(); *p;)
+            {
+                if (p[0] == '\x1b' && p[1] == '[')
+                {
+                    p += 2;
+                    while (*p && !(*p >= '@' && *p <= '~'))
+                        ++p;
+                    if (*p)
+                        ++p;
+                    continue;
+                }
+                plain.append(p, 1);
+                ++p;
+            }
+
+            tib::cstring expected;
+            expected.append_char('x', inner_width - tib::c_horz_scroll_indicator_chars);
+            expected.append_char('>', tib::c_horz_scroll_indicator_chars);
+            REQUIRE(strstr(plain.c_str(), expected.c_str()) != nullptr);
+        }
+
         SECTION("Pads rows when the next grapheme does not fit")
         {
             display_test_fixture fixture(10, false, 2);
@@ -1507,6 +1607,35 @@ TEST_CASE("Display vertical scrolling")
             expected.append("\x1b[1m");
             expected.append_char('>', tib::c_horz_scroll_indicator_chars);
             REQUIRE(strstr(s_display_output.c_str(), expected.c_str()) != nullptr);
+        }
+    }
+
+    SECTION("Fits borders and additional lines within the terminal height")
+    {
+        const tib::coord term_size = tib::get_terminal_size();
+        tib::additional_display_line line;
+        line.text.set("hint");
+        line.width = 4;
+
+        tib::cstring text;
+        text.append_char('x', term_size.x * (term_size.y + 4));
+
+        SECTION("With a border")
+        {
+            display_test_fixture fixture(tib::int16_max, false, tib::int16_max, true, &tib::c_light_border);
+            fixture.m_display.set_additional_lines({ line });
+            fixture.set_text(text.c_str(), tib::textpos_t(text.length()));
+            REQUIRE(fixture.m_display.display() == true);
+            REQUIRE(fixture.m_display.get_extent().y == term_size.y - (tib::is_autowrap_bug_present() ? 1 : 0));
+        }
+
+        SECTION("Without a border")
+        {
+            display_test_fixture fixture(tib::int16_max, false, tib::int16_max, true);
+            fixture.m_display.set_additional_lines({ line });
+            fixture.set_text(text.c_str(), tib::textpos_t(text.length()));
+            REQUIRE(fixture.m_display.display() == true);
+            REQUIRE(fixture.m_display.get_extent().y == term_size.y - (tib::is_autowrap_bug_present() ? 1 : 0));
         }
     }
 
@@ -1529,6 +1658,201 @@ TEST_CASE("Display vertical scrolling")
         text.set_length(15);
         REQUIRE(fixture.display_initial(text.c_str(), tib::textpos_t(text.length())) == true);
         REQUIRE(fixture.m_display.get_top() == 0);
+    }
+}
+
+TEST_CASE("Display wrapped left text")
+{
+    // 15 cells:  wraps into "0123456789" and "abc> " at width 10.
+    static const char c_left[] = "0123456789abc> ";
+
+    SECTION("Wraps into rows before the input")
+    {
+        display_test_fixture fixture(10, false, 3, true);
+        fixture.m_display.set_left_text(c_left);
+        fixture.set_text("xy", 2);
+
+        REQUIRE(fixture.m_display.display() == true);
+        REQUIRE(strstr(s_display_output.c_str(), "0123456789") != nullptr);
+        REQUIRE(strstr(s_display_output.c_str(), "abc> ") != nullptr);
+        const tib::coord expected = { 7, 1 };
+        REQUIRE(fixture.m_display.get_relative_cursor() == expected);
+    }
+
+    SECTION("Wraps within a border")
+    {
+        display_test_fixture fixture(10, false, 3, true, &tib::c_light_border);
+        fixture.m_display.set_left_text(c_left);
+        fixture.set_text("", 0);
+
+        REQUIRE(fixture.m_display.display() == true);
+        const tib::coord expected = { 1 + 5, 1 + 1 };
+        REQUIRE(fixture.m_display.get_relative_cursor() == expected);
+    }
+
+    SECTION("Measures escape sequences as zero width")
+    {
+        display_test_fixture fixture(10, false, 3, true);
+        fixture.m_display.set_left_text("\x1b[1;31m> \x1b[m");
+        fixture.set_text("", 0);
+
+        REQUIRE(fixture.m_display.display() == true);
+        const tib::coord expected = { 2, 0 };
+        REQUIRE(fixture.m_display.get_relative_cursor() == expected);
+    }
+
+    SECTION("Strips line breaks")
+    {
+        display_test_fixture fixture(10, false, 3, true);
+        fixture.m_display.set_left_text("ab\r\ncd");
+        fixture.set_text("", 0);
+
+        REQUIRE(fixture.m_display.display() == true);
+        REQUIRE(strstr(s_display_output.c_str(), "abcd") != nullptr);
+        const tib::coord expected = { 4, 0 };
+        REQUIRE(fixture.m_display.get_relative_cursor() == expected);
+    }
+
+    SECTION("Carries SGR state to continuation rows")
+    {
+        display_test_fixture fixture(10, false, 3, true);
+        fixture.m_display.set_left_text("\x1b[31m" "0123456789abc\x1b[m> ");
+        fixture.set_text("", 0);
+
+        REQUIRE(fixture.m_display.display() == true);
+        REQUIRE(strstr(s_display_output.c_str(), "\x1b[31m" "abc\x1b[m> ") != nullptr);
+    }
+
+    SECTION("Carries hyperlinks to continuation rows")
+    {
+        display_test_fixture fixture(10, false, 3, true);
+        fixture.m_display.set_left_text("\x1b]8;;http://x\x1b\\0123456789abc\x1b]8;;\x1b\\> ");
+        fixture.set_text("", 0);
+
+        REQUIRE(fixture.m_display.display() == true);
+        // The first row closes the hyperlink, and the second row reopens it.
+        REQUIRE(strstr(s_display_output.c_str(), "0123456789\x1b]8;;\x1b\\") != nullptr);
+        REQUIRE(strstr(s_display_output.c_str(), "\x1b]8;;http://x\x1b\\" "abc") != nullptr);
+    }
+
+    SECTION("Moves a wide character that does not fit to the next row")
+    {
+        display_test_fixture fixture(10, false, 3, true);
+        fixture.m_display.set_left_text("012345678\xe4\xb8\xad");
+        fixture.set_text("", 0);
+
+        REQUIRE(fixture.m_display.display() == true);
+        const tib::coord expected = { 2, 1 };
+        REQUIRE(fixture.m_display.get_relative_cursor() == expected);
+    }
+
+    SECTION("Wraps message text")
+    {
+        display_test_fixture fixture(10, false, 3, true);
+        fixture.m_display.set_message_text("0123456789abc");
+        fixture.set_text("", 0);
+
+        REQUIRE(fixture.m_display.display() == true);
+        const tib::coord expected = { 3, 1 };
+        REQUIRE(fixture.m_display.get_relative_cursor() == expected);
+    }
+
+    SECTION("Scrolls away and back")
+    {
+        // Rows:  0 = prompt only, 1 = "abc> 01234", 2 = "56789".
+        display_test_fixture fixture(10, false, 2);
+        fixture.m_display.set_left_text(c_left);
+        fixture.set_text("0123456789", 10);
+
+        REQUIRE(fixture.m_display.display() == true);
+        REQUIRE(fixture.m_display.get_top() == 1);
+        // The top marker replaces the first cell of the lead, and the rest
+        // of the lead follows it.
+        tib::cstring expected;
+        expected.append_char('<', tib::c_horz_scroll_indicator_chars);
+        expected.append("\x1b[m");
+        expected.append("bc> " + (tib::c_horz_scroll_indicator_chars - 1));
+        REQUIRE(strstr(s_display_output.c_str(), expected.c_str()) != nullptr);
+
+        // Moving the caret to the first input row (without changing the
+        // text) reveals the left text above it.
+        s_display_output.clear();
+        fixture.m_buffer.m_selection.set_selection(0, 0);
+        REQUIRE(fixture.m_display.display() == true);
+        REQUIRE(fixture.m_display.get_top() == 0);
+        REQUIRE(strstr(s_display_output.c_str(), "0123456789") != nullptr);
+    }
+
+    SECTION("Clicking a prompt-only row")
+    {
+        display_test_fixture fixture(10, false, 3, true);
+        fixture.m_display.set_left_text(c_left);
+        fixture.set_text("xy", 2);
+        REQUIRE(fixture.m_display.display() == true);
+
+        tib::textpos_t pos = -1;
+        tib::screen_scroll_info scroll;
+        REQUIRE(fixture.m_display.get_pos_from_screen(3, 1, pos, &scroll));
+        REQUIRE(pos == 0);
+        REQUIRE(scroll.direction == tib::screen_scroll_direction::none);
+
+        // Clicking the lead in the first input row also goes to the
+        // beginning of the input.
+        pos = -1;
+        REQUIRE(fixture.m_display.get_pos_from_screen(2, 2, pos, &scroll));
+        REQUIRE(pos == 0);
+
+        // Clicking after the lead goes to the input text.
+        REQUIRE(fixture.m_display.get_pos_from_screen(7, 2, pos, &scroll));
+        REQUIRE(pos == 1);
+    }
+
+    SECTION("Clicking the scroll marker on a prompt-only row scrolls up")
+    {
+        // Rows:  0 and 1 = prompt only, 2 = "abcdex".
+        display_test_fixture fixture(10, false, 2);
+        fixture.m_display.set_left_text("01234567890123456789abcde");
+        fixture.set_text("x", 0);
+
+        REQUIRE(fixture.m_display.display() == true);
+        REQUIRE(fixture.m_display.get_top() == 1);
+        tib::cstring expected;
+        expected.append_char('<', tib::c_horz_scroll_indicator_chars);
+        expected.append("\x1b[m");
+        expected.append("123456789" + (tib::c_horz_scroll_indicator_chars - 1));
+        REQUIRE(strstr(s_display_output.c_str(), expected.c_str()) != nullptr);
+
+        tib::textpos_t pos = -1;
+        tib::screen_scroll_info scroll;
+        REQUIRE(fixture.m_display.get_pos_from_screen(1, 1, pos, &scroll));
+        REQUIRE(scroll.direction == tib::screen_scroll_direction::up);
+        REQUIRE(scroll.vertical_row_delta < 0);
+    }
+
+    SECTION("Vertical movement stays out of prompt-only rows")
+    {
+        display_test_fixture fixture(10, false, 3, true);
+        fixture.m_display.set_left_text(c_left);
+        fixture.set_text("xyz", 3);
+        REQUIRE(fixture.m_display.display() == true);
+
+        tib::textpos_t pos = -1;
+        REQUIRE(fixture.m_display.get_pos_vertically(-1, 6, pos));
+        REQUIRE(pos == 1);
+    }
+
+    SECTION("Single line mode shows the tail")
+    {
+        display_test_fixture fixture(20, true);
+        fixture.m_display.set_left_text("\x1b[32m" "0123456789abcdefghij> ");
+        fixture.set_text("x", 1);
+
+        REQUIRE(fixture.m_display.display() == true);
+        // At most half the width is used, and the colors are kept.
+        REQUIRE(strstr(s_display_output.c_str(), "\x1b[32m" "cdefghij> ") != nullptr);
+        REQUIRE(strstr(s_display_output.c_str(), "ab") == nullptr);
+        const tib::coord expected = { 11, 0 };
+        REQUIRE(fixture.m_display.get_relative_cursor() == expected);
     }
 }
 

@@ -606,14 +606,14 @@ void editor_context::set_empty_face(char face)
     m_display.force_redisplay();
 }
 
-void editor_context::set_left_text(const char* left, uint16_t width)
+void editor_context::set_left_text(const char* left)
 {
-    m_display.set_left_text(left, width);
+    m_display.set_left_text(left);
 }
 
-void editor_context::set_right_text(const char* right, uint16_t width)
+void editor_context::set_right_text(const char* right)
 {
-    m_display.set_right_text(right, width);
+    m_display.set_right_text(right);
 }
 
 void editor_context::set_suggestion_text(const char* suggestion, size_t len)
@@ -622,15 +622,15 @@ void editor_context::set_suggestion_text(const char* suggestion, size_t len)
     m_display.set_suggestion_text(suggestion, len);
 }
 
-void editor_context::set_usage_text(const char* usage, uint16_t width)
+void editor_context::set_usage_text(const char* usage)
 {
-    m_display.set_usage_text(usage, width);
+    m_display.set_usage_text(usage);
 }
 
-void editor_context::set_message_text(const char* message, uint16_t width)
+void editor_context::set_message_text(const char* message)
 {
     if (message && *message)
-        m_edit->m_message_text.set(message, width);
+        m_edit->m_message_text.set(message);
     else
         m_edit->m_message_text.clear();
     apply_message_text();
@@ -1637,11 +1637,11 @@ void editor_context::apply_message_text()
         static const char c_normal[] = "\x1b[m";
         cstring msg;
         msg.printf("(arg: %d) ", get_numeric_argument());
-        m_display.set_message_text(msg.c_str(), uint16_t(msg.length()));
+        m_display.set_message_text(msg.c_str());
     }
     else
     {
-        m_display.set_message_text(m_edit->m_message_text.c_str(), m_edit->m_message_text.width());
+        m_display.set_message_text(m_edit->m_message_text.c_str());
     }
 }
 
