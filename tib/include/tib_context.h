@@ -252,6 +252,7 @@ public:
     coord               get_relative_cursor() const { return m_display.get_relative_cursor(); }
     coord               get_extent() const { return m_display.get_extent(); }
     coord               get_inner_extent() const { return m_display.get_inner_extent(); }
+    coord               get_effective_max_size() { return m_display.get_effective_max_size(); }
     textpos_t           get_left() const { return m_display.get_left(); }
     uint32_t            get_top() const { return m_display.get_top(); }
 
