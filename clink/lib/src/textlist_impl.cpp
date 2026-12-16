@@ -1753,7 +1753,25 @@ void textlist_impl::update_display()
 
             longest = max<int32>(longest, cell_count(m_default_title.c_str()) + 4);
 
-            const int32 effective_screen_cols = (m_screen_cols < 40) ? m_screen_cols : max<int32>(40, m_screen_cols - 4);
+            // The popup fits between area_left and area_right.  With a border
+            // around the input line, the area is the inner input area, unless
+            // that is too narrow.
+            int32 area_left = 0;
+            int32 area_cols = 0;
+            int32 area_right = 0;
+            if (!s_standalone && g_tib && g_tib->get_border())
+            {
+                get_inner_input_columns(area_left, area_cols);
+                area_right = area_left + area_cols;
+            }
+            if (area_cols <= min_screen_cols)
+            {
+                area_cols = (m_screen_cols < 40) ? m_screen_cols : max<int32>(40, m_screen_cols - 4);
+                area_left = (m_screen_cols - area_cols) / 2;
+                area_right = m_screen_cols - area_left;
+            }
+
+            const int32 effective_screen_cols = area_cols;
             const int32 popup_width = min<int32>(longest + 2, effective_screen_cols); // +2 for borders.
             const int32 content_width = popup_width - 2;
 
@@ -1769,11 +1787,10 @@ void textlist_impl::update_display()
 
             {
                 int32 x = resync.get_cursor_x() - ((popup_width + 1) / 2);
-                int32 center_x = (m_screen_cols - effective_screen_cols) / 2;
-                if (x + popup_width > center_x + effective_screen_cols)
-                    x = m_screen_cols - center_x - popup_width;
-                if (x < center_x)
-                    x = center_x;
+                if (x + popup_width > area_right)
+                    x = area_right - popup_width;
+                if (x < area_left)
+                    x = area_left;
                 if (x > 0)
                     left.format("\x1b[%uG", x + 1);
                 m_mouse_left = x + 1;
