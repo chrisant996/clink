@@ -219,9 +219,10 @@ void text_and_width::clear()
 
 bool text_and_width::set(const char* text, uint16_t width)
 {
-    if (!text && !length())
+    const bool has_text = (text && *text);
+    if (!has_text && !length())
         return false;
-    if (text && length() && m_text == text && m_width == width)
+    if (has_text && length() && m_text == text && m_width == width)
         return false;
     m_text = text;
     m_width = width;

@@ -285,7 +285,7 @@ public:
 
     void                begin_display();
     void                invalidate() { m_invalidated = true; }
-    void                invalidate_border() { m_border_dirty = true; }
+    void                invalidate_border() { m_invalidated = true; m_border_dirty = true; }
     bool                is_displayed() const;
     bool                display();
     void                force_redisplay();
