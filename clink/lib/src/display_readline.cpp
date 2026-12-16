@@ -868,34 +868,13 @@ void display_manager::display()
     // the input line and update font faces for the line.
     before_display_readline();
 
-// TODO-TIB: modmark.
-#ifdef TIB_TODO
-    // Modmark.
-    const bool modmark = has_modmark();
-
-    // If someone thought that the redisplay was handled, but the currently
-    // visible line has a different modification state than the one about to
-    // become visible, then correct the caller's misconception.
-    if (modmark != m_last_modmark)
-        rl_display_fixed = 0;
-
-// TODO-TIB: adjust the left text to include a modmark.
-    if (modmark)
-    {
-        if (_rl_display_modmark_color)
-            rl_fwrite_function(_rl_out_stream, _rl_display_modmark_color, strlen(_rl_display_modmark_color));
-
-        rl_fwrite_function(_rl_out_stream, "*", 1);
-
-        if (_rl_display_modmark_color)
-            rl_fwrite_function(_rl_out_stream, "\x1b[m", 3);
-    }
-#endif
+    // Modmark.  The modmark is part of the left text, so update the left text
+    // if the modification state has changed.
+    refresh_prompt_modmark();
 
 #ifdef TIB_TODO
     // Is update needed?
     forced_display |= (m_last_prompt_line_width < 0 ||
-                       modmark != m_last_modmark ||
                        !m_last_prompt_line.equals(prompt));
     bool invalidate_display = forced_display;
 #endif
@@ -908,8 +887,6 @@ void display_manager::display()
     if (forced_display)
     {
         measure_columns mc(measure_columns::print);
-        if (modmark)
-            mc.measure("*", true);
         mc.measure(prompt, true);
         force_wrap = mc.get_force_wrap();
         m_last_prompt_line_width = mc.get_column();
@@ -948,7 +925,6 @@ void display_manager::display()
 #ifdef TIB_TODO
         dbg_ignore_scope(snapshot, "display_readline");
         m_last_prompt_line = prompt;
-        m_last_modmark = modmark;
 #endif
 
 #ifdef TIB_TODO

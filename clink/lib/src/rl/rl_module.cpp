@@ -886,10 +886,15 @@ const char* get_last_prompt()
 
 //------------------------------------------------------------------------------
 static bool s_suppress_mode_string = false;
+static bool s_left_text_modmark = false;
 
 //------------------------------------------------------------------------------
-// Sets the left text to the editing mode string (if any) followed by the last
-// line of the prompt.
+// Sets the left text to the modmark (if any), followed by the editing mode
+// string (if any), followed by the last line of the prompt.
+//
+// A message replaces the left text, so the modmark is hidden while a message
+// is shown.  A read-parameter prompt is appended after the left text, so the
+// modmark remains visible while reading a parameter.
 void refresh_prompt_mode_string()
 {
     if (!g_tib)
@@ -897,6 +902,17 @@ void refresh_prompt_mode_string()
 
     static str_moveable s_left;
     s_left.clear();
+
+    s_left_text_modmark = has_modmark();
+    if (s_left_text_modmark)
+    {
+        if (_rl_display_modmark_color)
+            s_left.concat(_rl_display_modmark_color);
+        s_left.concat("*", 1);
+        if (_rl_display_modmark_color)
+            s_left.concat("\x1b[m", 3);
+    }
+
     if (!s_suppress_mode_string)
     {
         // Strip the RL_PROMPT_START_IGNORE and RL_PROMPT_END_IGNORE markers.
@@ -911,6 +927,15 @@ void refresh_prompt_mode_string()
     }
     s_left.concat(g_prompt.c_str(), g_prompt.length());
     g_tib->set_left_text(s_left.c_str());
+}
+
+//------------------------------------------------------------------------------
+// Refreshes the left text if the modmark state differs from the state the
+// left text was last built with.
+void refresh_prompt_modmark()
+{
+    if (has_modmark() != s_left_text_modmark)
+        refresh_prompt_mode_string();
 }
 
 //------------------------------------------------------------------------------

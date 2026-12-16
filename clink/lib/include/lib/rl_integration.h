@@ -54,6 +54,7 @@ void    update_rl_modes_from_matches(const matches* matches, const matches_iter&
 //------------------------------------------------------------------------------
 const char* get_last_prompt();
 void init_prompt(const str_base& prompt, const str_base& rprompt);
+void refresh_prompt_modmark();
 
 //------------------------------------------------------------------------------
 void    set_prev_inputline(const char* line);

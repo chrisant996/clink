@@ -93,9 +93,6 @@ void reset_tib()
 //------------------------------------------------------------------------------
 bool has_modmark()
 {
-// TODO-TIB: Readline also suppressed the modmark while a message replaced the
-// prompt (other than while reading a parameter); that needs to be ported along
-// with displaying the modmark.
     const history_list* list = history_list::get();
     return (_rl_mark_modified_lines && list && list->is_live_modified());
 }
