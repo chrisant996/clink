@@ -1122,7 +1122,7 @@ static int32 set_border(lua_State* state)
         tib::border_definition b;
 
         bool all_zero_width = true;
-        auto get_string_field = [&](const char* name, const char*& member, int8_t& width_member)
+        auto get_string_field = [&](const char* name, const char*& member)
         {
             ++pop_count;
             lua_pushstring(state, name);
@@ -1132,26 +1132,24 @@ static int32 set_border(lua_State* state)
             if (width && width <= 100)
             {
                 member = value;
-                width_member = int8_t(width);
                 all_zero_width = false;
             }
             else
             {
                 member = nullptr;
-                width_member = 0;
             }
         };
 
-        get_string_field("topleft", b.top_left, b.top_left_width);
-        get_string_field("top", b.top, b.top_width);
-        get_string_field("topright", b.top_right, b.top_right_width);
-        get_string_field("left", b.left, b.left_width);
-        get_string_field("right", b.right, b.right_width);
-        get_string_field("bottomleft", b.bottom_left, b.bottom_left_width);
-        get_string_field("bottom", b.bottom, b.bottom_width);
-        get_string_field("bottomright", b.bottom_right, b.bottom_right_width);
-        get_string_field("left2", b.left_2, b.left_2_width);
-        get_string_field("right2", b.right_2, b.right_2_width);
+        get_string_field("topleft", b.top_left);
+        get_string_field("top", b.top);
+        get_string_field("topright", b.top_right);
+        get_string_field("left", b.left);
+        get_string_field("right", b.right);
+        get_string_field("bottomleft", b.bottom_left);
+        get_string_field("bottom", b.bottom);
+        get_string_field("bottomright", b.bottom_right);
+        get_string_field("left2", b.left_2);
+        get_string_field("right2", b.right_2);
 
         // b contains borrowed strings from the Lua stack; must finish using b
         // before calling lua_pop.

@@ -1439,7 +1439,7 @@ void get_inner_input_columns(int32& left, int32& width)
         const tib::coord max_size = g_tib->get_effective_max_size();
         if (max_size.x > 0)
         {
-            const tib::border_definition* border = g_tib->get_border();
+            const tib::owned_border_definition* border = g_tib->get_border();
             left = max<int32>(g_tib->get_origin().x, 1) - 1;
             left += border ? border->get_left_column_width() : 0;
             width = max_size.x;
