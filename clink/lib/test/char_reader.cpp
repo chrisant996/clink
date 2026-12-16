@@ -12,6 +12,7 @@
 #include "rl_integration.h"
 #include "rl/rl_module.h"
 #include "rl/rl_commands.h"
+#include "suggestions.h"
 
 #include <core/settings.h>
 #include <terminal/terminal.h>
@@ -796,6 +797,56 @@ TEST_CASE("what-is recognizes input pattern bindings")
     tester.feed_input(input);
     REQUIRE(strstr(tester.get_command_output(), expected) != nullptr);
     REQUIRE(g_tib->get_text().empty());
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("what-is reports where suggestion list commands forward")
+{
+    setting* autosuggest = settings::find("autosuggest.enable");
+    REQUIRE(autosuggest);
+    str_moveable previous_autosuggest;
+    autosuggest->get(previous_autosuggest);
+    REQUIRE(autosuggest->set("true"));
+    MAKE_CLEANUP([&]() { autosuggest->set(previous_autosuggest.c_str()); });
+
+    line_editor_tester tester;
+    REQUIRE(tester.get_editor()->update());
+    tester.capture_command_output();
+
+    tester.feed_input("ab");
+    if (!is_suggestion_list_active(true))
+        tester.feed_input("\x1bOQ"); // Activate the suggestion list.
+    REQUIRE(is_suggestion_list_active(false));
+
+    SECTION("empty list") {}
+    SECTION("list with rows")
+    {
+        suggestions list;
+        list.set_line("ab");
+        list.add("abc one", 0, "test", -1, 0, nullptr, -1);
+        list.add("abc two", 0, "test", -1, 0, nullptr, -1);
+        set_suggestions("ab", 0, &list);
+        tester.feed_input("");
+        REQUIRE(get_suggestion_list_height() > 0);
+    }
+    SECTION("selected suggestion")
+    {
+        suggestions list;
+        list.set_line("ab");
+        list.add("abc one", 0, "test", -1, 0, nullptr, -1);
+        list.add("abc two", 0, "test", -1, 0, nullptr, -1);
+        set_suggestions("ab", 0, &list);
+        tester.feed_input("\x1b[B");
+        REQUIRE(g_tib->get_text() == "abc one");
+    }
+
+    // what-is ends the prompt, which hides the suggestion list and suspends
+    // its key bindings, so what-is reports the root bindings.
+    tester.feed_input("\x1b?\x1b[5~");
+    REQUIRE(strstr(tester.get_command_output(), "history-search-backward") != nullptr);
+    tester.feed_input("\x1b?\x1b[A");
+    tester.feed_input("\x1b?\x1b[B");
+    REQUIRE(strstr(tester.get_command_output(), "suggestion-list-") == nullptr);
 }
 
 //------------------------------------------------------------------------------

@@ -1903,6 +1903,11 @@ int32_t dump_macros(tib::editor_context& ctx, int32_t key, const char* name, con
 int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
     // Move cursor past the input line.
+    //
+    // NOTE:  Ending the prompt hides the suggestion list, which suspends its
+    // key bindings (see suggestionlist_impl::allow()).  So for a key such as
+    // PgUp, what-is reports the root binding even when the suggestion list
+    // would have handled the key had what-is not been invoked.
     end_prompt(true/*crlf*/);
 
     str<32> keyseq;

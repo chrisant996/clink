@@ -313,6 +313,10 @@ void suggestionlist_impl::allow(bool allow)
 
     m_hide = !allow;
 
+    // Suspend the key bindings while hidden, so they don't appear in lookups
+    // such as clink-what-is.
+    m_mode->get_handle().set_suspended(m_hide);
+
     if (was_active != is_active())
     {
         if (allow)
@@ -360,6 +364,7 @@ bool suggestionlist_impl::enable()
             s_suggestion_list_enabled = was_enabled;
             return false;
         }
+        m_mode->get_handle().set_suspended(m_hide);
     }
     m_enabled = true;
     m_mouse_left_down = false;
