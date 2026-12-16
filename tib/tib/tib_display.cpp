@@ -32,33 +32,39 @@ const border_definition c_light_border =
     u8"┌",  u8"─",  u8"┐",
     u8"│",          u8"│",
     u8"└",  u8"─",  u8"┘",
-
-    1,      1,      1,
-    1,              1,
-    1,      1,      1,
 };
 
-bool border_definition::is_valid() const
+bool owned_border_definition::is_valid() const
 {
-    if (has_left() && left_2 && get_width(left, left_width) != get_width(left_2, left_2_width))
+    if (has_left() && left_2 && m_left_width != m_left_2_width)
         return false;
-    if (has_right() && right_2 && get_width(right, right_width) != get_width(right_2, right_2_width))
+    if (has_right() && right_2 && m_right_width != m_right_2_width)
         return false;
-
-    // FUTURE: verify that attested widths are accurate.
     return true;
 }
 
-int8_t border_definition::get_width(const char* s, int8_t width) const
+static int8_t measure_border_string(const char* s) noexcept
 {
     if (!s || !*s)
         return 0;
-    if (width >= 0)
-        return width;
     return int8_t(min<uint32_t>(cell_count(s), INT8_MAX));
 }
 
-int8_t border_definition::get_left_column_width() const
+void owned_border_definition::measure_widths() noexcept
+{
+    m_top_left_width = measure_border_string(top_left);
+    m_top_width = measure_border_string(top);
+    m_top_right_width = measure_border_string(top_right);
+    m_left_width = measure_border_string(left);
+    m_right_width = measure_border_string(right);
+    m_bottom_left_width = measure_border_string(bottom_left);
+    m_bottom_width = measure_border_string(bottom);
+    m_bottom_right_width = measure_border_string(bottom_right);
+    m_left_2_width = measure_border_string(left_2);
+    m_right_2_width = measure_border_string(right_2);
+}
+
+int8_t owned_border_definition::get_left_column_width() const
 {
     const int8_t width = get_left_width();
     if (!width || !left_2)
@@ -66,7 +72,7 @@ int8_t border_definition::get_left_column_width() const
     return max(width, get_left_2_width());
 }
 
-int8_t border_definition::get_right_column_width() const
+int8_t owned_border_definition::get_right_column_width() const
 {
     const int8_t width = get_right_width();
     if (!width || !right_2)
@@ -126,6 +132,7 @@ owned_border_definition& owned_border_definition::operator=(const border_definit
 
     free_border_strings(*this);
     border_definition::operator=(copy);
+    measure_widths();
 
     return *this;
 }
@@ -231,7 +238,13 @@ bool text_and_width::set(const char* text, uint16_t width)
         return false;
     m_text = text;
     m_width = width;
+    assert(width == cell_count(m_text.c_str()));
     return true;
+}
+
+bool text_and_width::set(cstring&& text)
+{
+    return set(std::move(text), uint16_t(min<uint32_t>(cell_count(text.c_str()), int16_max)));
 }
 
 bool text_and_width::set(cstring&& text, uint16_t width)
@@ -242,6 +255,7 @@ bool text_and_width::set(cstring&& text, uint16_t width)
         return false;
     m_text = std::move(text);
     m_width = width;
+    assert(width == cell_count(m_text.c_str()));
     return true;
 }
 
@@ -619,7 +633,7 @@ nope:
         return { 0, 0 };
     }
 
-    const border_definition* b = m_style ? m_style->border.get() : nullptr;
+    const owned_border_definition* b = m_style ? m_style->border.get() : nullptr;
     const uint16_t b_left_width = b->get_left_column_width();
     const uint16_t b_right_width = b->get_right_column_width();
     const uint16_t extra_border_width = b_left_width + b_right_width;
@@ -669,7 +683,7 @@ coord display_manager::get_extent() const
 
 coord display_manager::get_inner_extent() const
 {
-    const border_definition* b = m_style ? m_style->border.get() : nullptr;
+    const owned_border_definition* b = m_style ? m_style->border.get() : nullptr;
     const uint16_t b_left_width = b->get_left_column_width();
     const uint16_t b_right_width = b->get_right_column_width();
     const uint16_t extra_border_width = b_left_width + b_right_width;
@@ -894,7 +908,7 @@ bool display_manager::get_pos_from_screen(uint32_t x, uint32_t y, textpos_t& pos
     if (!m_displayed.m_change_counter)
         return false;
 
-    const border_definition* const border = m_style ? m_style->border.get() : nullptr;
+    const owned_border_definition* const border = m_style ? m_style->border.get() : nullptr;
     int32_t screen_origin_x = m_origin.x;
     int32_t screen_origin_y = m_origin.y;
 #ifdef _WIN32
@@ -1993,7 +2007,7 @@ static void split_left_text(const char* text, size_t len, uint16_t max_width, st
         carry.append_suffix(piece);
         out.emplace_back();
         out.back().set(std::move(piece), width);
-        piece = cstring();
+        piece.clear();
         width = 0;
     };
 
@@ -2256,7 +2270,7 @@ bool display_manager::build(display_lines& out)
     coord term_size = m_term_size;
     if (m_style && m_style->border)
     {
-        const border_definition& b = *m_style->border;
+        const owned_border_definition& b = *m_style->border;
         const uint16_t b_height = !!b.has_top() + !!b.has_bottom();
         tmp.m_inner_offset.y = b.has_top() ? 1 : 0;
         tmp.m_inner_offset.x = b.get_left_column_width();
@@ -2669,7 +2683,7 @@ void display_manager::append_border(coord extent)
     assert(is_initialized());
     assert(m_style);
 
-    const border_definition& b = *m_style->border;
+    const owned_border_definition& b = *m_style->border;
 #if 0
     assert(implies(!!m_style->border, b.is_valid()));
 #endif
@@ -3003,7 +3017,7 @@ const char* display_manager::get_pending_wrap_border_text(size_t index) const
     if (!m_style || !m_style->border || m_pending_wrap_display->m_erase)
         return nullptr;
 
-    const border_definition& b = *m_style->border;
+    const owned_border_definition& b = *m_style->border;
     const size_t num_lines = m_pending_wrap_display->m_lines.size();
 
     // Input rows begin with the left border, as drawn by append_border().

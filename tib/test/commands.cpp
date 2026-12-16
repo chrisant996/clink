@@ -1639,15 +1639,14 @@ TEST_CASE("Border definition")
         char left[] = "|";
         tib::border_definition border;
         border.left = left;
-        border.left_width = 1;
         context.set_border(&border);
 
-        const tib::border_definition* const copy = context.get_border();
+        const tib::owned_border_definition* const copy = context.get_border();
         REQUIRE(copy != nullptr);
         REQUIRE(copy != &border);
         REQUIRE(copy->left != left);
         REQUIRE(!strcmp(copy->left, "|"));
-        REQUIRE(copy->left_width == 1);
+        REQUIRE(copy->get_left_width() == 1);
 
         left[0] = '!';
         REQUIRE(!strcmp(context.get_border()->left, "|"));
@@ -1693,7 +1692,7 @@ TEST_CASE("Border definition")
         tib::owned_border_definition owned(tib::c_light_border);
         REQUIRE(owned.top != tib::c_light_border.top);
         REQUIRE(!strcmp(owned.top, tib::c_light_border.top));
-        REQUIRE(owned.top_width == tib::c_light_border.top_width);
+        REQUIRE(owned.get_top_width() == 1);
 
         tib::owned_border_definition copy(owned);
         REQUIRE(copy.top != owned.top);
@@ -1703,7 +1702,9 @@ TEST_CASE("Border definition")
         other.left = "|";
         copy = other;
         REQUIRE(copy.top == nullptr);
+        REQUIRE(copy.get_top_width() == 0);
         REQUIRE(!strcmp(copy.left, "|"));
+        REQUIRE(copy.get_left_width() == 1);
 
         copy = owned;
         REQUIRE(!strcmp(copy.top, tib::c_light_border.top));

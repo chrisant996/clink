@@ -79,17 +79,17 @@ TEST_CASE("ECMA48 border widths")
     b.left = "\x1b[31m|\x1b[m";
     b.right = "\x1b[31m||\x1b[m";
     b.top = "\x1b[1m-";
-    REQUIRE(b.get_left_width() == 1);
-    REQUIRE(b.get_right_width() == 2);
-    REQUIRE(b.get_top_width() == 1);
-
-    // An explicit width overrides measuring.
-    b.right_width = 3;
-    REQUIRE(b.get_right_width() == 3);
+    tib::owned_border_definition owned(b);
+    REQUIRE(owned.get_left_width() == 1);
+    REQUIRE(owned.get_right_width() == 2);
+    REQUIRE(owned.get_top_width() == 1);
+    REQUIRE(owned.get_bottom_width() == 0);
 
     // Validation compares measured widths.
     b.left_2 = "\x1b[32m:\x1b[m";
-    REQUIRE(b.is_valid());
+    owned = b;
+    REQUIRE(owned.is_valid());
     b.left_2 = "::";
-    REQUIRE(!b.is_valid());
+    owned = b;
+    REQUIRE(!owned.is_valid());
 }

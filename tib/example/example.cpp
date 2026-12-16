@@ -52,26 +52,22 @@ static const tib::border_definition c_padding_border =
     nullptr,    u8"▄",  nullptr,
     u8"██",             u8"██",
     nullptr,    u8"▀",  nullptr,
-
-    0,          1,      0,
-    2,                  2,
-    0,          1,      0,
 };
 
 struct bar_padding_border_definition : public tib::border_definition
 {
     bar_padding_border_definition(const char* first_left=nullptr, const char* first_right=nullptr)
     {
-        make_bar(u8"▗▄", custom_top_left, top_left, top_left_width);
-        make_bar(u8"▐█", custom_left, left, left_width);
-        make_bar(u8"▝▀", custom_bottom_left, bottom_left, bottom_left_width);
+        make_bar(u8"▗▄", custom_top_left, top_left);
+        make_bar(u8"▐█", custom_left, left);
+        make_bar(u8"▝▀", custom_bottom_left, bottom_left);
 
-        top_right = u8"▖";      top_right_width = 1;
-        right = u8"█▌";         right_width = 2;
-        bottom_right = u8"▘";   bottom_right_width = 1;
+        top_right = u8"▖";
+        right = u8"█▌";
+        bottom_right = u8"▘";
 
-        top = u8"▄";            top_width = 1;
-        bottom = u8"▀";         bottom_width = 1;
+        top = u8"▄";
+        bottom = u8"▀";
 
         if (first_left)
         {
@@ -83,8 +79,6 @@ struct bar_padding_border_definition : public tib::border_definition
             custom_left.append_color(c_border_back_color);
             custom_left.append_color(c_border_first_color);
             custom_left.append(first_left);
-            left_width += first_width;
-            left_2_width = left_width;
         }
         if (first_right)
         {
@@ -100,17 +94,11 @@ struct bar_padding_border_definition : public tib::border_definition
             custom_right.append_color(c_border_text_color);
             custom_right.append(right);
             right = custom_right.c_str();
-            right_width += first_width;
-            right_2_width = right_width;
         }
-
-#if 0
-        assert(is_valid());
-#endif
     };
 
 protected:
-    static void make_bar(const char* in, tib::cstring& out, const char*& dst, int8_t& dst_width)
+    static void make_bar(const char* in, tib::cstring& out, const char*& dst)
     {
         wcwidth_iter iter(in);
         iter.next();
@@ -120,7 +108,7 @@ protected:
         out.printf("\x1b[%sm", c_border_text_color);
         out.append(iter.character_pointer(), iter.character_length());
         dst = out.c_str();
-        dst_width = 2;
+        assert(tib::cell_count(dst) == 2);
     }
 
 private:
@@ -190,7 +178,7 @@ int32_t print_parameter(tib::editor_context& ctx, int32_t, const char*, const ti
     tables->push_back(std::move(bindings));
 
     auto request = std::make_shared<tib::parameter_request>();
-    request->prompt.set("Text: ", 6);
+    request->prompt.set("Text: ");
     request->bindings = std::move(tables);
     request->set_commands(c_commands);
     if (!ctx.start_read_parameter(request))

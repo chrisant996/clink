@@ -612,10 +612,6 @@ TEST_CASE("Display differential updates")
         border.bottom = "-";
         border.left = "||";
         border.right = "||";
-        border.top_width = 1;
-        border.bottom_width = 1;
-        border.left_width = 2;
-        border.right_width = 2;
         display_test_fixture fixture(tib::int16_max, false, 3, true, &border, 5);
         REQUIRE(fixture.display_initial("abc", 3) == true);
 
@@ -1250,8 +1246,9 @@ TEST_CASE("Display pending wrap")
 
         REQUIRE(strstr(plain.c_str(), "\r>  |\r\n") != nullptr);
         REQUIRE(strstr(plain.c_str(), "\r| !!") != nullptr);
-        REQUIRE(border.get_left_column_width() == 2);
-        REQUIRE(border.get_right_column_width() == 2);
+        const tib::owned_border_definition owned(border);
+        REQUIRE(owned.get_left_column_width() == 2);
+        REQUIRE(owned.get_right_column_width() == 2);
     }
 
     SECTION("Border pending wrap")
@@ -1262,10 +1259,6 @@ TEST_CASE("Display pending wrap")
         border.left = "||";
         border.right = "||";
         border.right_2 = "!!";
-        border.top_width = 1;
-        border.bottom_width = 1;
-        border.left_width = 2;
-        border.right_width = 2;
         const char* const suffix = tib::is_autowrap_bug_present() ? "\r" : "\x1b[m \x08";
 
         SECTION("Finishes wraps at the terminal edge with an offset origin")
@@ -1297,7 +1290,6 @@ TEST_CASE("Display pending wrap")
             tib::border_definition left_border;
             left_border.left = "||";
             left_border.left_2 = "!!";
-            left_border.left_width = 2;
             display_test_fixture fixture(tib::int16_max, false, 3, true, &left_border, 1);
             const tib::coord term_size = tib::get_terminal_size();
             tib::cstring text;
@@ -1315,9 +1307,6 @@ TEST_CASE("Display pending wrap")
             no_right_border.top = "-";
             no_right_border.bottom = "=";
             no_right_border.left = "||";
-            no_right_border.top_width = 1;
-            no_right_border.bottom_width = 1;
-            no_right_border.left_width = 2;
             display_test_fixture fixture(tib::int16_max, false, 1, false, &no_right_border, 1);
             const tib::coord term_size = tib::get_terminal_size();
             tib::cstring text;

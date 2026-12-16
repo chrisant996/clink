@@ -237,7 +237,7 @@ public:
 #endif
 
     // Visual styling.
-    const border_definition* get_border() const { return m_style.border.get(); }
+    const owned_border_definition* get_border() const { return m_style.border.get(); }
     void                set_border(const border_definition* border);
     std::shared_ptr<const color_table> get_color_table() const;
     void                set_color_table(std::shared_ptr<const color_table> colors);

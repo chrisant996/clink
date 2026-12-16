@@ -30,8 +30,6 @@ constexpr bool g_can_optimize_display_lines = true;
 
 struct border_definition
 {
-    bool                is_valid() const;
-
     bool                operator==(const border_definition&) const noexcept = delete;
     bool                operator!=(const border_definition&) const noexcept = delete;
 
@@ -43,28 +41,6 @@ struct border_definition
     bool                has_left() const { return this && left && *left; }
     bool                has_right() const { return this && right && *right; }
 
-    // These return the width of each border string.  A width field that is
-    // less than 0 means to measure the string, skipping any embedded ECMA48
-    // escape sequences.
-    int8_t              get_top_left_width() const { return !this ? 0 : get_width(top_left, top_left_width); }
-    int8_t              get_top_width() const { return !this ? 0 : get_width(top, top_width); }
-    int8_t              get_top_right_width() const { return !this ? 0 : get_width(top_right, top_right_width); }
-    int8_t              get_left_width() const { return !this ? 0 : get_width(left, left_width); }
-    int8_t              get_right_width() const { return !this ? 0 : get_width(right, right_width); }
-    int8_t              get_bottom_left_width() const { return !this ? 0 : get_width(bottom_left, bottom_left_width); }
-    int8_t              get_bottom_width() const { return !this ? 0 : get_width(bottom, bottom_width); }
-    int8_t              get_bottom_right_width() const { return !this ? 0 : get_width(bottom_right, bottom_right_width); }
-    int8_t              get_left_2_width() const { return !this ? 0 : get_width(left_2, left_2_width); }
-    int8_t              get_right_2_width() const { return !this ? 0 : get_width(right_2, right_2_width); }
-
-    // The number of columns occupied by the left or right border, which is
-    // the wider of left and left_2 (or right and right_2).  The left_2 and
-    // right_2 strings are only used when left or right is present.  When
-    // drawing the border, the narrower string is padded with spaces on the
-    // side toward the input text.
-    int8_t              get_left_column_width() const;
-    int8_t              get_right_column_width() const;
-
     const char*         top_left = nullptr;
     const char*         top = nullptr;
     const char*         top_right = nullptr;
@@ -74,23 +50,8 @@ struct border_definition
     const char*         bottom = nullptr;
     const char*         bottom_right = nullptr;
 
-    int8_t              top_left_width = -1;
-    int8_t              top_width = -1;
-    int8_t              top_right_width = -1;
-    int8_t              left_width = -1;
-    int8_t              right_width = -1;
-    int8_t              bottom_left_width = -1;
-    int8_t              bottom_width = -1;
-    int8_t              bottom_right_width = -1;
-
     const char*         left_2 = nullptr;
     const char*         right_2 = nullptr;
-
-    int8_t              left_2_width = -1;
-    int8_t              right_2_width = -1;
-
-private:
-    int8_t              get_width(const char* s, int8_t width) const;
 };
 
 struct owned_border_definition : public border_definition
@@ -102,6 +63,43 @@ struct owned_border_definition : public border_definition
     owned_border_definition& operator=(const owned_border_definition& other) noexcept { return *this = static_cast<const border_definition&>(other); }
     owned_border_definition(border_definition&&) noexcept = delete;
     owned_border_definition& operator=(border_definition&&) noexcept = delete;
+
+    bool                is_valid() const;
+
+    // These return the width of each border string, measured when the
+    // strings are copied, skipping any embedded ECMA48 escape sequences.
+    int8_t              get_top_left_width() const { return !this ? 0 : m_top_left_width; }
+    int8_t              get_top_width() const { return !this ? 0 : m_top_width; }
+    int8_t              get_top_right_width() const { return !this ? 0 : m_top_right_width; }
+    int8_t              get_left_width() const { return !this ? 0 : m_left_width; }
+    int8_t              get_right_width() const { return !this ? 0 : m_right_width; }
+    int8_t              get_bottom_left_width() const { return !this ? 0 : m_bottom_left_width; }
+    int8_t              get_bottom_width() const { return !this ? 0 : m_bottom_width; }
+    int8_t              get_bottom_right_width() const { return !this ? 0 : m_bottom_right_width; }
+    int8_t              get_left_2_width() const { return !this ? 0 : m_left_2_width; }
+    int8_t              get_right_2_width() const { return !this ? 0 : m_right_2_width; }
+
+    // The number of columns occupied by the left or right border, which is
+    // the wider of left and left_2 (or right and right_2).  The left_2 and
+    // right_2 strings are only used when left or right is present.  When
+    // drawing the border, the narrower string is padded with spaces on the
+    // side toward the input text.
+    int8_t              get_left_column_width() const;
+    int8_t              get_right_column_width() const;
+
+private:
+    void                measure_widths() noexcept;
+
+    int8_t              m_top_left_width = 0;
+    int8_t              m_top_width = 0;
+    int8_t              m_top_right_width = 0;
+    int8_t              m_left_width = 0;
+    int8_t              m_right_width = 0;
+    int8_t              m_bottom_left_width = 0;
+    int8_t              m_bottom_width = 0;
+    int8_t              m_bottom_right_width = 0;
+    int8_t              m_left_2_width = 0;
+    int8_t              m_right_2_width = 0;
 };
 
 extern const border_definition c_light_border;
@@ -140,6 +138,7 @@ public:
     void                clear();
     bool                set(const char* text);
     bool                set(const char* text, uint16_t width);
+    bool                set(cstring&& text);
     bool                set(cstring&& text, uint16_t width);
     bool                operator==(const text_and_width& other) const;
     const char*         c_str() const { return m_text.c_str(); }
