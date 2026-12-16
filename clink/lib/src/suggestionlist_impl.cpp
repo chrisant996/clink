@@ -629,7 +629,7 @@ navigated:
             {
 do_mouse_position:
                 int32 index = row;
-                const uint32 x1 = 0;
+                const uint32 x1 = m_left;
                 const uint32 col_width = m_max_width;
                 if (p0 >= x1 && p0 < x1 + col_width)
                 {
@@ -848,16 +848,6 @@ void suggestionlist_impl::update_layout(bool refreshing_display)
 #endif
     }
 
-#ifdef SHOW_VERT_SCROLLBARS
-    const int32 reserve_cols = 3;
-#else
-    const int32 reserve_cols = 1;
-#endif
-    m_max_width = m_screen_cols - reserve_cols;
-    const int32 max_width = g_suggestionlist_max_width.get();
-    if (max_width > 0)
-        m_max_width = min<>(m_max_width, max<>(max_width, c_max_width_lower_bound));
-
     // If the number of visible rows shrinks, then make that the new max
     // number of visible rows.  This happens when applying the selected
     // suggestion makes the input line so large that it reduces how much room
@@ -865,6 +855,30 @@ void suggestionlist_impl::update_layout(bool refreshing_display)
     if (m_max_rows)
         m_visible_rows = min<>(m_visible_rows, m_max_rows);
     m_max_rows = m_visible_rows;
+}
+
+//------------------------------------------------------------------------------
+// Aligns the list with the inner input area.  Returns true if the columns
+// changed.
+bool suggestionlist_impl::update_columns()
+{
+    int32 left, width;
+    get_inner_input_columns(left, width);
+
+#ifdef SHOW_VERT_SCROLLBARS
+    const int32 reserve_cols = 2;
+#else
+    const int32 reserve_cols = 0;
+#endif
+    int32 max_width = max<int32>(width - reserve_cols, 0);
+    const int32 setting_max_width = g_suggestionlist_max_width.get();
+    if (setting_max_width > 0)
+        max_width = min<>(max_width, max<>(setting_max_width, c_max_width_lower_bound));
+
+    const bool changed = (left != m_left || max_width != m_max_width);
+    m_left = left;
+    m_max_width = max_width;
+    return changed;
 }
 
 //------------------------------------------------------------------------------
@@ -914,9 +928,15 @@ void suggestionlist_impl::update_display()
         return;
     }
 
+    // If the columns changed, then everything must be redrawn.
+    const bool columns_changed = update_columns();
+    if (columns_changed)
+        m_prev_displayed = -1;
+
     // Check if an update is needed.
     const bool update_needed =
         m_force_display ||              // Forcing?
+        (columns_changed && !m_any_displayed.empty()) || // Columns changed?
         m_clear_display ||              // Clearing?
         m_prev_displayed != m_index ||  // Selected item changed?
         (is_active() ? (m_count > 0 && m_any_displayed.empty()) // Active and items and none displayed?
@@ -960,8 +980,12 @@ void suggestionlist_impl::update_display()
         const int32 rows = min<>(m_visible_rows, m_count);
         m_displayed_rows = rows;
 
+        str<16> indent;
+        concat_spaces(indent, m_left);
+
         clink_write("\r\n", 2);
         up++;
+        clink_write(indent.c_str(), indent.length());
 
         const bool clear_display = m_clear_display;
         if (m_clear_display)
@@ -1005,7 +1029,7 @@ void suggestionlist_impl::update_display()
 #ifdef SHOW_VERT_SCROLLBARS
         m_vert_scroll_car = (use_vert_scrollbars() && m_screen_cols >= 8) ? calc_scroll_car_size(rows, m_count) : 0;
         if (m_vert_scroll_car)
-            m_vert_scroll_column = m_max_width + 2 - 1;
+            m_vert_scroll_column = m_left + m_max_width + 2 - 1;
         const int32 car_top = calc_scroll_car_offset(m_top, rows, m_count, m_vert_scroll_car);
 #endif
 
@@ -1046,6 +1070,7 @@ void suggestionlist_impl::update_display()
                     make_suggestion_list_string(i, tmp, m_max_width - used_width);
                 else
                     tmp.clear();
+                clink_write(indent.c_str(), indent.length());
                 clink_write(left.c_str(), left.length());
                 clink_write(tmp.c_str(), tmp.length());
                 clink_write(right.c_str(), right.length());
@@ -1077,7 +1102,7 @@ void suggestionlist_impl::update_display()
                         clink_write("\r\n", 2);
                         ++up;
                         const int32 indent_width = 4;
-                        tmp.clear();
+                        tmp.copy(indent.c_str());
                         concat_spaces(tmp, indent_width);
                         tmp << m_tooltip_color;
                         clink_write(tmp.c_str(), tmp.length());

@@ -24,6 +24,7 @@ extern "C" void reset_display_readline(void);
 void move_to_caret_position(bool force_column=false);
 extern "C" void move_to_end_of_display(int cr);
 int get_input_height();
+void get_inner_input_columns(int32& left, int32& width);
 int get_relative_cursor_row();
 int get_relative_cursor_column();
 void end_prompt(int32 crlf=1);

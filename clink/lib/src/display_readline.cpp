@@ -1027,13 +1027,25 @@ void display_manager::display()
                 tib::additional_display_line addl;
                 if (!in.empty())
                 {
+                    // tib draws the line starting at the origin column, so
+                    // indent it to align with the inner input area.
+                    int32 left, limit;
+                    get_inner_input_columns(left, limit);
+                    const int32 indent = max<int32>(left - (max<int32>(g_tib->get_origin().x, 1) - 1), 0);
+
                     str<> out;
-                    const int32 limit = _rl_screenwidth - 1;
-                    addl.width = ellipsify(in.c_str(), limit, out, false);
-                    addl.text.append_color(g_color_comment_row.get());
-                    addl.text.append(out.c_str(), out.length());
-                    addl.text.append_color("");
-                    m_has_comment_row_text = !!addl.width;
+                    const int32 width = ellipsify(in.c_str(), limit, out, false);
+                    if (width)
+                    {
+                        str<> spaces;
+                        concat_spaces(spaces, indent);
+                        addl.width = indent + width;
+                        addl.text.append(spaces.c_str(), spaces.length());
+                        addl.text.append_color(g_color_comment_row.get());
+                        addl.text.append(out.c_str(), out.length());
+                        addl.text.append_color("");
+                    }
+                    m_has_comment_row_text = !!width;
                 }
                 std::vector<tib::additional_display_line> addls;
                 addls.emplace_back(std::move(addl));
@@ -1411,6 +1423,35 @@ int32 get_input_height()
 {
     assert(g_tib);
     return g_tib ? g_tib->get_extent().y : 0;
+}
+
+//------------------------------------------------------------------------------
+void get_inner_input_columns(int32& left, int32& width)
+{
+    assert(g_tib);
+    const int32 screen_cols = _rl_screenwidth;
+
+    left = 0;
+    width = screen_cols;
+    if (g_tib)
+    {
+        const tib::coord max_size = g_tib->get_effective_max_size();
+        if (max_size.x > 0)
+        {
+            const tib::border_definition* border = g_tib->get_border();
+            left = max<int32>(g_tib->get_origin().x, 1) - 1;
+            left += border ? border->get_left_column_width() : 0;
+            width = max_size.x;
+        }
+    }
+
+    // When the inner input area reaches the terminal's last column, exclude
+    // the last column.  The callers draw past the end of the input line, and
+    // writing the last column of the last line there can scroll the terminal:
+    // always on Win8 and lower, and sometimes on Win10+.  The exclusion
+    // applies on all OS versions so that behavior is consistent for scripts.
+    if (left + width >= screen_cols)
+        width = max<int32>(screen_cols - left - 1, 0);
 }
 
 //------------------------------------------------------------------------------
