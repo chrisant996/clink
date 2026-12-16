@@ -1461,6 +1461,7 @@ static int32_t search_history_internal(tib::editor_context& ctx, int32_t count, 
     auto new_index = old_index;
     tib::textpos_t new_caret = -1;
     tib::textpos_t new_mark = -1;
+    bool activate_mark = false;
     if (mode == history_search_mode::incremental)
     {
         const auto found = searcher.search(*list, old_index, direction, new_caret, new_mark, next);
@@ -1468,8 +1469,7 @@ static int32_t search_history_internal(tib::editor_context& ctx, int32_t count, 
             return 0;
 
         new_index = found;
-        ctx.set_mark_active(!!_rl_enable_active_region && new_caret != new_mark);
-        ctx.clear_auto_deactivate_mark();
+        activate_mark = (!!_rl_enable_active_region && new_caret != new_mark);
     }
     else
     {
@@ -1509,6 +1509,14 @@ static int32_t search_history_internal(tib::editor_context& ctx, int32_t count, 
         std::swap(new_caret, mark);
     ctx.set_caret(new_caret);
     ctx.set_mark(mark);
+
+    // replace_from_history() deactivates the mark when it switches to a
+    // different history entry, so activate the mark afterwards.
+    if (mode == history_search_mode::incremental)
+    {
+        ctx.set_mark_active(activate_mark);
+        ctx.clear_auto_deactivate_mark();
+    }
     return 1;
 }
 
