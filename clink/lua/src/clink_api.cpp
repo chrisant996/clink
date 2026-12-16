@@ -1487,8 +1487,6 @@ static int32 generate_from_history(lua_State* state)
             if (lua_state::pcall(state, 1, 0) != 0)
                 break;
         }
-
-        list++;
     }
 
     return 0;
