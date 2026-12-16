@@ -1301,6 +1301,15 @@ TEST_CASE("history list incremental search")
         REQUIRE(g_tib->get_text() == "xsecond arg arg");
     }
 
+    SECTION("Fallback key keeps the history position of the match")
+    {
+        tester.feed_input(CTRL_R "arg");
+        REQUIRE(list->get_index() == idx_second);
+        tester.feed_input(ESC "[H");
+        REQUIRE(g_tib->get_text() == history_lines[idx_second]);
+        REQUIRE(list->get_index() == idx_second);
+    }
+
     SECTION("Physical Escape accepts without aborting")
     {
         tester.feed_input(CTRL_R "arg");
