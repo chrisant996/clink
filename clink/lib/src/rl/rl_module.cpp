@@ -910,7 +910,7 @@ void refresh_prompt_mode_string()
         }
     }
     s_left.concat(g_prompt.c_str(), g_prompt.length());
-    g_tib->set_left_text(s_left.c_str(), uint16_t(min<uint32>(cell_count(s_left.c_str()), tib::int16_max)));
+    g_tib->set_left_text(s_left.c_str());
 }
 
 //------------------------------------------------------------------------------
@@ -926,7 +926,7 @@ void init_prompt(const str_base& prompt, const str_base& rprompt)
     g_prompt = last_line;
     g_rprompt.concat(rprompt.c_str(), rprompt.length());
     refresh_prompt_mode_string();
-    g_tib->set_right_text(g_rprompt.c_str(), cell_count(g_rprompt.c_str()));
+    g_tib->set_right_text(g_rprompt.c_str());
 }
 
 //------------------------------------------------------------------------------

@@ -1109,8 +1109,9 @@ void display_manager::display()
                 if (lines)
                     clink_write("\n", 1);
             }
-            if (delta > 1)
-                clink_write(tib::term_move_up(delta - 1));
+            // Go back up to the end of the display, where tib expects the
+            // cursor to be after move_to_end_of_display().
+            clink_write(tib::term_move_up(delta));
         }
         clear_suggestion_list = true;
         s_defer_erase_extra_lines = 0;

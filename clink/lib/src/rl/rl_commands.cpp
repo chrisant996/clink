@@ -1932,7 +1932,7 @@ static void set_inc_search_message(tib::editor_context& ctx)
 
     message.append("': ");
 
-    ctx.set_message_text(message.c_str(), cell_count(message.c_str()));
+    ctx.set_message_text(message.c_str());
 }
 
 //------------------------------------------------------------------------------
@@ -1968,7 +1968,7 @@ void inc_search_state::on_end(tib::editor_context& ctx, bool)
     }
 
     ctx.set_mark_active(false);
-    ctx.set_message_text(nullptr, 0);
+    ctx.set_message_text(nullptr);
 }
 
 //------------------------------------------------------------------------------
@@ -2508,7 +2508,7 @@ ding:
 static void finish_win_f2(char_reader_result result)
 {
     auto& ctx = *g_tib;
-    ctx.set_message_text(nullptr, 0);
+    ctx.set_message_text(nullptr);
     if (!result.success)
         return;
 
@@ -2554,7 +2554,7 @@ int32_t win_f2(tib::editor_context& ctx, int32_t key, const char* name, const ti
     msg.append("(enter char to copy up to: )");
     msg.append_color(ctx.get_color_table()->get_color(tib::color_element::base));
     msg.append(" ");
-    ctx.set_message_text(msg.c_str(), cell_count(msg.c_str()));
+    ctx.set_message_text(msg.c_str());
     return 0;
 }
 
@@ -2569,7 +2569,7 @@ int32_t win_f3(tib::editor_context& ctx, int32_t key, const char* name, const ti
 static void finish_win_f4(char_reader_result result)
 {
     auto& ctx = *g_tib;
-    ctx.set_message_text(nullptr, 0);
+    ctx.set_message_text(nullptr);
     if (!result.success)
         return;
 
@@ -2594,7 +2594,7 @@ int32_t win_f4(tib::editor_context& ctx, int32_t key, const char* name, const ti
     msg.append("(enter char to delete up to: )");
     msg.append_color(ctx.get_color_table()->get_color(tib::color_element::base));
     msg.append(" ");
-    ctx.set_message_text(msg.c_str(), cell_count(msg.c_str()));
+    ctx.set_message_text(msg.c_str());
     return 0;
 }
 
@@ -2655,13 +2655,13 @@ static void update_win_f9_message(int32 number)
     msg.append(")");
     msg.append_color(g_tib->get_color_table()->get_color(tib::color_element::base));
     msg.append(" ");
-    g_tib->set_message_text(msg.c_str(), cell_count(msg.c_str()));
+    g_tib->set_message_text(msg.c_str());
 }
 
 //------------------------------------------------------------------------------
 static void finish_win_f9(read_number_result result)
 {
-    g_tib->set_message_text(nullptr, 0);
+    g_tib->set_message_text(nullptr);
     if (!result.success || result.number <= 0)
         return;
 
