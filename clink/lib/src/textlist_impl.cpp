@@ -1698,7 +1698,6 @@ void textlist_impl::update_display()
         }
 
         // Display list.
-        bool move_to_end = true;
         const int32 count = m_count;
         str<> line;
         if (m_active && (count > 0 || is_filter_active))
@@ -1860,7 +1859,6 @@ void textlist_impl::update_display()
                 clink_write("\r\n", 2);
                 up++;
 
-                move_to_end = true;
                 if (m_prev_displayed < 0 ||
                     i == m_index ||
                     i == m_prev_displayed)
@@ -1985,6 +1983,10 @@ void textlist_impl::update_display()
         {
             // Clear to end of screen.
             clink_write("\x1b[m\x1b[J", 6);
+
+            // Clearing erases part of the border, so invalidate it.
+            if (g_tib)
+                g_tib->invalidate_border();
 
             m_prev_displayed = -1;
         }
