@@ -13,6 +13,7 @@
 #include <core/str.h>
 #include <core/str_tokeniser.h>
 #include <lib/match_colors.h>
+#include <lib/rl_integration.h>
 #include <terminal/terminal.h>
 #include <terminal/terminal_helpers.h>
 #include <lua/lua_script_loader.h>
@@ -98,6 +99,9 @@ do_help:
     init_terminal();
     terminal_context tc;
     console_config cc(nullptr, false/*accept_mouse_input*/);
+
+    // Needed by activate_clinkprompt_module().
+    g_tib = std::make_shared<tib::input_box>();
 
     // Load the settings and inputrc file from disk.
     load_settings_and_inputrc();
