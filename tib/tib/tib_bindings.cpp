@@ -393,12 +393,34 @@ void binding_handle::remove() noexcept
         target->remove_bindings(handle);
 }
 
+void binding_handle::set_suspended(bool suspend) const noexcept
+{
+    if (auto target = m_target.lock())
+        if (binding_group* group = target->find_bindings(*this))
+            group->suspended = suspend;
+}
+
+bool binding_handle::is_suspended() const noexcept
+{
+    if (auto target = m_target.lock())
+        if (const binding_group* group = target->find_bindings(*this))
+            return group->suspended;
+    return false;
+}
+
 
 
 bool dispatcher_target::has_bindings(const binding_handle& handle) const noexcept
 {
     return std::any_of(m_bindings.begin(), m_bindings.end(),
         [&](const binding_group& group) { return group.handle == handle; });
+}
+
+binding_group* dispatcher_target::find_bindings(const binding_handle& handle) noexcept
+{
+    auto found = std::find_if(m_bindings.begin(), m_bindings.end(),
+        [&](const binding_group& group) { return group.handle == handle; });
+    return (found != m_bindings.end()) ? &*found : nullptr;
 }
 
 void dispatcher_target::remove_bindings(const binding_handle& handle) noexcept
@@ -907,6 +929,8 @@ retry_sequence:
             group = std::prev(groups.rend());
         for (; group != groups.rend(); ++group)
         {
+            if (group->suspended)
+                continue;
             if (std::find(m_fallbacks.begin(), m_fallbacks.end(), group->handle) != m_fallbacks.end())
                 continue;
 

@@ -423,3 +423,88 @@ TEST_CASE("Expired resolver results do not dispatch")
     REQUIRE(tib::term_in() == 'z');
     REQUIRE(tib::term_in() == 'b');
 }
+
+TEST_CASE("Suspended binding groups")
+{
+    auto context = std::make_shared<lookup_context>();
+    context->initialize("original");
+    auto root = std::make_shared<tib::key_table>();
+    REQUIRE(root->add("x", tib::binding_target_func("forward-char")));
+    REQUIRE(root->add("y", tib::binding_target_func("backward-char")));
+    context->add_bindings(root);
+
+    auto top = std::make_shared<tib::key_table>();
+    REQUIRE(top->add("x", tib::binding_target_func("end-of-line")));
+
+    SECTION("overlay")
+    {
+        const auto handle = context->add_bindings(top, tib::binding_policy::overlay);
+        REQUIRE(context->lookup_keyseq(tib::live_bindings, "x").is_func_name("end-of-line"));
+        REQUIRE(!handle.is_suspended());
+
+        handle.set_suspended(true);
+        REQUIRE(handle);
+        REQUIRE(handle.is_suspended());
+        REQUIRE(context->get_bindings().size() == 2);
+        REQUIRE(context->lookup_keyseq(tib::live_bindings, "x").is_func_name("forward-char"));
+        REQUIRE(context->lookup_command(tib::live_bindings, "end-of-line").outcome == tib::dispatch_outcome::miss);
+
+        handle.set_suspended(false);
+        REQUIRE(!handle.is_suspended());
+        REQUIRE(context->lookup_keyseq(tib::live_bindings, "x").is_func_name("end-of-line"));
+    }
+
+    SECTION("exclusive")
+    {
+        const auto handle = context->add_bindings(top, tib::binding_policy::exclusive);
+        REQUIRE(context->lookup_keyseq(tib::live_bindings, "y").outcome == tib::dispatch_outcome::miss);
+
+        handle.set_suspended(true);
+        REQUIRE(context->lookup_keyseq(tib::live_bindings, "x").is_func_name("forward-char"));
+        REQUIRE(context->lookup_keyseq(tib::live_bindings, "y").is_func_name("backward-char"));
+    }
+
+    SECTION("fallback")
+    {
+        const auto handle = context->add_bindings(top, tib::binding_policy::fallback);
+        handle.set_suspended(true);
+
+        tib::binding_resolver resolver;
+        resolver.add_target(context);
+        auto resolved = resolver.step('y');
+        REQUIRE(resolved.is_func_name("backward-char"));
+        REQUIRE(resolved.dispatch());
+        REQUIRE(context->fallbacks == 0);
+        REQUIRE(handle);
+        resolved = resolver.step('x');
+        REQUIRE(resolved.is_func_name("forward-char"));
+    }
+
+    SECTION("contextual mode")
+    {
+        auto tables = std::make_shared<tib::key_table_list>();
+        tables->push_back(top);
+        auto mode = std::make_shared<tib::contextual_mode>();
+        mode->bindings = tables;
+        mode->policy = tib::binding_policy::overlay;
+        const auto handle = context->add_mode(mode, "test-mode");
+        REQUIRE(handle);
+
+        mode->get_handle().set_suspended(true);
+        REQUIRE(context->lookup_keyseq(tib::live_bindings, "x").is_func_name("forward-char"));
+        REQUIRE(context->count_modes() == 1);
+        mode->get_handle().set_suspended(false);
+        REQUIRE(context->lookup_keyseq(tib::live_bindings, "x").is_func_name("end-of-line"));
+        context->end_mode(handle, false);
+    }
+
+    SECTION("removed handle")
+    {
+        auto handle = context->add_bindings(top, tib::binding_policy::overlay);
+        const auto copy = handle;
+        handle.remove();
+        copy.set_suspended(true);
+        REQUIRE(!copy.is_suspended());
+        REQUIRE(context->get_bindings().size() == 1);
+    }
+}

@@ -157,6 +157,10 @@ public:
     bool                operator!=(const binding_handle& other) const noexcept { return !(*this == other); }
     std::shared_ptr<dispatcher_target> get_target() const noexcept;
     void                remove() noexcept;
+    // A suspended registration keeps its place in the binding stack, but
+    // resolution skips it, including its policy, until it is resumed.
+    void                set_suspended(bool suspend) const noexcept;
+    bool                is_suspended() const noexcept;
 
 private:
     friend class dispatcher_target;
@@ -173,6 +177,7 @@ struct binding_group
     std::shared_ptr<const key_table_list> tables;
     binding_policy      policy;
     binding_handle      handle;
+    bool                suspended = false;
 };
 
 typedef std::vector<binding_group> binding_stack;
@@ -226,6 +231,7 @@ private:
     friend class binding_handle;
     bool                has_bindings(const binding_handle& handle) const noexcept;
     void                remove_bindings(const binding_handle& handle) noexcept;
+    binding_group*      find_bindings(const binding_handle& handle) noexcept;
 
 private:
     binding_stack       m_bindings;
