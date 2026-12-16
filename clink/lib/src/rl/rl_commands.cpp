@@ -1576,7 +1576,7 @@ static int32_t do_noninc_search_history(tib::editor_context& ctx, bool reverse) 
     auto tables = std::make_shared<tib::key_table_list>();
     tables->push_back(std::move(bindings));
     auto request = std::make_shared<noninc_search_request>();
-    request->prompt.set(":", 1);
+    request->prompt.set(":");
     request->bindings = std::move(tables);
     request->set_commands(c_commands);
     if (ctx.start_read_parameter(request))
@@ -1609,7 +1609,7 @@ static int32_t vi_search_accept(tib::editor_context& ctx, int32_t, const char*, 
 }
 
 //------------------------------------------------------------------------------
-int32 vi_noninc_search(tib::editor_context& ctx, bool reverse, char prompt_char)
+int32 vi_noninc_search(tib::editor_context& ctx, bool reverse, const char* prompt)
 {
     static const tib::editor_command c_commands[] =
     {
@@ -1626,7 +1626,7 @@ int32 vi_noninc_search(tib::editor_context& ctx, bool reverse, char prompt_char)
     auto tables = std::make_shared<tib::key_table_list>();
     tables->push_back(std::move(bindings));
     auto request = std::make_shared<noninc_search_request>();
-    request->prompt.set(&prompt_char, 1);
+    request->prompt.set(prompt);
     request->bindings = std::move(tables);
     request->set_commands(c_commands);
     if (ctx.start_read_parameter(request))
@@ -3483,7 +3483,7 @@ int32_t execute_named_command(tib::editor_context& ctx, int32_t key, const char*
     auto tables = std::make_shared<tib::key_table_list>();
     tables->push_back(std::move(bindings));
     auto request = std::make_shared<named_command_request>();
-    request->prompt.set("!", 1);
+    request->prompt.set("!");
     request->bindings = std::move(tables);
     request->set_commands(c_commands);
 

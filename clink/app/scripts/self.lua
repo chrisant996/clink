@@ -653,6 +653,22 @@ local testbed = clink.argmatcher()
 :nofiles()
 
 --------------------------------------------------------------------------------
+local case_text = clink.argmatcher():addarg({fromhistory=true})
+local schedule_text = clink.argmatcher():addarg({fromhistory=true})
+local reflowtest = clink.argmatcher()
+:addflags(
+    "-p", "--conpty",
+    "-d", "--dynamic",
+    "-k" .. case_text, "--case" .. case_text,
+    "-s" .. schedule_text, "--schedule" .. schedule_text,
+    "-w" .. width_parser, "--width" .. width_parser,
+    "-o" .. file_matcher, "--out" .. file_matcher,
+    "-l", "--list",
+    "-h", "--help", "-?")
+:hideflags("-p", "-d", "-k", "-s", "-w", "-o", "-l", "-h", "-?")
+:nofiles()
+
+--------------------------------------------------------------------------------
 local lua = clink.argmatcher()
 :addarg(clink.filematches)
 :addflags(
@@ -955,6 +971,7 @@ clink.argmatcher(
     "set"       .. set,
     "drawtest"  .. drawtest,
     "testbed"   .. testbed,
+    "reflowtest" .. reflowtest,
     "lua"       .. lua,
     filter_hidden)
 :addflags("-h", "-p"..dir_matcher, "-~"..empty_arg, "-v", "-?")

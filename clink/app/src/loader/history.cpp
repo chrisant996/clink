@@ -61,7 +61,7 @@ history_scope::history_scope()
     settings::load(m_path.c_str(), default_settings_file.c_str());
 
     init_terminal();
-    g_terminal->begin();
+    tib_terminal_bridge::get()->begin();
 
     if (g_history_timestamp.get() == 2)
         s_showtime = true;

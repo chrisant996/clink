@@ -26,6 +26,7 @@ void set_prompt(const char* prompt, const char* rprompt, bool redisplay, bool tr
 //------------------------------------------------------------------------------
 void force_update_internal(bool restrict=false);
 void before_display_readline();
+void flush_pending_terminal_resize();
 #ifdef DEBUG
 bool need_collect_words();
 #endif

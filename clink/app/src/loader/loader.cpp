@@ -23,6 +23,7 @@ int32 draw_test(int32, char**);
 int32 history(int32, char**);
 int32 inject(int32, char**, app_context::desc&);
 int32 input_echo(int32, char**);
+int32 reflow_test(int32, char**);
 int32 set(int32, char**);
 int32 update(int32, char**);
 int32 config(int32, char**);
@@ -82,6 +83,7 @@ static int32 dispatch_verb(const char* verb, int32 argc, char** argv, app_contex
         { "echo",                 input_echo,                   },
         { "history",              history,                      },
         { "info",                 clink_info,                   },
+        { "reflowtest",           reflow_test,                  },
         { "inject",               nullptr,            inject,   },
         { "set",                  set,                          },
         { "update",               update,                       },

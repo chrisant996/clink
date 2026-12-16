@@ -34,7 +34,7 @@ void select_editing_key_table(bool force=false);
 void refresh_prompt_mode_string();
 // Provided by rl_commands.cpp.
 int32 vi_do_yank_arg(tib::editor_context& ctx, int32 count, const std::function<void()>& before_insert);
-int32 vi_noninc_search(tib::editor_context& ctx, bool reverse, char prompt_char);
+int32 vi_noninc_search(tib::editor_context& ctx, bool reverse, const char* prompt);
 int32 vi_noninc_search_again(tib::editor_context& ctx, bool reverse);
 
 
@@ -2272,9 +2272,9 @@ int32_t vi_search(tib::editor_context& ctx, int32_t key, const char* name, const
     switch (key)
     {
     case '?':
-        return vi_noninc_search(ctx, false, '?');
+        return vi_noninc_search(ctx, false, "?");
     case '/':
-        return vi_noninc_search(ctx, true, '/');
+        return vi_noninc_search(ctx, true, "/");
     default:
         tib::ding();
         return 0;

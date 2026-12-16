@@ -300,10 +300,8 @@ public:
                     measure_columns(measure_mode mode, uint32 width=0);
     void            measure(const char* text, size_t len, bool is_prompt);
     void            measure(const char* text, bool is_prompt);
-    void            apply_join_count(const measure_columns& mc);
-    void            reset_column() { m_col = 0; }
     int32           get_column() const { return m_col; }
-    int32           get_line_count() const { return m_line_count - m_join_count; }
+    int32           get_line_count() const { return m_line_count; }
     bool            get_force_wrap() const { return m_force_wrap; }
     bool            has_autowrap_at_end() const { return m_has_autowrap_at_end; }
 private:
@@ -312,7 +310,6 @@ private:
     const uint32    m_width;
     int32           m_col = 0;
     int32           m_line_count = 1;
-    int32           m_join_count = 0;
     bool            m_force_wrap = false;
     bool            m_has_autowrap_at_end = false;
 };
@@ -408,12 +405,7 @@ ctrl_char:
                 // fall through
             case ecma48_code::c0_cr:
                 m_col = 0;
-                if (wrapped)
-                {
-                    if (m_mode == print)
-                        ++m_join_count;
-                    wrapped = false;
-                }
+                wrapped = false;
                 break;
 
             case ecma48_code::c0_ht:
@@ -452,12 +444,6 @@ ctrl_char:
     }
 
     m_force_wrap = (m_col == 0 && m_line_count > 1 && last_lf != iter.get_pointer());
-}
-
-//------------------------------------------------------------------------------
-void measure_columns::apply_join_count(const measure_columns& mc)
-{
-    m_join_count = mc.m_join_count;
 }
 
 //------------------------------------------------------------------------------
@@ -659,7 +645,7 @@ public:
 
     void                set_history_expansions(history_expansion* list);
     void                force_comment_row(const char* text);
-    void                measure(measure_columns& mc);
+    int32               measure(int32* prefix_rows=nullptr);
 
     void                on_terminal_resize();
 #ifdef DEBUG
@@ -755,6 +741,12 @@ void display_manager::clear_to_end_of_screen_on_next_display()
 void display_manager::display()
 {
     static bool s_busy = false;
+
+    // Handle a pending terminal resize first; it redisplays from the top of
+    // the prompt.
+    if (!s_busy && s_display_manager.is_initialized() && !clink_is_signaled())
+        flush_pending_terminal_resize();
+
     if (s_busy || !s_display_manager.is_initialized())
         return;
     rollback<bool> rb(s_busy, true);
@@ -1160,64 +1152,84 @@ void display_manager::force_comment_row(const char* text)
 }
 
 //------------------------------------------------------------------------------
-void display_manager::measure(measure_columns& mc)
+// Returns the number of rows that the lines in text take after the terminal
+// reflows them to width.  Each line feed ends a hard row, so each line takes
+// as many rows as its cells through its last non-blank cell need, and at least
+// one row.  Text after the last line feed isn't counted.
+static int32 measure_reflowed_lines(const char* text, int32 width)
+{
+    assert(width > 0);
+
+    int32 rows = 0;
+    int32 col = 0;
+    int32 used = 0;
+
+    ecma48_state state;
+    ecma48_iter iter(text, state);
+    while (const ecma48_code &code = iter.next())
+    {
+        switch (code.get_type())
+        {
+        case ecma48_code::type_chars:
+            for (wcwidth_iter i(code.get_pointer(), code.get_length()); i.more();)
+            {
+                const uint32 c = i.next();
+                col += i.character_wcwidth_onectrl();
+                if (c != ' ')
+                    used = max<int32>(used, col);
+            }
+            break;
+
+        case ecma48_code::type_c0:
+            switch (code.get_code())
+            {
+            case ecma48_code::c0_lf:
+                rows += max<int32>(1, (used + width - 1) / width);
+                col = 0;
+                used = 0;
+                break;
+            case ecma48_code::c0_cr:
+                col = 0;
+                break;
+            case ecma48_code::c0_ht:
+                col += 8 - (col & 7);
+                break;
+            case ecma48_code::c0_bs:
+                if (col > 0)
+                    --col;
+                break;
+            }
+            break;
+        }
+    }
+
+    return rows;
+}
+
+//------------------------------------------------------------------------------
+// Returns the number of rows from the top of the prompt to the cursor, after
+// the terminal reflows what was previously displayed to the current terminal
+// width.  If prefix_rows isn't null, it receives the number of those rows that
+// belong to the prompt prefix.
+int32 display_manager::measure(int32* prefix_rows)
 {
     assert(m_initialized);
 
-    assert(false && "display_manager::measure was reached");
-#ifdef TIB_TODO
     // FUTURE:  Ideally this would remember what prompt it displayed and use
     // that here, rather than using whatever is the current prompt content.
-    const char* prompt = rl_get_local_prompt();
-    const char* prompt_prefix = rl_get_local_prompt_prefix();
-    assert(prompt);
+    const char* prompt_prefix = g_prompt_prefix.c_str();
 
-    // When the OS resizes a terminal wider, the line un-wrapping logic doesn't
-    // seem to know about explicit line feeds, and joins lines if the right edge
-    // contains text.  So, attempt to account for that.
-    if (m_curr.width() && m_curr.width() > _rl_screenwidth)
-    {
-        // This is a simplistic approach; it does NOT fully accurately account
-        // for the difference, but it's 95% effective for 5% the cost of trying
-        // to do it accurately (which still wouldn't really be accurate because
-        // resizing the terminal happens asynchronously).
-        measure_columns jc(measure_columns::print, m_curr.width());
-        if (prompt_prefix)
-            jc.measure(prompt_prefix, true);
-        if (prompt)
-            jc.measure(prompt, true);
-        mc.apply_join_count(jc);
-    }
+    // Measure the prompt prefix.  It ends with a line feed, so tib's origin
+    // row is the row after it.
+    int32 rows = measure_reflowed_lines(prompt_prefix, _rl_screenwidth);
+    if (prefix_rows)
+        *prefix_rows = rows;
 
-    // Measure the prompt.
-    if (prompt_prefix)
-        mc.measure(prompt_prefix, true);
-    if (prompt)
-        mc.measure(prompt, true);
+    // Measure tib's display (the last line of the prompt, and the input rows)
+    // from its origin row to the cursor.
+    rows += g_tib->get_reflowed_cursor_row(int16(_rl_screenwidth));
 
-    // Measure the input buffer that was previously displayed.
-    // FUTURE:  Ideally this would remember the cursor point and use that here,
-    // rather than using whatever is the current cursor point.
-    uint32 rows = m_last_prompt_line_botlin;
-    for (uint32 i = m_top; auto d = m_curr.get(i); ++i)
-    {
-        if (rows++ > _rl_vis_botlin)
-            break;
-
-        // Reset the column if the first display line starts at column 0, which
-        // happens when scrolling (vert or horz) is active.
-        if (i == m_top && d->m_x == 0)
-            mc.reset_column();
-
-        if (rl_point < d->m_start)
-            break;
-
-        uint32 len = d->m_len;
-        if (rl_point >= d->m_start && rl_point < d->m_end)
-            len = d->m_lead + rl_point - d->m_start;
-        mc.measure(d->m_chars, len, false);
-    }
-#endif
+    return rows;
 }
 
 //------------------------------------------------------------------------------
@@ -1415,6 +1427,8 @@ void move_to_caret_position(bool force_column)
 extern "C" void move_to_end_of_display(int cr)
 {
     assert(g_tib);
+    if (!clink_is_signaled())
+        flush_pending_terminal_resize();
     if (g_tib)
         g_tib->move_to_end_of_display(!!cr);
 }
@@ -1446,13 +1460,16 @@ void get_inner_input_columns(int32& left, int32& width)
         }
     }
 
-    // When the inner input area reaches the terminal's last column, exclude
-    // the last column.  The callers draw past the end of the input line, and
-    // writing the last column of the last line there can scroll the terminal:
-    // always on Win8 and lower, and sometimes on Win10+.  The exclusion
-    // applies on all OS versions so that behavior is consistent for scripts.
-    if (left + width >= screen_cols)
-        width = max<int32>(screen_cols - left - 1, 0);
+    // Clamp left edge to a minimum indent of 2.
+    if (left < 2)
+    {
+        width -= (2 - left);
+        left = 2;
+    }
+
+    // Clamp right edge to screen width minus 2.
+    if (left + width > screen_cols - 2)
+        width = max<int32>(screen_cols - 2 - left, 0);
 }
 
 //------------------------------------------------------------------------------
@@ -1624,6 +1641,10 @@ void ignore_column_in_uninit_display_readline()
 {
     s_display_manager.ignore_column_on_uninit();
 }
+
+dbg_resize_record g_dbg_resize_records[c_dbg_resize_records];
+volatile long g_dbg_resize_count = 0;
+void (*g_dbg_resize_hook)(dbg_resize_record& record) = nullptr;
 #endif
 
 //------------------------------------------------------------------------------
@@ -1721,9 +1742,14 @@ void resize_readline_display(const char* prompt, const line_buffer& buffer, cons
     refresh_terminal_size();
 
     // Measure what was previously displayed.
-    measure_columns mc(measure_columns::resize);
-    s_display_manager.measure(mc);
-    int32 cursor_line = mc.get_line_count() - 1;
+#ifdef DEBUG
+    const int16 dbg_old_width = g_tib->get_term_size().x;
+#endif
+    int32 prefix_rows = 0;
+    int32 cursor_line = s_display_manager.measure(&prefix_rows);
+#ifdef DEBUG
+    const int32 dbg_measured = cursor_line;
+#endif
 
     // WORKAROUND FOR OS ISSUE:  If the buffer ends with one trailing space and
     // the cursor is at the end of the input line, then the OS can wrap the line
@@ -1744,10 +1770,35 @@ void resize_readline_display(const char* prompt, const line_buffer& buffer, cons
         }
     }
 
+#ifdef DEBUG
+    {
+        dbg_resize_record& r = g_dbg_resize_records[g_dbg_resize_count % c_dbg_resize_records];
+        r.old_width = dbg_old_width;
+        r.new_width = int16(_rl_screenwidth);
+        r.cursor_x = has_cursor ? cursor.X : -1;
+        r.cursor_y = has_cursor ? cursor.Y : -1;
+        r.prefix_rows = prefix_rows;
+        r.tib_rows = dbg_measured - prefix_rows;
+        r.cursor_line = cursor_line;
+        r.trailing_space = (cursor_line != dbg_measured);
+        r.actual_top = -1;
+        r.window_top = -1;
+        if (g_dbg_resize_hook)
+            g_dbg_resize_hook(r);
+        InterlockedIncrement(&g_dbg_resize_count);
+    }
+#endif
+
     // Move cursor to where the top line should be.
     if (cursor_line > 0)
         clink_write(tib::term_move_up(cursor_line));
     clink_write("\r", 1);
+
+    // The cursor was moved without tib, so reset tib's tracking of the cursor
+    // and of what it displayed.  The prompt prefix is redisplayed from here,
+    // and tib's origin becomes the row after it.
+    g_tib->set_origin(1);
+    g_tib->begin_display();
 
     // Clear to end of screen.
     clear_to_end_of_screen();

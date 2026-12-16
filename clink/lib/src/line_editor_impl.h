@@ -50,6 +50,29 @@ private:
 };
 
 //------------------------------------------------------------------------------
+class line_editor_impl;
+
+//------------------------------------------------------------------------------
+// Wraps the editor's input_idle (if any) to defer handling a terminal resize
+// until no resize has happened for a while.  While a resize is pending, the
+// wrapped idle is held back, because it may draw.
+class resize_idle : public input_idle
+{
+public:
+                        resize_idle(line_editor_impl& editor) : m_editor(editor) {}
+    void                set_inner(input_idle* inner) { m_inner = inner; }
+    virtual void        reset() override;
+    virtual uint32      get_timeout() override;
+    virtual uint32      get_wait_events(void** events, size_t max) override;
+    virtual void        do_deferred_refilter_prompt() override;
+    virtual void        on_wait_event(uint32 index) override;
+    virtual void        on_idle() override;
+private:
+    line_editor_impl&   m_editor;
+    input_idle*         m_inner = nullptr;
+};
+
+//------------------------------------------------------------------------------
 class line_editor_impl
     : public line_editor
     , public input_dispatcher
@@ -112,6 +135,12 @@ public:
     DWORD               get_input_hint_timeout() const;
     void                clear_input_hint_timeout();
     const input_hint*   get_input_hint() const;
+
+    // Terminal resizes are handled after no resize has happened for a while,
+    // or before anything else that may draw.
+    bool                is_resize_pending() const { return m_resize_pending; }
+    DWORD               get_resize_pending_timeout() const;
+    void                flush_pending_resize();
 
 private:
     typedef editor_module                       module;
@@ -176,6 +205,9 @@ private:
     hinter*             m_hinter = nullptr;
     word_classifier*    m_classifier = nullptr;
     input_idle*         m_idle = nullptr;
+    resize_idle         m_resize_idle;
+    bool                m_resize_pending = false;
+    DWORD               m_resize_tick = 0;  // Tick count of most recent resize.
     input_hint          m_input_hint;
     word_classifications m_classifications;
     matches_impl        m_regen_matches;

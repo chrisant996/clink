@@ -385,6 +385,13 @@ void before_display_readline()
 }
 
 //------------------------------------------------------------------------------
+void flush_pending_terminal_resize()
+{
+    if (s_editor)
+        s_editor->flush_pending_resize();
+}
+
+//------------------------------------------------------------------------------
 DWORD host_get_input_hint_timeout()
 {
     if (s_editor)

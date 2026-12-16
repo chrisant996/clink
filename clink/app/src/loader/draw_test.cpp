@@ -12,12 +12,13 @@
 #include <terminal/terminal_out.h>
 #include <terminal/terminal_helpers.h>
 
+#include "console_test_util.h"
+
 #include <getopt.h>
 
-//#define INIT_READLINE
 //#define LOAD_SETTINGS
 
-#if defined(INIT_READLINE) || defined(LOAD_SETTINGS)
+#if defined(LOAD_SETTINGS)
 #include <utils/app_context.h>
 #endif
 
@@ -32,107 +33,6 @@ extern "C" {
 static const char SPC_msg[] = CSI(0;7m) "SPC" CSI(0m) "=continue, ";
 static const char RET_msg[] = CSI(0;7m) "RET" CSI(0m) "=stop";
 #undef CSI
-
-
-
-//------------------------------------------------------------------------------
-struct handle
-{
-           handle()                 = default;
-           handle(const handle&)    = delete;
-           handle(const handle&&)   = delete;
-           handle(HANDLE h)         { value = (h == INVALID_HANDLE_VALUE) ? nullptr : h; }
-           ~handle()                { close(); }
-           operator HANDLE () const { return value; }
-    void   operator = (HANDLE h)    { close(); value = h; }
-    void   close()                  { if (value != nullptr) CloseHandle(value); }
-    HANDLE value = nullptr;
-};
-
-
-
-//------------------------------------------------------------------------------
-class test_editor
-{
-public:
-    void            start(const char* prompt);
-    void            end();
-    void            press_keys(const char* keys);
-    bool            done() { return m_done; }
-
-private:
-    static DWORD WINAPI thread_proc(void* param);
-
-    line_editor*    m_editor;
-    handle          m_thread;
-    volatile bool   m_done = true;
-
-    console_config* m_cc;
-};
-
-//------------------------------------------------------------------------------
-DWORD WINAPI test_editor::thread_proc(void* param)
-{
-    auto* self = (test_editor*)param;
-    str<> tmp;
-    self->m_editor->edit(tmp);
-    self->m_done = true;
-    return 0;
-}
-
-//------------------------------------------------------------------------------
-void test_editor::start(const char* prompt)
-{
-#ifdef DEBUG
-    settings::TEST_set_ever_loaded();
-#endif
-
-    init_terminal();
-    g_terminal->begin();
-    m_cc = new console_config();
-
-#ifdef INIT_READLINE
-    extern void initialise_readline(bool no_user=false);
-    initialise_readline();
-#endif
-
-    line_editor::desc desc(nullptr);
-    desc.prompt = prompt;
-    m_editor = line_editor_create(desc);
-
-    g_terminal->write(RET_msg);
-    g_terminal->write("\n");
-
-    m_done = false;
-    m_thread = CreateThread(nullptr, 0, thread_proc, this, 0, nullptr);
-}
-
-//------------------------------------------------------------------------------
-void test_editor::end()
-{
-    if (!m_done)
-        press_keys("\n");
-    WaitForSingleObject(m_thread, INFINITE);
-    line_editor_destroy(m_editor);
-    delete m_cc;
-    uninit_terminal();
-}
-
-//------------------------------------------------------------------------------
-void test_editor::press_keys(const char* keys)
-{
-    HANDLE handle = GetStdHandle(STD_INPUT_HANDLE);
-    DWORD written;
-
-    INPUT_RECORD input_record = { KEY_EVENT };
-    KEY_EVENT_RECORD& key_event = input_record.Event.KeyEvent;
-    key_event.bKeyDown = TRUE;
-    while (int32 c = *keys++)
-    {
-        key_event.uChar.UnicodeChar = wchar_t(c);
-        WriteConsoleInput(handle, &input_record, 1, &written);
-    }
-}
 
 
 
@@ -340,6 +240,7 @@ private:
     bool                step();
     bool                ecma48_test();
     bool                line_test();
+    bool                line_test_drive(test_editor& editor);
     test_console        m_console;
     stepper             m_stepper;
 };
@@ -378,7 +279,7 @@ bool runner::ecma48_test()
 {
 #define CSI(x) "\x1b[" #x
     init_terminal();
-    terminal_out& output = *g_terminal->get_out();
+    terminal_out& output = *tib_terminal_bridge::get()->get_out();
     output.begin();
 
     if (m_stepper.paused())
@@ -430,13 +331,51 @@ bool runner::line_test()
 {
     test_editor editor;
 
-    editor.start("\x1b[m\n"
-                 "\x1b[32;7mprompt\x1b[27m "
-                 "\x1b[44;96mcontext\x1b[m "
-                 "\x1b[1m\xe2\x80\xa2\x1b[m "
-                 "\x1b[3;35minformation\x1b[m "
-                 "\x1b[1;7m$\x1b[m ");
+    // The line editor requires Readline to be initialized, because that
+    // creates g_tib.
+    const bool init_readline = true;
 
+    str<> banner;
+    banner << RET_msg << "\n";
+    editor.create("\x1b[m\n"
+                  "\x1b[32;7mprompt\x1b[27m "
+                  "\x1b[44;96mcontext\x1b[m "
+                  "\x1b[1m\xe2\x80\xa2\x1b[m "
+                  "\x1b[3;35minformation\x1b[m "
+                  "\x1b[1;7m$\x1b[m ",
+                  banner.c_str(), init_readline);
+
+    // The editor must run on the main thread, so a separate thread types the
+    // input and resizes the console, and finally accepts the line so the
+    // editor returns.
+    struct driver
+    {
+        runner*         self;
+        test_editor*    editor;
+        bool            ret = false;
+
+        static DWORD WINAPI proc(void* param)
+        {
+            auto* d = static_cast<driver*>(param);
+            d->ret = d->self->line_test_drive(*d->editor);
+            d->editor->press_keys("\r");
+            return 0;
+        }
+    };
+
+    driver d = { this, &editor };
+    handle thread = CreateThread(nullptr, 0, driver::proc, &d, 0, nullptr);
+    editor.run();
+    WaitForSingleObject(thread, INFINITE);
+
+    editor.end();
+    return d.ret;
+}
+
+//------------------------------------------------------------------------------
+// Runs on a separate thread while the editor runs on the main thread.
+bool runner::line_test_drive(test_editor& editor)
+{
     const char word[] = "9876543210";
     for (int32 i = 0; i < 100;)
     {
@@ -453,10 +392,7 @@ bool runner::line_test()
     for (; columns < 60 && !editor.done() && step(); ++columns)
         m_console.resize(columns);
 
-    bool ret = !editor.done() && step();
-
-    editor.end();
-    return ret;
+    return !editor.done() && step();
 }
 
 

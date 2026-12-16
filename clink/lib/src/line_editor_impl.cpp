@@ -241,6 +241,7 @@ static bool is_endword_tilde(const line_state& line)
 line_editor_impl::line_editor_impl(const desc& desc)
 : m_desc(desc)
 , m_collector(desc.command_tokeniser, desc.word_tokeniser, desc.get_quote_pair())
+, m_resize_idle(*this)
 , m_suggestionlist(*this)
 {
     assert(!g_textlist);
@@ -307,6 +308,7 @@ void line_editor_impl::begin_line()
     }
 
     clear_flag(~flag_init);
+    m_resize_pending = false;
     set_flag(flag_editing);
 
     assert(!m_in_maybe_send_oncommand_event);
@@ -434,6 +436,7 @@ void line_editor_impl::set_classifier(word_classifier& classifier)
 void line_editor_impl::set_input_idle(input_idle* idle)
 {
     m_idle = idle;
+    m_resize_idle.set_inner(idle);
 }
 
 //------------------------------------------------------------------------------
@@ -469,7 +472,7 @@ bool line_editor_impl::edit(str_base& out, bool edit)
     {
         // Update first so the init state goes through.
         while (update())
-            select(m_idle);
+            select(&m_resize_idle);
     }
     else
     {
@@ -830,6 +833,7 @@ bool line_editor_impl::dispatch()
 
     if (m_terminal->timeout_pending())
     {
+        flush_pending_resize();
         m_terminal->dispatch_timeout();
         return true;
     }
@@ -843,20 +847,16 @@ bool line_editor_impl::dispatch()
     case terminal_in::input_none:
         return true;
     case terminal_in::input_terminal_resize:
-        {
-            assert(g_terminal);
-            int32 columns = g_terminal->get_out()->get_columns();
-            int32 rows = g_terminal->get_out()->get_rows();
-            editor_module::context context = get_context();
-            for (auto* module : m_modules)
-                module->on_terminal_resize(columns, rows, context);
-        }
+        // Nested input loops don't defer handling a resize.
+        m_resize_pending = true;
+        flush_pending_resize();
         return true;
     }
 
     if (!terminal_in::is_input_byte(key))
         return false;
 
+    flush_pending_resize();
     m_terminal->dispatch(uint8(key));
     return true;
 }
@@ -914,6 +914,7 @@ void line_editor_impl::update_input()
     if (m_terminal->timeout_pending())
     {
         // An ambiguous key sequence timed out; dispatch what's pending.
+        flush_pending_resize();
         status = m_module.dispatch_timeout(get_context());
     }
     else
@@ -924,16 +925,22 @@ void line_editor_impl::update_input()
 
         switch (key)
         {
+        case terminal_in::input_none:
+            break;
         case terminal_in::input_terminal_resize:
-            {
-                assert(g_terminal);
-                int32 columns = g_terminal->get_out()->get_columns();
-                int32 rows = g_terminal->get_out()->get_rows();
-                editor_module::context context = get_context();
-                for (auto* module : m_modules)
-                    module->on_terminal_resize(columns, rows, context);
-            }
+            // Defer handling the resize until no resize has happened for a
+            // while; see resize_idle.
+            m_resize_pending = true;
+            m_resize_tick = GetTickCount();
             return;
+        default:
+            // Anything else may draw, so handle a pending resize first.
+            flush_pending_resize();
+            break;
+        }
+
+        switch (key)
+        {
 
         case terminal_in::input_abort:
             // A signal can arrive after the check at the top of this function.
@@ -1831,4 +1838,90 @@ void line_editor_impl::select(input_idle* idle)
 {
     assert(!m_module.is_done());
     m_terminal->select(idle);
+}
+
+//------------------------------------------------------------------------------
+// After a terminal resize, wait until no resize has happened for this many
+// milliseconds before handling it.
+static const DWORD c_terminal_resize_redisplay_delay = 200;
+
+//------------------------------------------------------------------------------
+DWORD line_editor_impl::get_resize_pending_timeout() const
+{
+    if (!m_resize_pending)
+        return INFINITE;
+    const DWORD elapsed = GetTickCount() - m_resize_tick;
+    return (elapsed < c_terminal_resize_redisplay_delay) ? c_terminal_resize_redisplay_delay - elapsed : 0;
+}
+
+//------------------------------------------------------------------------------
+void line_editor_impl::flush_pending_resize()
+{
+    if (!m_resize_pending)
+        return;
+
+    // Clear the flag first, since handling the resize draws, and drawing
+    // flushes any pending resize.
+    m_resize_pending = false;
+
+    assert(g_terminal);
+    int32 columns = g_terminal->get_out()->get_columns();
+    int32 rows = g_terminal->get_out()->get_rows();
+    editor_module::context context = get_context();
+    for (auto* module : m_modules)
+        module->on_terminal_resize(columns, rows, context);
+}
+
+//------------------------------------------------------------------------------
+void resize_idle::reset()
+{
+    if (m_inner)
+        m_inner->reset();
+}
+
+//------------------------------------------------------------------------------
+uint32 resize_idle::get_timeout()
+{
+    // While a resize is pending, only the resize timeout matters.
+    if (m_editor.is_resize_pending())
+        return m_editor.get_resize_pending_timeout();
+    return m_inner ? m_inner->get_timeout() : INFINITE;
+}
+
+//------------------------------------------------------------------------------
+uint32 resize_idle::get_wait_events(void** events, size_t max)
+{
+    return m_inner ? m_inner->get_wait_events(events, max) : 0;
+}
+
+//------------------------------------------------------------------------------
+void resize_idle::do_deferred_refilter_prompt()
+{
+    // This is called on each pass through the wait loop; it gets another
+    // chance after the pending resize is handled.
+    if (m_inner && !m_editor.is_resize_pending())
+        m_inner->do_deferred_refilter_prompt();
+}
+
+//------------------------------------------------------------------------------
+void resize_idle::on_wait_event(uint32 index)
+{
+    // The event may lead to drawing, so handle a pending resize first.
+    m_editor.flush_pending_resize();
+    if (m_inner)
+        m_inner->on_wait_event(index);
+}
+
+//------------------------------------------------------------------------------
+void resize_idle::on_idle()
+{
+    if (m_editor.is_resize_pending())
+    {
+        if (!m_editor.get_resize_pending_timeout())
+            m_editor.flush_pending_resize();
+        return;
+    }
+
+    if (m_inner)
+        m_inner->on_idle();
 }

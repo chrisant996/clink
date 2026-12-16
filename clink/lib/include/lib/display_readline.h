@@ -18,6 +18,30 @@ extern "C" int32 is_display_readline_displayed(void);
 
 #ifdef DEBUG
 void ignore_column_in_uninit_display_readline();
+
+// Diagnostics for `clink reflowtest`:  each resize_readline_display() call is
+// recorded in a ring buffer.  g_dbg_resize_count is the total number of calls.
+struct dbg_resize_record
+{
+    int16           old_width;      // Terminal width when the display was last updated.
+    int16           new_width;      // Terminal width used for measuring.
+    int16           cursor_x;       // Cursor position observed before measuring,
+    int16           cursor_y;       // or -1 if unavailable.
+    int32           prefix_rows;    // Rows measured for the prompt prefix.
+    int32           tib_rows;       // Rows measured by tib's get_reflowed_cursor_row().
+    int32           cursor_line;    // Rows the cursor was moved up.
+    bool            trailing_space; // The trailing space workaround added a row.
+    int32           actual_top;     // Set by g_dbg_resize_hook, else -1.
+    int32           window_top;     // Set by g_dbg_resize_hook, else -1.
+};
+constexpr int32 c_dbg_resize_records = 64;
+extern dbg_resize_record g_dbg_resize_records[c_dbg_resize_records];
+extern volatile long g_dbg_resize_count;
+
+// If set, called with the record before the cursor is moved, so the caller can
+// inspect the console (e.g. to find the actual top row of the prompt after the
+// terminal reflowed it) and fill in actual_top.
+extern void (*g_dbg_resize_hook)(dbg_resize_record& record);
 #endif
 
 extern "C" void reset_display_readline(void);
