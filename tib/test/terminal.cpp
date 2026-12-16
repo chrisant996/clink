@@ -389,6 +389,243 @@ TEST_CASE("End display")
     }
 }
 
+TEST_CASE("Reflowed cursor row")
+{
+    tib::cstring output;
+    test_output_stream stream(output);
+    const int16_t w = tib::get_terminal_size().x;
+    REQUIRE(w >= 20);
+    const int16_t h = w / 2;
+
+    auto make_text = [](int32_t len)
+    {
+        tib::cstring text;
+        for (int32_t i = 0; i < len; ++i)
+            text.append_char(char('a' + i % 26), 1);
+        return text;
+    };
+
+    auto ceil_div = [](int32_t a, int32_t b)
+    {
+        return (a + b - 1) / b;
+    };
+
+    // Border whose right edge is a space, or not.
+    tib::border_definition space_edge;
+    space_edge.top_left = "+";
+    space_edge.top = "-";
+    space_edge.top_right = "+ ";
+    space_edge.left = "|";
+    space_edge.right = "| ";
+    space_edge.bottom_left = "+";
+    space_edge.bottom = "-";
+    space_edge.bottom_right = "+ ";
+    tib::border_definition solid_edge = space_edge;
+    solid_edge.top_right = "+";
+    solid_edge.right = "|";
+    solid_edge.bottom_right = "+";
+
+    SECTION("nothing displayed")
+    {
+        tib::input_box box;
+        box.initialize("abc");
+        REQUIRE(box.get_reflowed_cursor_row(h) == 0);
+    }
+
+    SECTION("same width")
+    {
+        tib::input_box box;
+        box.set_max_height(5);
+        box.set_variable_height(true);
+        box.initialize(make_text(w + 3).c_str());
+        box.set_origin(1);
+        box.display();
+        REQUIRE(box.get_term_size().x == w);
+        REQUIRE(box.get_relative_cursor().y == 1);
+        REQUIRE(box.get_reflowed_cursor_row(w) == 1);
+    }
+
+    SECTION("full width rows")
+    {
+        tib::input_box box;
+        box.set_max_height(5);
+        box.set_variable_height(true);
+        box.initialize(make_text(w * 2 + 3).c_str());
+        box.set_origin(1);
+        box.display();
+        REQUIRE(box.get_relative_cursor().y == 2);
+        REQUIRE(box.get_relative_cursor().x == 3);
+        // The rows don't rejoin when wider.
+        REQUIRE(box.get_reflowed_cursor_row(w * 2) == 2);
+        REQUIRE(box.get_reflowed_cursor_row(w * 3) == 2);
+        // Each row splits when narrower.
+        REQUIRE(box.get_reflowed_cursor_row(h) == ceil_div(w, h) * 2 + 3 / h);
+        REQUIRE(box.get_reflowed_cursor_row(2) == ceil_div(w, 2) * 2 + 1);
+    }
+
+    SECTION("caret within full width rows")
+    {
+        tib::input_box box;
+        box.set_max_height(5);
+        box.set_variable_height(true);
+        box.initialize(make_text(w * 2 + 3).c_str());
+        box.set_caret(w + 5);
+        box.set_origin(1);
+        box.display();
+        REQUIRE(box.get_relative_cursor().y == 1);
+        REQUIRE(box.get_reflowed_cursor_row(w * 2) == 1);
+        REQUIRE(box.get_reflowed_cursor_row(h) == ceil_div(w, h) + 5 / h);
+    }
+
+    SECTION("line breaks")
+    {
+        tib::input_box box;
+        box.set_max_height(5);
+        box.set_variable_height(true);
+        box.initialize("abcdefghij\nab\nxyz");
+        box.set_origin(1);
+        box.display();
+        REQUIRE(box.get_relative_cursor().y == 2);
+        REQUIRE(box.get_relative_cursor().x == 3);
+        REQUIRE(box.get_reflowed_cursor_row(w * 2) == 2);
+        // Narrower:  "abcdefghij" takes 3 rows, "ab" takes 1 row.
+        REQUIRE(box.get_reflowed_cursor_row(4) == 4);
+        // The cursor at column 3 moves to the next row.
+        REQUIRE(box.get_reflowed_cursor_row(3) == 6);
+    }
+
+    SECTION("trailing spaces")
+    {
+        tib::input_box box;
+        box.set_max_height(5);
+        box.set_variable_height(true);
+        box.initialize("abc      \nxyz");
+        box.set_origin(1);
+        box.display();
+        REQUIRE(box.get_relative_cursor().y == 1);
+        // Only "abc" counts, so it fits in 4 columns.
+        REQUIRE(box.get_reflowed_cursor_row(4) == 1);
+        REQUIRE(box.get_reflowed_cursor_row(2) == 2 + 3 / 2);
+    }
+
+    SECTION("left text")
+    {
+        tib::input_box box;
+        box.set_max_height(5);
+        box.set_variable_height(true);
+        box.initialize("xyz");
+        box.set_left_text(make_text(w + 4).c_str());
+        box.set_origin(1);
+        box.display();
+        REQUIRE(box.get_relative_cursor().y == 1);
+        REQUIRE(box.get_relative_cursor().x == 7);
+        REQUIRE(box.get_reflowed_cursor_row(w * 2) == 1);
+        REQUIRE(box.get_reflowed_cursor_row(h) == ceil_div(w, h) + 7 / h);
+    }
+
+    SECTION("full width border")
+    {
+        tib::input_box box;
+        box.set_max_width(w);
+        box.set_max_height(5);
+        box.set_variable_height(true);
+        box.set_border(&tib::c_light_border);
+        box.initialize("abc");
+        box.set_origin(1);
+        box.display();
+        REQUIRE(box.get_extent().x == w);
+        REQUIRE(box.get_relative_cursor().y == 1);
+        REQUIRE(box.get_relative_cursor().x == 4);
+        REQUIRE(box.get_reflowed_cursor_row(w * 2) == 1);
+        REQUIRE(box.get_reflowed_cursor_row(h) == ceil_div(w, h) + 4 / h);
+    }
+
+    SECTION("narrower border")
+    {
+        tib::input_box box;
+        box.set_max_width(10);
+        box.set_max_height(5);
+        box.set_variable_height(true);
+        box.set_border(&tib::c_light_border);
+        box.initialize("abc");
+        box.set_origin(1);
+        box.display();
+        REQUIRE(box.get_extent().x == 12);
+        REQUIRE(box.get_relative_cursor().y == 1);
+        REQUIRE(box.get_reflowed_cursor_row(w * 2) == 1);
+        REQUIRE(box.get_reflowed_cursor_row(6) == 2 + 4 / 6);
+        REQUIRE(box.get_reflowed_cursor_row(4) == 3 + 4 / 4);
+    }
+
+    SECTION("border edge")
+    {
+        for (int solid = 0; solid < 2; ++solid)
+        {
+            tib::input_box box;
+            box.set_max_width(w);
+            box.set_max_height(5);
+            box.set_variable_height(true);
+            box.set_border(solid ? &solid_edge : &space_edge);
+            box.initialize("a\nb\nc");
+            box.set_origin(1);
+            box.display();
+            REQUIRE(box.get_extent().x == w);
+            REQUIRE(box.get_relative_cursor().y == 3);
+            REQUIRE(box.get_relative_cursor().x == 2);
+            // The top border and two input rows are above the cursor.  With
+            // a space at the right edge, they fit in w - 1 columns.
+            const int32_t rows_each = solid ? 2 : 1;
+            REQUIRE(box.get_reflowed_cursor_row(w - 1) == rows_each * 3);
+        }
+    }
+}
+
+TEST_CASE("Hard line breaks at the right edge")
+{
+    tib::cstring output;
+    test_output_stream stream(output);
+    const int16_t w = tib::get_terminal_size().x;
+    REQUIRE(w >= 20);
+
+    tib::cstring text;
+    for (int32_t i = 0; i < w + 3; ++i)
+        text.append_char(char('a' + i % 26), 1);
+
+    SECTION("full width input row")
+    {
+        tib::input_box box;
+        box.set_max_height(5);
+        box.set_variable_height(true);
+        box.initialize(text.c_str());
+        box.set_origin(1);
+        output.clear();
+        box.display();
+        // A CR clears the pending wrap, then CRLF moves to the next row.
+        REQUIRE(strstr(output.c_str(), "\r\r\n") != nullptr);
+        REQUIRE(box.get_relative_cursor().y == 1);
+    }
+
+    SECTION("full width border")
+    {
+        tib::input_box box;
+        box.set_max_width(w);
+        box.set_max_height(5);
+        box.set_variable_height(true);
+        box.set_border(&tib::c_light_border);
+        box.initialize("abc");
+        box.set_origin(1);
+        output.clear();
+        box.display();
+        REQUIRE(box.get_extent().x == w);
+        // Each border row ends with a CR followed by CRLF.
+        size_t count = 0;
+        for (const char* p = output.c_str(); (p = strstr(p, "\r\r\n")) != nullptr; p += 3)
+            ++count;
+        REQUIRE(count == 2);
+        REQUIRE(box.get_relative_cursor().y == 1);
+    }
+}
+
 namespace {
 tib::cstring s_shutdown_events;
 

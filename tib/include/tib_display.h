@@ -137,9 +137,9 @@ class text_and_width
 public:
     void                clear();
     bool                set(const char* text);
-    bool                set(const char* text, uint16_t width);
     bool                set(cstring&& text);
-    bool                set(cstring&& text, uint16_t width);
+    bool                set_with_width(const char* text, uint16_t width);
+    bool                set_with_width(cstring&& text, uint16_t width);
     bool                operator==(const text_and_width& other) const;
     const char*         c_str() const { return m_text.c_str(); }
     size_t              length() const { return m_text.length(); }
@@ -274,6 +274,17 @@ public:
     coord               get_relative_cursor() const { return m_relative_cursor; }
     coord               get_extent() const;
     coord               get_inner_extent() const;
+
+    // The terminal size as of the most recent display().
+    coord               get_term_size() const { return m_term_size; }
+
+    // Returns the cursor's row (relative to the origin row) after the
+    // terminal reflows the displayed rows to new_width.  Every displayed row
+    // ends with a hard line break (unless the autowrap bug is present), so
+    // reflow can split a row but never joins rows.  Each row above the
+    // cursor takes as many rows as its cells through its last non-blank cell
+    // need at new_width.  The origin row is assumed to start a new line.
+    int32_t             get_reflowed_cursor_row(int16_t new_width) const;
 
     textpos_t           get_left() const { return m_presentation.m_left; }
     uint32_t            get_top() const { return m_presentation.m_top; }

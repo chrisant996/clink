@@ -253,6 +253,8 @@ public:
     coord               get_extent() const { return m_display.get_extent(); }
     coord               get_inner_extent() const { return m_display.get_inner_extent(); }
     coord               get_effective_max_size() { return m_display.get_effective_max_size(); }
+    coord               get_term_size() const { return m_display.get_term_size(); }
+    int32_t             get_reflowed_cursor_row(int16_t new_width) const { return m_display.get_reflowed_cursor_row(new_width); }
     textpos_t           get_left() const { return m_display.get_left(); }
     uint32_t            get_top() const { return m_display.get_top(); }
 

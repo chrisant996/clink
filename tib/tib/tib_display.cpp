@@ -226,10 +226,10 @@ void text_and_width::clear()
 
 bool text_and_width::set(const char* text)
 {
-    return set(text, uint16_t(min<uint32_t>(cell_count(text), int16_max)));
+    return set_with_width(text, uint16_t(min<uint32_t>(cell_count(text), int16_max)));
 }
 
-bool text_and_width::set(const char* text, uint16_t width)
+bool text_and_width::set_with_width(const char* text, uint16_t width)
 {
     const bool has_text = (text && *text);
     if (!has_text && !length())
@@ -244,10 +244,10 @@ bool text_and_width::set(const char* text, uint16_t width)
 
 bool text_and_width::set(cstring&& text)
 {
-    return set(std::move(text), uint16_t(min<uint32_t>(cell_count(text.c_str()), int16_max)));
+    return set_with_width(std::move(text), uint16_t(min<uint32_t>(cell_count(text.c_str()), int16_max)));
 }
 
-bool text_and_width::set(cstring&& text, uint16_t width)
+bool text_and_width::set_with_width(cstring&& text, uint16_t width)
 {
     if (!text.length() && !length())
         return false;
@@ -621,7 +621,7 @@ void display_manager::update_override_left_text()
     m_colors->append_color(text, color_element::base, color_element::message);
     text.append(m_override_prompt.c_str());
     m_colors->append_color(text, color_element::base);
-    m_presentation.m_left_text.set(std::move(text), left.width() + m_override_prompt.width());
+    m_presentation.m_left_text.set_with_width(std::move(text), left.width() + m_override_prompt.width());
 }
 
 coord display_manager::get_effective_max_size(bool omit_scroll_markers)
@@ -696,6 +696,127 @@ coord display_manager::get_inner_extent() const
     assert(inner_extent.x >= 0);
     assert(inner_extent.y >= 0);
     return inner_extent;
+}
+
+int32_t display_manager::get_reflowed_cursor_row(int16_t new_width) const
+{
+    if (!is_displayed() || m_relative_cursor.y < 0)
+        return 0;
+
+    const int32_t old_width = m_term_size.x;
+    if (new_width <= 0 || old_width <= 0 || new_width == old_width)
+        return m_relative_cursor.y;
+
+    const owned_border_definition* b = m_style ? m_style->border.get() : nullptr;
+    const int32_t b_left_width = b->get_left_column_width();
+    const int32_t b_right_width = b->get_right_column_width();
+
+    // Rows are measured in columns from the terminal's first column.
+    const int32_t origin_columns = max<int32_t>(m_origin.x, 1) - 1;
+    const int32_t extent_x = m_displayed.m_extent.x;
+    const int32_t inner_x = m_displayed.m_inner_offset.x;
+    const int32_t inner_width = extent_x - b_left_width - b_right_width;
+    const int32_t input_begin = m_displayed.m_inner_offset.y;
+    const int32_t input_end = input_begin + int32_t(m_displayed.m_lines.size());
+    const int32_t addl_begin = m_displayed.m_extent.y - int32_t(m_displayed.m_additional_lines.size());
+
+    int32_t rows = 0;
+    for (int32_t y = 0; y < m_relative_cursor.y; ++y)
+    {
+        // The row's columns through its last non-blank cell, counted from the
+        // terminal's first column.
+        int32_t used = 0;
+        int32_t column = 0;
+        auto put = [&](const char* s, size_t len, int32_t width)
+        {
+            if (s)
+            {
+                int32_t x = column;
+                ecma48_cell_iter iter(s, len);
+                while (iter.next())
+                {
+                    if (iter.kind() != ecma48_kind::none || !iter.width())
+                        continue;
+                    if (iter.length() != 1 || *iter.pointer() != ' ')
+                        used = max<int32_t>(used, x + iter.width());
+                    x += iter.width();
+                }
+            }
+            column += width;
+        };
+
+        if (y < addl_begin)
+        {
+            column = origin_columns;
+            if (b && (y < input_begin || y >= input_end))
+            {
+                // Top or bottom border; see append_border().
+                const bool top = (y < input_begin);
+                const char* corner_left = top ? b->top_left : b->bottom_left;
+                const char* fill = top ? b->top : b->bottom;
+                const char* corner_right = top ? b->top_right : b->bottom_right;
+                const int32_t corner_left_width = top ? b->get_top_left_width() : b->get_bottom_left_width();
+                const int32_t fill_width = top ? b->get_top_width() : b->get_bottom_width();
+                const int32_t corner_right_width = top ? b->get_top_right_width() : b->get_bottom_right_width();
+                put(corner_left, c_auto_length, corner_left_width);
+                if (fill_width > 0)
+                {
+                    for (int32_t i = extent_x - (corner_left_width + corner_right_width); i - fill_width >= 0; i -= fill_width)
+                        put(fill, c_auto_length, fill_width);
+                }
+                put(corner_right, c_auto_length, corner_right_width);
+            }
+            else if (y >= input_begin && y < input_end)
+            {
+                const int32_t index = y - input_begin;
+                const display_line& line = *m_displayed.m_lines[index];
+
+                // Left border; see append_border().
+                if (b_left_width)
+                {
+                    const bool use_2 = (b->left_2 && index > 0);
+                    put(use_2 ? b->left_2 : b->left, c_auto_length, 0);
+                }
+
+                // Text.
+                column = origin_columns + inner_x;
+                put(line.m_lead.c_str(), line.m_lead.length(), line.m_lead.width());
+                put(line.m_text.c_str(), line.m_text.length(), line.width() - line.m_lead.width());
+
+                // Right text.
+                if (index == m_displayed.m_right_text_row && m_displayed.m_right_text.width())
+                {
+                    const text_and_width& right = m_displayed.m_right_text;
+                    column = origin_columns + inner_x + inner_width - right.width();
+                    put(right.c_str(), right.length(), right.width());
+                }
+
+                // Right border; see append_border().
+                if (b_right_width)
+                {
+                    const bool use_2 = (b->right_2 && index > 0);
+                    const int32_t width = use_2 ? b->get_right_2_width() : b->get_right_width();
+                    column = origin_columns + extent_x - width;
+                    put(use_2 ? b->right_2 : b->right, c_auto_length, width);
+                }
+            }
+        }
+        else if (y < m_displayed.m_extent.y)
+        {
+            // Additional lines are printed only if they fit.
+            const additional_display_line& line = m_displayed.m_additional_lines[y - addl_begin];
+            column = line.bounded ? origin_columns : 0;
+            if (line.width <= (line.bounded ? extent_x : old_width))
+                put(line.text.c_str(), line.text.length(), line.width);
+        }
+
+        rows += max<int32_t>(1, (used + new_width - 1) / new_width);
+    }
+
+    // The cursor's row.
+    const int32_t offset = origin_columns + m_relative_cursor.x;
+    rows += max<int32_t>(offset, 0) / new_width;
+    return rows;
 }
 
 void display_manager::clear_scroll_offsets()
@@ -2006,7 +2127,7 @@ static void split_left_text(const char* text, size_t len, uint16_t max_width, st
     {
         carry.append_suffix(piece);
         out.emplace_back();
-        out.back().set(std::move(piece), width);
+        out.back().set_with_width(std::move(piece), width);
         piece.clear();
         width = 0;
     };
@@ -2045,7 +2166,7 @@ static void tail_left_text(const char* text, size_t len, uint16_t max_width, tex
     const uint32_t total = cell_count(text, len);
     if (total <= max_width)
     {
-        out.set(cstring(text, len), uint16_t(total));
+        out.set_with_width(cstring(text, len), uint16_t(total));
         return;
     }
 
@@ -2088,7 +2209,7 @@ static void tail_left_text(const char* text, size_t len, uint16_t max_width, tex
         tail_carry.update(tail_iter.pointer(), tail_iter.length(), tail_iter.kind());
     tail_carry.append_suffix(piece);
 
-    out.set(std::move(piece), uint16_t(max_width));
+    out.set_with_width(std::move(piece), uint16_t(max_width));
 }
 
 void display_manager::layout_left_text(coord max_size, std::vector<text_and_width>& pieces) const
@@ -2167,7 +2288,7 @@ void display_manager::apply_lead_scroll_marker(display_line& line) const
 
     const uint16_t width = max(lead.width(), num);
     line.m_x2 += width - lead.width();
-    line.m_lead.set(std::move(text), width);
+    line.m_lead.set_with_width(std::move(text), width);
 }
 
 bool display_manager::build(display_lines& out)
@@ -2698,18 +2819,16 @@ void display_manager::append_border(coord extent)
     assert(extent.x == max_size.x + extra_border_width);
     assert(max_size.y >= extent.y - extra_border_height);
 
-    // The last border row ends the border, and the cursor moves up from it
-    // afterwards.  Finishing its pending wrap could scroll the terminal (when
-    // the border ends at the bottom of the terminal), so instead a CR clears
-    // the pending wrap.  When the autowrap bug is present, the terminal has
-    // already wrapped, and finishing the pending wrap is still needed.
-    const int32_t last_row = extent.y - 1;
+    // When the right border ends at the terminal's right edge, a CR clears
+    // the pending wrap, so each border row ends with a hard line break.  When
+    // the autowrap bug is present, the terminal has already wrapped, and
+    // finishing the pending wrap is still needed.
     auto finish_border_wrap = [&](int32_t row)
     {
 #ifdef _WIN32
         if (b_right_width && m_origin.x + extent.x - 1 == m_term_size.x)
         {
-            if (row == last_row && !m_autowrap_bug)
+            if (!m_autowrap_bug)
             {
                 output("\r");
                 return false;
@@ -2890,8 +3009,12 @@ void display_manager::detect_pending_wrap(coord& cursor)
     // past the terminal width after the rightmost cell has been printed.
     if (m_origin.x + cursor.x > m_term_size.x)
     {
+        // When the autowrap bug is present, the terminal has already wrapped
+        // to the next row.  Otherwise finish_pending_wrap() clears the pending
+        // wrap with a CR, which leaves the cursor at the start of the row.
         cursor.x = 1 - m_origin.x;
-        ++cursor.y;
+        if (m_autowrap_bug)
+            ++cursor.y;
         m_pending_wrap = true;
     }
     else
@@ -2916,6 +3039,14 @@ void display_manager::finish_pending_wrap(coord& cursor)
     // Code below uses output() which participates in the pending wrap logic,
     // so m_pending_wrap must be cleared before proceeding.
     m_pending_wrap = false;
+
+    // A CR clears the pending wrap without wrapping, so the row ends with a
+    // hard line break.
+    if (!m_autowrap_bug)
+    {
+        output("\r", 1);
+        return;
+    }
 
     uint32_t bytes = 0;
 
