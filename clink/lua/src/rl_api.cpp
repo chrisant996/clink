@@ -637,12 +637,12 @@ static int32 invoke_command(lua_State* state)
 
     if (*command == '"')
     {
-        if (!luafunc_hook_func(command))
-        {
-            str<> tmp(command + 1);
-            if (tmp.length() && tmp[tmp.length() - 1] == '"')
-                tmp.truncate(tmp.length() - 1);
+        str<> tmp(command + 1);
+        if (tmp.length() && tmp[tmp.length() - 1] == '"')
+            tmp.truncate(tmp.length() - 1);
 
+        if (!luafunc_hook_func(tmp.c_str()))
+        {
             int32 len = 0;
             char* macro = static_cast<char*>(malloc(tmp.length() * 2 + 1));
             if (rl_translate_keyseq(tmp.c_str(), macro, &len))
