@@ -676,6 +676,11 @@ static const bool s_autowrap_bug = tib::is_autowrap_bug_present();
 //------------------------------------------------------------------------------
 void display_manager::begin_display()
 {
+    // This must not move the cursor.  This resets the display_manager for a
+    // new display, but the caller owns positioning the cursor appropriately.
+    // Moving the cursor here breaks the transient prompt, the clear-display
+    // command, the clear-screen command, and likely other things as well.
+
     assert(!s_defer_clear_lines);
     assert(!s_defer_erase_extra_lines);
 
@@ -697,10 +702,6 @@ void display_manager::begin_display()
     m_forced_comment_row_cursorpos = -1;
 
     m_modal_input = false;
-
-    // Resetting forgets the relative cursor position and assumes the cursor
-    // is at the origin, so first move to the origin.
-    g_tib->move_to_origin(true);
 
     g_tib->set_origin(1);
     g_tib->begin_display();

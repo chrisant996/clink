@@ -2784,7 +2784,13 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool redispl
         // Get the input height before reset_display_readline() clears it.
         const int32 input_height = get_input_height();
         if (transient)
+        {
+            // Resetting assumes the cursor is at the origin, and afterwards
+            // defer_clear_lines() can't move to the origin, so first move to
+            // the origin.
+            g_tib->move_to_origin(true);
             reset_display_readline();
+        }
         defer_clear_lines(clear_lines, input_height, transient);
 
         {
@@ -3011,6 +3017,9 @@ void rl_module::on_begin_line(const context& context)
 
     restore_saved_history(*g_tib); // Finish operate-and-get-next.
 
+    // The prompt has already been displayed, and resetting assumes the cursor
+    // is at the origin, so first move to the origin.
+    g_tib->move_to_origin(true);
     reset_display_readline();
 
     m_active = true;
