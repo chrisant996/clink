@@ -92,14 +92,6 @@ typedef int QSFUNC (const void *, const void *);
 extern struct passwd *getpwent (void);
 #endif /* HAVE_GETPWENT && (!HAVE_GETPW_DECLS || _POSIX_SOURCE) */
 
-/* If non-zero, then this is the address of a function to call when
-   completing a word would normally display the list of possible matches.
-   This function is called instead of actually doing the display.
-   It takes three arguments: (char **matches, int num_matches, int max_length)
-   where MATCHES is the array of strings that matched, NUM_MATCHES is the
-   number of strings in that array, and MAX_LENGTH is the length of the
-   longest string in that array. */
-rl_compdisp_func_t *rl_completion_display_matches_hook = (rl_compdisp_func_t *)NULL;
 /* begin_clink_change */
 /* If non-zero, then this is the address of a function to call that
    compares the lcd.  It must return the length of the common prefix
@@ -124,16 +116,6 @@ rl_iccpfunc_t *rl_is_exec_func = (rl_iccpfunc_t *)NULL;
 //static int stat_char (char *);
 static int stat_char (const char *, char);
 /* end_clink_change */
-#endif
-
-#if defined (COLOR_SUPPORT)
-/* begin_clink_change */
-//static int colored_stat_start (const char *);
-static int colored_stat_start (const char *, unsigned char);
-/* end_clink_change */
-static void colored_stat_end (void);
-static int colored_prefix_start (void);
-static void colored_prefix_end (void);
 #endif
 
 static int path_isdir (const char *);
@@ -162,14 +144,6 @@ static int compare_match (char *, const char *);
 static int complete_get_screenwidth (void);
 
 static char *make_quoted_replacement (char *, int, char *);
-
-/* begin_clink_change */
-#ifdef INCLUDE_EXPORT_COMPLETIONS
-/* end_clink_change */
-static void _rl_export_completions (char **, char *, int, int);
-/* begin_clink_change */
-#endif
-/* end_clink_change */
 
 /* **************************************************************** */
 /*								    */
@@ -278,50 +252,8 @@ int rl_visible_stats = 0;
 rl_vcppfunc_t *rl_free_match_list_hook = (rl_vcppfunc_t *)NULL;
 /* end_clink_change */
 
-/* If non-zero, then this is the address of a function to call when
-   completing on a directory name.  The function is called with
-   the address of a string (the current directory name) as an arg. */
-rl_icppfunc_t *rl_directory_completion_hook = (rl_icppfunc_t *)NULL;
-
-rl_icppfunc_t *rl_directory_rewrite_hook = (rl_icppfunc_t *)NULL;
-
-rl_icppfunc_t *rl_filename_stat_hook = (rl_icppfunc_t *)NULL;
-
-/* If non-zero, this is the address of a function to call when reading
-   directory entries from the filesystem for completion and comparing
-   them to the partial word to be completed.  The function should
-   either return its first argument (if no conversion takes place) or
-   newly-allocated memory.  This can, for instance, convert filenames
-   between character sets for comparison against what's typed at the
-   keyboard (after its potential modification by rl_completion_rewrite_hook).
-   The returned value is what is added to the list of matches.
-   The second argument is the length of the filename to be converted. */
-rl_dequote_func_t *rl_filename_rewrite_hook = (rl_dequote_func_t *)NULL;
-
-/* If non-zero, this is the address of a function to call before
-   comparing the filename portion of a word to be completed with directory
-   entries from the filesystem. This takes the address of the partial word
-   to be completed, after any rl_filename_dequoting_function has been applied.
-   The function should either return its first argument (if no conversion
-   takes place) or newly-allocated memory. This can, for instance, convert
-   the filename portion of the completion word to a character set suitable
-   for comparison against directory entries read from the filesystem (after
-   their potential modification by rl_filename_rewrite_hook). 
-   The returned value is what is added to the list of matches.
-   The second argument is the length of the filename to be converted. */
-rl_dequote_func_t *rl_completion_rewrite_hook = (rl_dequote_func_t *)NULL;
-
 /* Non-zero means readline completion functions perform tilde expansion. */
 int rl_complete_with_tilde_expansion = 0;
-
-/* Pointer to the generator function for completion_matches ().
-   NULL means to use rl_filename_completion_function (), the default filename
-   completer. */
-rl_compentry_func_t *rl_completion_entry_function = (rl_compentry_func_t *)NULL;
-
-/* Pointer to generator function for rl_menu_complete ().  NULL means to use
-   *rl_completion_entry_function (see above). */
-rl_compentry_func_t *rl_menu_completion_entry_function = (rl_compentry_func_t *)NULL;
 
 /* Pointer to alternative function to create matches.
    Function is called with TEXT, START, and END.
@@ -874,15 +806,8 @@ stat_char (const char *filename, char match_type)
 #endif
 
   f = 0;
-  if (rl_filename_stat_hook)
-    {
-      f = savestring (filename);
-      (*rl_filename_stat_hook) (&f);
-      fn = f;
-    }
-  else
-    fn = filename;
-    
+  fn = filename;
+
 /* begin_clink_change */
   if (match_type >= MATCH_TYPE_NONE)
   {
@@ -1853,13 +1778,6 @@ append_to_match (char *text, int orig_start, int delimiter, int quote_char, int 
   if (rl_filename_completion_desired)
     {
       filename = tilde_expand (text);
-      if (rl_filename_stat_hook)
-        {
-          fn = savestring (filename);
-	  (*rl_filename_stat_hook) (&fn);
-	  xfree (filename);
-	  filename = fn;
-        }
 /* begin_clink_change
  * Enable match providers to share the match type for efficiency.
  */
@@ -2065,7 +1983,10 @@ int
 rl_complete_internal (int what_to_do)
 {
   char **matches;
-  rl_compentry_func_t *our_func;
+/* begin_clink_change */
+  //rl_compentry_func_t *our_func;
+  rl_compentry_func_t *our_func = NULL;
+/* end_clink_change */
   int start, end, delimiter, found_quote, i, nontrivial_lcd, do_display;
   char *text, *saved_line_buffer;
   char quote_char;
@@ -2082,9 +2003,6 @@ rl_complete_internal (int what_to_do)
   set_completion_defaults (what_to_do);
 
   saved_line_buffer = rl_complete_line_buffer ? savestring (rl_complete_line_buffer) : (char *)NULL;
-  our_func = rl_completion_entry_function
-		? rl_completion_entry_function
-		: rl_filename_completion_function;
   /* We now look backwards for the start of a filename/variable word. */
   end = rl_complete_point;
   found_quote = delimiter = 0;
@@ -2292,17 +2210,6 @@ rl_complete_internal (int what_to_do)
       do_display = 1;
       break;
 
-/* begin_clink_change */
-#ifdef INCLUDE_EXPORT_COMPLETIONS
-/* end_clink_change */
-    case '$':
-      _rl_export_completions (matches, text, start, end);
-      xfree (text);
-      break;
-/* begin_clink_change */
-#endif
-/* end_clink_change */
-
     default:
       _rl_ttymsg ("bad value %d for what_to_do in rl_complete", what_to_do);
       rl_ding ();
@@ -2348,150 +2255,6 @@ rl_complete_internal (int what_to_do)
 /*  Application-callable completion match generator functions  */
 /*							       */
 /***************************************************************/
-
-/* Return an array of (char *) which is a list of completions for TEXT.
-   If there are no completions, return a NULL pointer.
-   The first entry in the returned array is the substitution for TEXT.
-   The remaining entries are the possible completions.
-   The array is terminated with a NULL pointer.
-
-   ENTRY_FUNCTION is a function of two args, and returns a (char *).
-     The first argument is TEXT.
-     The second is a state argument; it should be zero on the first call, and
-     non-zero on subsequent calls.  It returns a NULL pointer to the caller
-     when there are no more matches.
- */
-char **
-rl_completion_matches (const char *text, rl_compentry_func_t *entry_function)
-{
-  register int i;
-
-  /* Number of slots in match_list. */
-  size_t match_list_size;
-
-  /* The list of matches. */
-  char **match_list;
-
-  /* Number of matches actually found. */
-  int matches;
-
-  /* Temporary string binder. */
-  char *string;
-
-  matches = 0;
-  match_list_size = 10;
-  match_list = (char **)xmalloc ((match_list_size + 1) * sizeof (char *));
-  match_list[1] = (char *)NULL;
-
-  while (string = (*entry_function) (text, matches))
-    {
-      if (RL_SIG_RECEIVED ())
-	{
-	  /* Start at 1 because we don't set matches[0] in this function.
-	     Only free the list members if we're building match list from
-	     rl_filename_completion_function, since we know that doesn't
-	     free the strings it returns. */
-	  if (entry_function == rl_filename_completion_function)
-	    {
-	      for (i = 1; match_list[i]; i++)
-		xfree (match_list[i]);
-	    }
-/* begin_clink_change */
-	  /* Doesn't need to use _rl_free_match_list because the host is not
-	     aware of match_list.  Also the free loop above starts at 1
-	     instead of 0, so additional changes would be needed first to
-	     make match_list compatible with _rl_free_match_list. */
-/* end_clink_change */
-	  xfree (match_list);
-	  match_list = 0;
-	  match_list_size = 0;
-	  matches = 0;
-	  RL_CHECK_SIGNALS ();
-	}
-
-      if (matches + 1 >= match_list_size)
-	match_list = (char **)xrealloc
-	  (match_list, ((match_list_size += 10) + 1) * sizeof (char *));
-
-      if (match_list == 0)
-	return (match_list);
-
-      match_list[++matches] = string;
-      match_list[matches + 1] = (char *)NULL;
-    }
-
-  /* If there were any matches, then look through them finding out the
-     lowest common denominator.  That then becomes match_list[0]. */
-  if (matches)
-    compute_lcd_of_matches (match_list, matches, text);
-  else				/* There were no matches. */
-    {
-/* begin_clink_change */
-      /* Doesn't need to use _rl_free_match_list because the host is not
-	 aware of match_list.*/
-/* end_clink_change */
-      xfree (match_list);
-      match_list = (char **)NULL;
-    }
-  return (match_list);
-}
-
-/* A completion function for usernames.
-   TEXT contains a partial username preceded by a random
-   character (usually `~').  */
-char *
-rl_username_completion_function (const char *text, int state)
-{
-#if defined (_WIN32) || defined (__OPENNT) || !defined (HAVE_GETPWENT)
-  return (char *)NULL;
-#else /* !_WIN32 && !__OPENNT) && HAVE_GETPWENT */
-  static char *username = (char *)NULL;
-  static struct passwd *entry;
-  static int namelen, first_char, first_char_loc;
-  char *value;
-
-  if (state == 0)
-    {
-      FREE (username);
-
-      first_char = *text;
-      first_char_loc = first_char == '~';
-
-      username = savestring (&text[first_char_loc]);
-      namelen = strlen (username);
-      setpwent ();
-    }
-
-  while (entry = getpwent ())
-    {
-      /* Null usernames should result in all users as possible completions. */
-      if (namelen == 0 || (STREQN (username, entry->pw_name, namelen)))
-	break;
-    }
-
-  if (entry == 0)
-    {
-      endpwent ();
-      return ((char *)NULL);
-    }
-  else
-    {
-      value = (char *)xmalloc (2 + strlen (entry->pw_name));
-
-      *value = *text;
-
-      strcpy (value + first_char_loc, entry->pw_name);
-
-      if (first_char == '~')
-/* begin_clink_change */
-	rl_filename_display_desired =
-/* end_clink_change */
-	rl_filename_completion_desired = 1;
-
-      return (value);
-    }
-#endif /* !_WIN32 && !__OPENNT && HAVE_GETPWENT */
-}
 
 /* Return non-zero if CONVFN matches FILENAME up to the length of FILENAME
    (FILENAME_LEN).  If _rl_completion_case_fold is set, compare without
@@ -2620,23 +2383,7 @@ rl_filename_completion_function (const char *text, int state)
 	    tilde_dirname = 1;	/* indicate successful tilde expansion */
 	}
 
-      /* We have saved the possibly-dequoted version of the directory name
-	 the user typed.  Now transform the directory name we're going to
-	 pass to opendir(2).  The directory rewrite hook modifies only the
-	 directory name; the directory completion hook modifies both the
-	 directory name passed to opendir(2) and the version the user
-	 typed.  Both the directory completion and rewrite hooks should perform
-	 any necessary dequoting.  The hook functions return 1 if they modify
-	 the directory name argument.  If either hook returns 0, it should
-	 not modify the directory name pointer passed as an argument. */
-      if (rl_directory_rewrite_hook)
-	(*rl_directory_rewrite_hook) (&dirname);
-      else if (rl_directory_completion_hook && (*rl_directory_completion_hook) (&dirname))
-	{
-	  xfree (users_dirname);
-	  users_dirname = savestring (dirname);
-	}
-      else if (rl_completion_found_quote && rl_filename_dequoting_function)
+      if (rl_completion_found_quote && rl_filename_dequoting_function)
 	{
 	  /* We already ran users_dirname through the dequoting function.
 	     If tilde_dirname == 1, we successfully performed tilde expansion
@@ -2660,18 +2407,6 @@ rl_filename_completion_function (const char *text, int state)
 	}
       filename_len = strlen (filename);
 
-      /* Normalize the filename if the application has set a rewrite hook. */
-      if (*filename && rl_completion_rewrite_hook)
-	{
-	  temp = (*rl_completion_rewrite_hook) (filename, filename_len);
-	  if (temp != filename)
-	    {
-	      xfree (filename);
-	      filename = temp;
-	      filename_len = strlen (filename);
-	    }
-	}
-
 /* begin_clink_change */
       rl_filename_display_desired =
 /* end_clink_change */
@@ -2692,12 +2427,6 @@ rl_filename_completion_function (const char *text, int state)
     {
       convfn = dentry = entry->d_name;
       convlen = dentlen = D_NAMLEN (entry);
-
-      if (rl_filename_rewrite_hook)
-	{
-	  convfn = (*rl_filename_rewrite_hook) (dentry, dentlen);
-	  convlen = (convfn == dentry) ? dentlen : strlen (convfn);
-	}
 
       /* Special case for no filename.  If the user has disabled the
          `match-hidden-files' variable, skip filenames beginning with `.'.
@@ -2844,7 +2573,10 @@ advance_match_list_index (int *index, int size, int count, char** matches, int o
 int
 rl_old_menu_complete (int count, int invoking_key)
 {
-  rl_compentry_func_t *our_func;
+/* begin_clink_change */
+  //rl_compentry_func_t *our_func;
+  rl_compentry_func_t *our_func = NULL;
+/* end_clink_change */
   int matching_filenames, found_quote;
 
   static char *orig_text;
@@ -2889,12 +2621,6 @@ rl_old_menu_complete (int count, int invoking_key)
 
       /* Only the completion entry function can change these. */
       set_completion_defaults ('%');
-
-      our_func = rl_menu_completion_entry_function;
-      if (our_func == 0)
-	our_func = rl_completion_entry_function
-			? rl_completion_entry_function
-			: rl_filename_completion_function;
 
       /* We now look backwards for the start of a filename/variable word. */
       orig_end = rl_complete_point;
@@ -3049,7 +2775,10 @@ rl_backward_old_menu_complete (int count, int key)
 int
 rl_menu_complete (int count, int ignore)
 {
-  rl_compentry_func_t *our_func;
+/* begin_clink_change */
+  //rl_compentry_func_t *our_func;
+  rl_compentry_func_t *our_func = NULL;
+/* end_clink_change */
   int matching_filenames, found_quote;
 
   static char *orig_text;
@@ -3089,12 +2818,6 @@ rl_menu_complete (int count, int ignore)
 
       /* Only the completion entry function can change these. */
       set_completion_defaults ('%');
-
-      our_func = rl_menu_completion_entry_function;
-      if (our_func == 0)
-	our_func = rl_completion_entry_function
-			? rl_completion_entry_function
-			: rl_filename_completion_function;
 
       /* We now look backwards for the start of a filename/variable word. */
       orig_end = rl_complete_point;
@@ -3280,7 +3003,10 @@ rl_backward_menu_complete (int count, int key)
 char**
 rl_get_completions (int what_to_do, int* match_count, char** ot, int* os, int* oe, int* delim, char* qc)
 {
-  rl_compentry_func_t *our_func;
+/* begin_clink_change */
+  //rl_compentry_func_t *our_func;
+  rl_compentry_func_t *our_func = NULL;
+/* end_clink_change */
   int matching_filenames, found_quote;
 
   char *orig_text;
@@ -3296,12 +3022,6 @@ rl_get_completions (int what_to_do, int* match_count, char** ot, int* os, int* o
 
   /* Only the completion entry function can change these. */
   set_completion_defaults (what_to_do);
-
-  our_func = rl_menu_completion_entry_function;
-  if (our_func == 0)
-    our_func = rl_completion_entry_function
-                   ? rl_completion_entry_function
-                   : rl_filename_completion_function;
 
   /* We now look backwards for the start of a filename/variable word. */
   orig_end = rl_complete_point;

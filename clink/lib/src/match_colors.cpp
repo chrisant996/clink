@@ -907,12 +907,6 @@ static bool get_ls_color(const char *f, match_type type, str_base& out)
 
     // This should already have undergone tilde expansion.
     filename = 0;
-    if (rl_filename_stat_hook)
-    {
-        filename = savestring(f);
-        (*rl_filename_stat_hook)(&filename);
-        name = filename;
-    }
 
     if (!is_zero(type))
 #if defined(HAVE_LSTAT)
@@ -1064,12 +1058,6 @@ bool get_match_color(const char* f, match_type type, str_base& out)
     // This should already have undergone tilde expansion.
     const char* name = f;
     char* filename = 0;
-    if (rl_filename_stat_hook)
-    {
-        filename = savestring(f);
-        (*rl_filename_stat_hook)(&filename);
-        name = filename;
-    }
 
     // Get stat info.
     struct stat astat, linkstat;

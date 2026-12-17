@@ -1028,14 +1028,6 @@ extern "C" int32 is_exec_ext(const char* ext)
 }
 
 //------------------------------------------------------------------------------
-static char* filename_menu_completion_function(const char *text, int32 state)
-{
-    // This function should be unreachable.
-    assert(false);
-    return nullptr;
-}
-
-//------------------------------------------------------------------------------
 static bool ensure_matches_size(char**& matches, int32 count, int32& reserved)
 {
     count += 2;
@@ -2084,7 +2076,6 @@ static void init_readline_hooks()
     rl_free_match_list_hook = free_match_list_hook;
     rl_ignore_some_completions_function = host_filter_matches;
     rl_attempted_completion_function = alternative_matches;
-    rl_menu_completion_entry_function = filename_menu_completion_function;
     rl_adjust_completion_defaults = adjust_completion_defaults;
     rl_completion_word_break_hook = completion_word_break_hook;
     rl_adjust_completion_word = adjust_completion_word;

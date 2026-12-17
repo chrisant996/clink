@@ -125,10 +125,6 @@ extern int rl_set_paren_blink_timeout (int);
 extern int rl_complete_internal (int);
 extern void rl_display_match_list (char **, int, int);
 
-extern char **rl_completion_matches (const char *, rl_compentry_func_t *);
-extern char *rl_username_completion_function (const char *, int);
-extern char *rl_filename_completion_function (const char *, int);
-
 extern int rl_completion_mode (rl_command_func_t *);
 
 /* begin_clink_change */
@@ -286,16 +282,6 @@ extern int rl_catch_signals;
    COLUMNS in the environment. */
 extern int rl_change_environment;
 
-/* Completion variables. */
-/* Pointer to the generator function for completion_matches ().
-   NULL means to use rl_filename_completion_function (), the default
-   filename completer. */
-extern rl_compentry_func_t *rl_completion_entry_function;
-
-/* Optional generator for menu completion.  Default is
-   rl_completion_entry_function (rl_filename_completion_function). */
-extern rl_compentry_func_t *rl_menu_completion_entry_function;
-
 /* If rl_ignore_some_completions_function is non-NULL it is the address
    of a function to call after all of the possible matches have been
    generated, but before the actual completion is done to the input line.
@@ -355,80 +341,7 @@ extern const char *rl_special_prefixes;
 extern rl_vcppfunc_t *rl_free_match_list_hook;
 /* end_clink_change */
 
-/* If non-zero, then this is the address of a function to call when
-   completing on a directory name.  The function is called with
-   the address of a string (the current directory name) as an arg.  It
-   changes what is displayed when the possible completions are printed
-   or inserted.  The directory completion hook should perform
-   any necessary dequoting.  This function should return 1 if it modifies
-   the directory name pointer passed as an argument.  If the directory
-   completion hook returns 0, it should not modify the directory name
-   pointer passed as an argument. */
-extern rl_icppfunc_t *rl_directory_completion_hook;
-
-/* If non-zero, this is the address of a function to call when completing
-   a directory name.  This function takes the address of the directory name
-   to be modified as an argument.  Unlike rl_directory_completion_hook, it
-   only modifies the directory name used in opendir(2), not what is displayed
-   when the possible completions are printed or inserted.  If set, it takes
-   precedence over rl_directory_completion_hook.  The directory rewrite
-   hook should perform any necessary dequoting.  This function has the same
-   return value properties as the directory_completion_hook.
-
-   I'm not happy with how this works yet, so it's undocumented.  I'm trying
-   it in bash to see how well it goes. */
-extern rl_icppfunc_t *rl_directory_rewrite_hook;
-
-/* If non-zero, this is the address of a function for the completer to call
-   before deciding which character to append to a completed name.  It should
-   modify the directory name passed as an argument if appropriate, and return
-   non-zero if it modifies the name.  This should not worry about dequoting
-   the filename; that has already happened by the time it gets here. */
-extern rl_icppfunc_t *rl_filename_stat_hook;
-
-/* If non-zero, this is the address of a function to call when reading
-   directory entries from the filesystem for completion and comparing
-   them to the partial word to be completed.  The function should
-   either return its first argument (if no conversion takes place) or
-   newly-allocated memory.  This can, for instance, convert filenames
-   between character sets for comparison against what's typed at the
-   keyboard.  The returned value is what is added to the list of
-   matches.  The second argument is the length of the filename to be
-   converted. */
-extern rl_dequote_func_t *rl_filename_rewrite_hook;
-
-/* If non-zero, this is the address of a function to call before
-   comparing the filename portion of a word to be completed with directory
-   entries from the filesystem. This takes the address of the partial word
-   to be completed, after any rl_filename_dequoting_function has been applied.
-   The function should either return its first argument (if no conversion
-   takes place) or newly-allocated memory. This can, for instance, convert
-   the filename portion of the completion word to a character set suitable
-   for comparison against directory entries read from the filesystem (after
-   their potential modification by rl_filename_rewrite_hook). 
-   The returned value is what is added to the list of matches.
-   The second argument is the length of the filename to be converted. */
-extern rl_dequote_func_t *rl_completion_rewrite_hook;
-
-/* Backwards compatibility with previous versions of readline. */
-#define rl_symbolic_link_hook rl_directory_completion_hook
-
-/* If non-zero, then this is the address of a function to call when
-   completing a word would normally display the list of possible matches.
-   This function is called instead of actually doing the display.
-   It takes three arguments: (char **matches, int num_matches, int max_length)
-   where MATCHES is the array of strings that matched, NUM_MATCHES is the
-   number of strings in that array, and MAX_LENGTH is the length of the
-   longest string in that array. */
-extern rl_compdisp_func_t *rl_completion_display_matches_hook;
-
 /* begin_clink_change */
-/* If non-zero, then this is the address of a function to call that completely
-   replaces the display_matches behavior (rl_completion_display_matches_hook
-   only replaces listing multiple matches).
-   It takes one argument: (char** matches) where MATCHES is the array of
-   strings that matched. */
-extern rl_vcppfunc_t *rl_completion_display_matches_func;
 /* If non-zero, then this is the address of a function to call that determines
    whether a file extension is executable. */
 extern rl_iccpfunc_t *rl_is_exec_func;

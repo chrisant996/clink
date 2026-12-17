@@ -513,8 +513,6 @@ int32 append_filename(char* to_print, const char* full_pathname, int32 prefix_by
                 dn = full_pathname;
             // BUGBUG: path::tilde_expand() would behave more correctly.
             s = tilde_expand(dn);
-            if (rl_directory_completion_hook)
-                (*rl_directory_completion_hook)(&s);
 
             slen = strlen(s);
             tlen = strlen(to_print);
@@ -533,13 +531,6 @@ int32 append_filename(char* to_print, const char* full_pathname, int32 prefix_by
 #endif
             if (_rl_complete_mark_directories)
             {
-                if (rl_directory_completion_hook == 0 && rl_filename_stat_hook)
-                {
-                    char *tmp = savestring(new_full_pathname);
-                    (*rl_filename_stat_hook)(&tmp);
-                    xfree(new_full_pathname);
-                    new_full_pathname = tmp;
-                }
                 if (path_isdir(type, new_full_pathname))
                     extension_char = rl_preferred_path_separator;
             }
