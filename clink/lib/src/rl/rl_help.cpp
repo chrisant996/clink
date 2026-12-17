@@ -120,9 +120,6 @@ struct Keyentry
     const char* func_name;
     const char* func_desc;
     bool warning;
-#ifdef TIB_TODO // This is obsolete, right?
-    bool prefix;
-#endif
 };
 
 //------------------------------------------------------------------------------
@@ -1263,9 +1260,6 @@ static bool is_keyentry_equivalent(const Keyentry* map, int32 a, int32 b)
     assert(!ka.macro_text == !kb.macro_text && (!ka.macro_text || strcmp(ka.macro_text, kb.macro_text) == 0));
     assert(!ka.func_name == !kb.func_name && (!ka.func_name || strcmp(ka.func_name, kb.func_name) == 0));
     assert(!ka.func_desc == !kb.func_desc && (!ka.func_desc || strcmp(ka.func_desc, kb.func_desc) == 0));
-#ifdef TIB_TODO
-    assert(ka.prefix == kb.prefix);
-#endif
     return true;
 }
 

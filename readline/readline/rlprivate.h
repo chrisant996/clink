@@ -196,7 +196,6 @@ extern int _rl_search_case_fold;
 
 /* misc.c */
 extern int _rl_history_preserve_point;
-extern int _rl_history_saved_point;
 
 /* nls.c */
 extern int _rl_utf8locale;

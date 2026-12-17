@@ -149,6 +149,8 @@ extern "C" int _rl_enable_meta;
 extern "C" int _rl_meta_flag;
 extern "C" int _rl_output_meta_chars;
 extern "C" int rl_blink_matching_paren;
+extern "C" int _rl_history_preserve_point;
+extern "C" int _rl_history_saved_point;
 extern "C" char *_rl_emacs_mode_str;
 extern "C" int _rl_emacs_modestr_len;
 extern "C" char *_rl_vi_ins_mode_str;
