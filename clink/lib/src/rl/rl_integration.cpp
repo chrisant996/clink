@@ -36,7 +36,6 @@ extern "C" int _rl_search_case_fold = 1;
 extern "C" int _rl_history_point_at_end_of_anchored_search = 0;
 extern "C" int _rl_history_point_at_end_of_substring_search = 0;
 extern "C" char* _rl_isearch_terminators = nullptr;
-extern "C" int _rl_optimize_typeahead = 1;
 extern "C" int _rl_history_preserve_point = 0;
 extern "C" int _rl_history_saved_point = -1;
 extern "C" int history_prev_use_curr = 0;

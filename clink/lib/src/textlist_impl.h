@@ -96,6 +96,7 @@ private:
     void            update_top();
     void            update_display();
     bool            do_find(const int32 direction, bool from_begin, bool advance_before_find);
+    void            flush_pending_find();
     int32           get_scroll_offset() const;
     void            set_top(int32 top, bool ignore_scroll_offset=false);
     void            adjust_horz_offset(int32 delta);

@@ -787,6 +787,10 @@ popup_results textlist_impl::activate(const char* title, const char** entries, i
     // Dispatch input until a command or event ends the popup list.
     while (m_active)
     {
+        // A deferred find must not outlive the typeahead that deferred it,
+        // even when the typeahead never reaches handle_input().
+        if (m_pending_find && !m_dispatcher.available(0))
+            flush_pending_find();
         if (!m_dispatcher.dispatch())
             break;
     }
@@ -965,9 +969,7 @@ void textlist_impl::handle_input(const uint8 id, const char* const keys, const u
         id != bind_id_textlist_backspace &&
         id != bind_id_textlist_selfinsert)
     {
-        m_pending_find = false;
-        do_find(m_pending_find_direction, m_pending_find_from_begin, m_pending_find_advance_before);
-        update_display();
+        flush_pending_find();
     }
 
     switch (id)
@@ -1402,14 +1404,9 @@ update_needle:
                         update_display();
                     break;
                 }
-// BUGBUG: AI thought this was a valid implementation to keep for tib?!
-#ifdef TIB_TODO
-                if (_rl_optimize_typeahead &&
+                if (tib::g_optimize_self_insert &&
                     (m_filter || any_invalid_utf8(m_needle.c_str())) &&
-                    (!RL_ISSTATE(RL_STATE_INPUTPENDING)) &&
-                    (!RL_ISSTATE(RL_STATE_MACROINPUT) || !_rl_peek_macro_key()) &&
-                    _rl_pushed_input_available () == 0 &&
-                    _rl_input_queued (0))
+                    m_dispatcher.available(0))
                 {
                     m_pending_find = true;
                     m_pending_find_direction = (id == bind_id_textlist_findprev) ? -1 : 1;
@@ -1417,7 +1414,6 @@ update_needle:
                     m_pending_find_advance_before = advance_before_find;
                     break;
                 }
-#endif
                 goto find;
             }
             else if (m_needle_is_number)
@@ -2106,6 +2102,15 @@ bool textlist_impl::do_find(int32 direction, const bool from_begin, const bool a
     }
 
     return need_display;
+}
+
+//------------------------------------------------------------------------------
+void textlist_impl::flush_pending_find()
+{
+    assert(m_pending_find);
+    m_pending_find = false;
+    do_find(m_pending_find_direction, m_pending_find_from_begin, m_pending_find_advance_before);
+    update_display();
 }
 
 //------------------------------------------------------------------------------
