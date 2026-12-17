@@ -1321,7 +1321,7 @@ static void postprocess_lcd(char* lcd, const char* text)
         return;
 
     while (*(++text))
-        if (*text == '/' || rl_is_path_separator(*text))
+        if (*text == '/' || path::is_separator(*text))
             return;
 
     lcd[0] = '/';
@@ -2427,10 +2427,6 @@ static void bind_clink_keys(int32 default_bindings, const char* bindableEsc)
     clink_bind_list(temporary_R_and_D, emacs_table);
 #endif
 
-    clink_bind(")", nullptr, emacs_table);
-    clink_bind("]", nullptr, emacs_table);
-    clink_bind("}", nullptr, emacs_table);
-
     clink_bind_list(general_key_binds, vi_insertion_table);
     clink_bind_list(general_key_binds, vi_movement_table);
     clink_bind_list(vi_insertion_key_binds, vi_insertion_table);
@@ -2551,12 +2547,12 @@ void initialise_readline(bool no_user)
 
     if (rl_blink_matching_paren)
     {
-        clink_bind(")", "insert-close", emacs_table);
-        clink_bind("]", "insert-close", emacs_table);
-        clink_bind("}", "insert-close", emacs_table);
-        clink_bind(")", "insert-close", vi_insertion_table);
-        clink_bind("]", "insert-close", vi_insertion_table);
-        clink_bind("}", "insert-close", vi_insertion_table);
+        for (auto table : { emacs_table, vi_insertion_table })
+        {
+            clink_bind(")", "insert-close", table);
+            clink_bind("]", "insert-close", table);
+            clink_bind("}", "insert-close", table);
+        }
     }
 
     // Override the effect of any 'set keymap' assignments in the inputrc file.

@@ -494,7 +494,7 @@ int32 append_filename(char* to_print, const char* full_pathname, int32 prefix_by
                 tmp_slash[1] = '\0';
                 dn = tmp_slash;
             }
-            else if (!rl_is_path_separator(full_pathname[0]))
+            else if (!path::is_separator(full_pathname[0]))
                 dn = full_pathname;
             else if (full_pathname[1] == 0)
             {
@@ -503,7 +503,7 @@ int32 append_filename(char* to_print, const char* full_pathname, int32 prefix_by
                 tmp_slash[2] = '\0';
                 dn = tmp_slash; // restore trailing slash
             }
-            else if (rl_is_path_separator(full_pathname[1]) && full_pathname[2] == 0)
+            else if (path::is_separator(full_pathname[1]) && full_pathname[2] == 0)
             {
                 tmp_slash[0] = rl_preferred_path_separator;
                 tmp_slash[1] = '\0';
@@ -518,7 +518,7 @@ int32 append_filename(char* to_print, const char* full_pathname, int32 prefix_by
             tlen = strlen(to_print);
             new_full_pathname = (char *)xmalloc(slen + tlen + 2);
             strcpy(new_full_pathname, s);
-            if (rl_is_path_separator(s[slen - 1]))
+            if (path::is_separator(s[slen - 1]))
                 slen--;
             else
                 new_full_pathname[slen] = rl_preferred_path_separator;

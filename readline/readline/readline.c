@@ -231,3 +231,56 @@ readline_initialize_everything (void)
   if (rl_completer_word_break_characters == 0)
     rl_completer_word_break_characters = rl_basic_word_break_characters;
 }
+
+/* begin_clink_change */
+int
+find_streqn (const char *a, const char *b, int len)
+{
+  if (!len)
+    return 1;
+
+  if (!_rl_search_case_fold)
+    return STREQN (a, b, len);
+
+#if defined (HANDLE_MULTIBYTE)
+  if (MB_CUR_MAX > 1 && rl_byte_oriented == 0)
+    {
+      size_t v1, v2;
+      mbstate_t ps1, ps2;
+      WCHAR_T wc1, wc2;
+      size_t lenb;
+
+      memset (&ps1, 0, sizeof (ps1));
+      memset (&ps2, 0, sizeof (ps2));
+      lenb = strlen (b);
+
+      do
+	{
+	  v1 = MBRTOWC (&wc1, a, len, &ps1);
+	  v2 = MBRTOWC (&wc2, b, lenb, &ps2);
+	  if (v1 == 0 && v2 == 0)
+	    return 1;
+	  else if (MB_INVALIDCH (v1) || MB_INVALIDCH (v2))
+	    {
+	      if (*a != *b)		/* do byte comparison */
+		return 0;
+	      a++; b++; len--; lenb--;
+	      continue;
+	    }
+	  wc1 = towlower (wc1);
+	  wc2 = towlower (wc2);
+	  if (wc1 != wc2)
+	    return 0;
+	  a += v1;
+	  b += v1;
+	  len -= v1;
+	  lenb -= v2;
+	}
+      while (len != 0);
+      return 1;
+    }
+#endif
+
+  return (_rl_strnicmp (a, b, len) == 0);
+}
+/* end_clink_change */

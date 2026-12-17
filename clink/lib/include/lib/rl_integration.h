@@ -148,7 +148,15 @@ extern "C" int _rl_enable_keypad;
 extern "C" int _rl_enable_meta;
 extern "C" int _rl_meta_flag;
 extern "C" int _rl_output_meta_chars;
+extern "C" int rl_blink_matching_paren;
+extern "C" char *_rl_emacs_mode_str;
+extern "C" int _rl_emacs_modestr_len;
+extern "C" char *_rl_vi_ins_mode_str;
+extern "C" int _rl_vi_ins_modestr_len;
+extern "C" char *_rl_vi_cmd_mode_str;
+extern "C" int _rl_vi_cmd_modestr_len;
 
 //------------------------------------------------------------------------------
 extern "C" char *rl_variable_value (const char *);
 extern "C" int rl_variable_bind (const char *, const char *);
+extern "C" void _rl_enable_paren_matching (int on_or_off);

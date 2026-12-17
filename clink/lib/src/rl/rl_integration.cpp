@@ -32,41 +32,29 @@ extern int rl_reset_line_state(void);
 #include <tib.h>
 
 //------------------------------------------------------------------------------
-#ifdef TIB_TODO
-#else
 extern "C" int _rl_search_case_fold = 1;
 extern "C" int _rl_history_point_at_end_of_anchored_search = 0;
 extern "C" int _rl_history_point_at_end_of_substring_search = 0;
-extern "C" char *_rl_isearch_terminators = nullptr;
-
-/* Try to read typeahead to improve performance when pasting, or when
-   replaying macros. */
+extern "C" char* _rl_isearch_terminators = nullptr;
 extern "C" int _rl_optimize_typeahead = 1;
-
-/* If non-zero, rl_get_previous_history and rl_get_next_history attempt
-   to preserve the value of rl_point from line to line. */
 extern "C" int _rl_history_preserve_point = 0;
-
-/* Saved target point for when _rl_history_preserve_point is set.  Special
-   value of -1 means that point is at the end of the line. */
 extern "C" int _rl_history_saved_point = -1;
-
-/* The next prev-history type of command should use the current history entry
-   rather than moving to the previous entry. */
 extern "C" int history_prev_use_curr = 0;
-
-/* The list of alternate characters that can delimit a history search
-   string. */
-extern "C" char *history_search_delimiter_chars = nullptr;
-
+extern "C" char* history_search_delimiter_chars = nullptr;
 extern "C" int _rl_enable_keypad = 1;
 extern "C" int _rl_enable_meta = 1;
 extern "C" int _rl_meta_flag = 1;
 extern "C" int _rl_convert_meta_chars_to_ascii = 0;
 extern "C" int _rl_output_meta_chars = 1;
+extern "C" int rl_blink_matching_paren = 0;
 extern "C" int _rl_bind_stty_chars = 1;
 extern "C" int _rl_revert_all_at_newline = 1;
-#endif
+extern "C" char* _rl_emacs_mode_str = nullptr;
+extern "C" int _rl_emacs_modestr_len = 0;
+extern "C" char* _rl_vi_ins_mode_str = nullptr;
+extern "C" int _rl_vi_ins_modestr_len = 0;
+extern "C" char* _rl_vi_cmd_mode_str = nullptr;
+extern "C" int _rl_vi_cmd_modestr_len = 0;
 
 //------------------------------------------------------------------------------
 std::shared_ptr<tib::input_box> g_tib;
@@ -217,7 +205,6 @@ void override_last_command(const char* name, tib::editor_command_func_t func, bo
     {
         rollback<bool> rb_ignore(s_ignore_last_command_hook, true);
         g_tib->set_last_command(name, func);
-        // REVIEW-TIB: does this need to do cua_after_command()?
     }
 }
 
@@ -315,8 +302,6 @@ bool luafunc_hook_func(const char* name)
     if (raw_prev_mode != prev_mode[0])
         debug_show_console_mode();
 
-    // REVIEW-TIB: does this need to do cua_after_command()?
-
     return true;
 }
 
@@ -413,7 +398,6 @@ void rl_sync_with_clink::sync()
         rl_last_func = (rl_command_func_t*)glob_expand_word;
     else if (func == glob_list_expansions)
         rl_last_func = (rl_command_func_t*)glob_list_expansions;
-// TODO-TIB: other commands...
     else
         rl_last_func = _rl_null_function;
 
@@ -531,4 +515,17 @@ extern "C" void rl_ding(void)
 extern "C" void _rl_reset_prompt(void)
 {
     force_redisplay_readline();
+}
+
+//------------------------------------------------------------------------------
+// Called by bind.c when the blink-matching-paren variable is set.
+extern "C" void _rl_enable_paren_matching(int enable)
+{
+    const char* const target = enable ? "insert-close" : nullptr;
+    for (auto binding_table : { emacs_table, vi_insertion_table })
+    {
+        clink_bind(")", target, binding_table);
+        clink_bind("]", target, binding_table);
+        clink_bind("}", target, binding_table);
+    }
 }

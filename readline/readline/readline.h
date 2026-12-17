@@ -261,12 +261,6 @@ extern rl_iccpfunc_t *rl_lookup_match_type;
 extern rl_vccpfunc_t *rl_override_match_append;
 /* end_clink_change */
 
-/* begin_clink_change */
-extern const char *_rl_display_modmark_color;
-extern const char *_rl_display_horizscroll_color;
-extern const char *_rl_display_message_color;
-/* end_clink_change */
-
 /* Display variables. */
 /* If non-zero, the application has already printed the prompt (rl_prompt)
    before calling readline, so readline should not output it the first time
