@@ -77,6 +77,16 @@ str_moveable g_rprompt;
 static bool s_force_reload_scripts = false;
 
 //------------------------------------------------------------------------------
+const char* s_pager_color = nullptr;
+const char* s_sgr_hidden_color = nullptr;
+const char* s_sgr_readonly_color = nullptr;
+const char* s_sgr_command_color = nullptr;
+const char* s_sgr_alias_color = nullptr;
+const char* s_modmark_color = nullptr;
+const char* s_horizscroll_color = nullptr;
+const char* s_message_color = nullptr;
+
+//------------------------------------------------------------------------------
 void reset_tib()
 {
     // Initializing the input line discards its undo history, which reverts

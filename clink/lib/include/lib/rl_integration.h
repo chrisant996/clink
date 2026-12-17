@@ -38,6 +38,16 @@ extern str_moveable g_prompt;
 extern str_moveable g_rprompt;
 
 //------------------------------------------------------------------------------
+extern const char* s_pager_color;
+extern const char* s_sgr_hidden_color;
+extern const char* s_sgr_readonly_color;
+extern const char* s_sgr_command_color;
+extern const char* s_sgr_alias_color;
+extern const char* s_modmark_color;
+extern const char* s_horizscroll_color;
+extern const char* s_message_color;
+
+//------------------------------------------------------------------------------
 #define clink_write tib::term_out
 
 //------------------------------------------------------------------------------

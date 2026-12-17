@@ -64,10 +64,10 @@ extern setting_int g_match_limit_fitted;
 extern line_buffer* g_rl_buffer;
 int _rl_display_matches_prompted = false;
 rl_match_display_filter_func_t *rl_match_display_filter_func = nullptr;
-const char *_rl_description_color = nullptr;
-const char *_rl_filtered_color = nullptr;
-const char *_rl_arginfo_color = nullptr;
-const char *_rl_selected_color = nullptr;
+const char *s_description_color = nullptr;
+const char *s_filtered_color = nullptr;
+const char *s_arginfo_color = nullptr;
+const char *s_sgr_selected_color = nullptr;
 
 
 
@@ -279,7 +279,7 @@ static void append_selection_color(void)
     if (is_colored(C_NORM))
         append_default_color();
     append_color_indicator(C_LEFT);
-    append_tmpbuf_string(_rl_selected_color ? _rl_selected_color : "7");
+    append_tmpbuf_string(s_sgr_selected_color ? s_sgr_selected_color : "7");
     append_color_indicator(C_RIGHT);
 }
 #endif
@@ -755,8 +755,8 @@ static int32 append_prefix_complex(const char* text, int32 len, const char* lead
 
     // Restore color.
     append_default_color();
-    if (_rl_filtered_color)
-        append_tmpbuf_string(_rl_filtered_color);
+    if (s_filtered_color)
+        append_tmpbuf_string(s_filtered_color);
     append_tmpbuf_string(leading);
 
     // Rest of text.
@@ -844,11 +844,13 @@ uint32 append_display_with_presuf(const char* match, const char* display, int32 
 //------------------------------------------------------------------------------
 void print_pager_prompt(bool help)
 {
-    if (_rl_pager_color)
-        _rl_print_pager_color();
-    fprintf(rl_outstream, "-- More %s--", help ? "[<space><tab><enter>dynq] " : "");
-    if (_rl_pager_color)
-        fprintf(rl_outstream, "\x1b[m");
+    str<> s;
+    if (s_pager_color)
+        s.concat(s_pager_color);
+    s.format_append("-- More %s--", help ? "[<space><tab><enter>dynq] " : "");
+    if (s_pager_color)
+        s.concat("\x1b[m");
+    clink_write(s.c_str(), s.length());
 }
 
 //------------------------------------------------------------------------------
@@ -964,9 +966,9 @@ static int32 display_match_list_internal(const match_adapter& adapter, const col
     const int32 major_stride = _rl_print_completions_horizontally ? limit : 1;
     const int32 minor_stride = _rl_print_completions_horizontally ? 1 : rows;
 
-    if (_rl_description_color)
+    if (s_description_color)
     {
-        description_color = _rl_description_color;
+        description_color = s_description_color;
         description_color_len = strlen(description_color);
     }
 
@@ -995,7 +997,7 @@ static int32 display_match_list_internal(const match_adapter& adapter, const col
                 {
                     char* temp = __printable_part((char*)match);
                     printed_len = append_filename(temp, match, widths.m_sind, widths.m_can_condense, type, 0, nullptr);
-                    append_display(display, 0, _rl_arginfo_color);
+                    append_display(display, 0, s_arginfo_color);
                     printed_len += adapter.get_match_visible_display(l);
                 }
                 else if (presuf)
@@ -1004,7 +1006,7 @@ static int32 display_match_list_internal(const match_adapter& adapter, const col
                 }
                 else
                 {
-                    append_display(display, 0, _rl_filtered_color);
+                    append_display(display, 0, s_filtered_color);
                     printed_len += adapter.get_match_visible_display(l);
                 }
             }
@@ -1092,11 +1094,13 @@ static int32 prompt_display_matches(int32 len)
 
     _rl_display_matches_prompted = true;
 
-    if (_rl_pager_color)
-        _rl_print_pager_color();
-    fprintf(rl_outstream, "Display all %d possibilities? (y or n)", len);
-    if (_rl_pager_color)
-        fwrite(_normal_color, strlen(_normal_color), 1, rl_outstream);
+    str<> s;
+    if (s_pager_color)
+        s.concat(s_pager_color);
+    s.format_append("Display all %d possibilities? (y or n)", len);
+    if (s_pager_color)
+        s.concat(_normal_color);
+    clink_write(s.c_str(), s.length());
     fflush(rl_outstream);
     if (clink_get_y_or_n(false/*for_pager*/) == y_or_n_result::no)
     {

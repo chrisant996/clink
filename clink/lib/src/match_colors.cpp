@@ -813,9 +813,9 @@ void parse_match_colors()
     {
         const char* str;
         if (i == C_READONLY)
-            str = _rl_readonly_color;
+            str = s_sgr_readonly_color;
         else if (i == C_HIDDEN)
-            str = _rl_hidden_color;
+            str = s_sgr_hidden_color;
         else
             str = nullptr;
 
@@ -974,21 +974,21 @@ static bool get_ls_color(const char *f, match_type type, str_base& out)
         {
             // Hidden can override dir and other classifications, but readonly
             // can only override the C_FILE classification.
-            if (_rl_hidden_color && is_match_type_hidden(type))
-                override_color = _rl_hidden_color;
+            if (s_sgr_hidden_color && is_match_type_hidden(type))
+                override_color = s_sgr_hidden_color;
             else if (colored_filetype != C_FILE)
                 override_color = nullptr;
-            else if (_rl_readonly_color && is_match_type_readonly(type))
-                override_color = _rl_readonly_color;
+            else if (s_sgr_readonly_color && is_match_type_readonly(type))
+                override_color = s_sgr_readonly_color;
         }
         else if (is_match_type(type, match_type::cmd))
         {
-            override_color = _rl_command_color;
+            override_color = s_sgr_command_color;
             colored_filetype = C_NORM;
         }
         else if (is_match_type(type, match_type::alias))
         {
-            override_color = _rl_alias_color;
+            override_color = s_sgr_alias_color;
             colored_filetype = C_NORM;
         }
         else
@@ -1042,12 +1042,12 @@ bool get_match_color(const char* f, match_type type, str_base& out)
 
     if (is_match_type(type, match_type::cmd))
     {
-        make_color(_rl_command_color, out);
+        make_color(s_sgr_command_color, out);
         return true;
     }
     else if (is_match_type(type, match_type::alias))
     {
-        make_color(_rl_alias_color, out);
+        make_color(s_sgr_alias_color, out);
         return true;
     }
 
@@ -1272,12 +1272,4 @@ const char* get_completion_prefix_color()
         return get_indicator_color(C_PREFIX);
 
     return nullptr;
-}
-
-//------------------------------------------------------------------------------
-void _rl_print_pager_color()
-{
-    str<16> s;
-    make_color(_rl_pager_color, s);
-    fwrite(s.c_str(), s.length(), 1, rl_outstream);
 }

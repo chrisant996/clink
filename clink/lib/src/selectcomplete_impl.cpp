@@ -504,13 +504,13 @@ cant_activate:
         clink_write("\n", 1);
 
         // Show prompt.
-        if (_rl_pager_color)
-            _rl_print_pager_color();
         str<> prompt;
-        prompt.format("Display all %d possibilities? (y or n)", m_matches.get_match_count());
+        if (s_pager_color)
+            prompt.concat(s_pager_color);
+        prompt.format_append("Display all %d possibilities? (y or n)", m_matches.get_match_count());
+        if (s_pager_color)
+            prompt.concat("\x1b[m");
         clink_write(prompt.c_str(), prompt.length());
-        if (_rl_pager_color)
-            clink_write("\x1b[m");
 
         // Wait for input.
         const bool yes = (clink_get_y_or_n(false/*for_pager*/) == y_or_n_result::yes);
@@ -1633,9 +1633,9 @@ void selectcomplete_impl::update_display()
 
         const char* description_color = normal_color;
         int32 description_color_len = normal_color_len;
-        if (_rl_description_color)
+        if (s_description_color)
         {
-            description_color = _rl_description_color;
+            description_color = s_description_color;
             description_color_len = strlen(description_color);
         }
 
@@ -1766,7 +1766,7 @@ void selectcomplete_impl::update_display()
                                 char* temp = __printable_part(const_cast<char*>(match));
                                 printed_len = append_filename(temp, match, 0, 0, type, selected, nullptr);
                             }
-                            append_display(display, selected, append ? _rl_arginfo_color : _rl_filtered_color);
+                            append_display(display, selected, append ? s_arginfo_color : s_filtered_color);
                             printed_len += m_matches.get_match_visible_display(i);
 
                             if (printed_len > col_max || selected)

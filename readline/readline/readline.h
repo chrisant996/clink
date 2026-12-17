@@ -458,21 +458,6 @@ extern int rl_ignore_completion_duplicates;
 extern int rl_inhibit_completion;
 
 /* begin_clink_change */
-/* This is a terminal sequence for the pager color.  The CSI and "m" are
-   automatically added when writing it to the terminal. */
-extern const char* _rl_pager_color;
-/* This is a terminal sequence for the hidden file color.  The CSI and "m" are
-   automatically added when writing it to the terminal. */
-extern const char* _rl_hidden_color;
-/* This is a terminal sequence for the readonly file color.  The CSI and "m" are
-   automatically added when writing it to the terminal. */
-extern const char* _rl_readonly_color;
-/* This is a terminal sequence for the shell command color.  The CSI and "m" are
-   automatically added when writing it to the terminal. */
-extern const char* _rl_command_color;
-/* This is a terminal sequence for the alias color.  The CSI and "m" are
-   automatically added when writing it to the terminal. */
-extern const char* _rl_alias_color;
 /* This callback allows an application to provide keyboard input to readline
    even in modal input situations like the pager. */
 extern rl_read_key_hook_func_t *rl_read_key_hook;

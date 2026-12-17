@@ -9,10 +9,10 @@ enum class match_type : unsigned short;
 typedef bool rl_match_display_filter_func_t(char**, matches&);
 extern rl_match_display_filter_func_t *rl_match_display_filter_func;
 
-extern const char *_rl_description_color;
-extern const char *_rl_filtered_color;
-extern const char *_rl_arginfo_color;
-extern const char *_rl_selected_color;
+extern const char *s_description_color;
+extern const char *s_filtered_color;
+extern const char *s_arginfo_color;
+extern const char *s_sgr_selected_color;
 
 void reset_tmpbuf(void);
 void mark_tmpbuf(void);

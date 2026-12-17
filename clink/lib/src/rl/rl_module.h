@@ -88,7 +88,7 @@ private:
     str<16>         m_modmark_color;
     str<16>         m_horizscroll_color;
     str<16>         m_message_color;
-    str<16>         m_sgr_pager_color;
+    str<16>         m_pager_color;
     str<16>         m_sgr_hidden_color;
     str<16>         m_sgr_readonly_color;
     str<16>         m_sgr_command_color;

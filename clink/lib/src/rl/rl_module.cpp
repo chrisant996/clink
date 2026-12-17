@@ -584,13 +584,13 @@ const char* rl_module::get_face_def(char face)
         }
         return nullptr;
 
-    case FACE_MODMARK:          return fallback_color(_rl_display_modmark_color, c_normal);
-    case FACE_MESSAGE:          return fallback_color(_rl_display_message_color, c_normal);
+    case FACE_MODMARK:          return fallback_color(s_modmark_color, c_normal);
+    case FACE_MESSAGE:          return fallback_color(s_message_color, c_normal);
 
 #if 0
     case tib::FACE_INPUT:       return fallback_color(s_input_color, c_normal);
     case tib::FACE_MARK:        return fallback_color(_rl_active_region_start_color, "\x1b[0;7m");
-    case tib::FACE_SCROLLER:    return fallback_color(_rl_display_horizscroll_color, c_normal);
+    case tib::FACE_SCROLLER:    return fallback_color(s_horizscroll_color, c_normal);
     case tib::FACE_SELECTION:   return fallback_color(s_selection_color, "\x1b[0;7m");
     case tib::FACE_SUGGESTION:
         assert(g_autosuggest_enable.get());
@@ -906,10 +906,10 @@ void refresh_prompt_mode_string()
     s_left_text_modmark = has_modmark();
     if (s_left_text_modmark)
     {
-        if (_rl_display_modmark_color)
-            s_left.concat(_rl_display_modmark_color);
+        if (s_modmark_color)
+            s_left.concat(s_modmark_color);
         s_left.concat("*", 1);
-        if (_rl_display_modmark_color)
+        if (s_modmark_color)
             s_left.concat("\x1b[m", 3);
     }
 
@@ -2897,18 +2897,18 @@ void rl_module::on_begin_line(const context& context)
     s_suggestion_color = build_color_sequence(g_color_suggestion, m_suggestion_color, true);
     s_histexpand_color = build_color_sequence(g_color_histexpand, m_histexpand_color, true);
 
-    _rl_display_modmark_color = build_color_sequence(g_color_modmark, m_modmark_color, true);
-    _rl_display_horizscroll_color = build_color_sequence(g_color_horizscroll, m_horizscroll_color, true);
-    _rl_display_message_color = build_color_sequence(g_color_message, m_message_color, true);
-    _rl_pager_color = build_color_sequence(g_color_interact, m_sgr_pager_color);
-    _rl_hidden_color = build_color_sequence(g_color_hidden, m_sgr_hidden_color);
-    _rl_readonly_color = build_color_sequence(g_color_readonly, m_sgr_readonly_color);
-    _rl_command_color = build_color_sequence(g_color_cmd, m_sgr_command_color);
-    _rl_alias_color = build_color_sequence(g_color_doskey, m_sgr_alias_color);
-    _rl_description_color = build_color_sequence(g_color_description, m_description_color, true);
-    _rl_filtered_color = build_color_sequence(g_color_filtered, m_filtered_color, true);
-    _rl_arginfo_color = build_color_sequence(g_color_arginfo, m_arginfo_color, true);
-    _rl_selected_color = build_color_sequence(g_color_selected, m_sgr_selected_color);
+    s_modmark_color = build_color_sequence(g_color_modmark, m_modmark_color, true);
+    s_horizscroll_color = build_color_sequence(g_color_horizscroll, m_horizscroll_color, true);
+    s_message_color = build_color_sequence(g_color_message, m_message_color, true);
+    s_pager_color = build_color_sequence(g_color_interact, m_pager_color, true);
+    s_sgr_hidden_color = build_color_sequence(g_color_hidden, m_sgr_hidden_color);
+    s_sgr_readonly_color = build_color_sequence(g_color_readonly, m_sgr_readonly_color);
+    s_sgr_command_color = build_color_sequence(g_color_cmd, m_sgr_command_color);
+    s_sgr_alias_color = build_color_sequence(g_color_doskey, m_sgr_alias_color);
+    s_description_color = build_color_sequence(g_color_description, m_description_color, true);
+    s_filtered_color = build_color_sequence(g_color_filtered, m_filtered_color, true);
+    s_arginfo_color = build_color_sequence(g_color_arginfo, m_arginfo_color, true);
+    s_sgr_selected_color = build_color_sequence(g_color_selected, m_sgr_selected_color);
 
     if (!s_selection_color && s_input_color)
     {
@@ -2939,14 +2939,14 @@ void rl_module::on_begin_line(const context& context)
 #endif
     }
 
-    if (!_rl_selected_color)
+    if (!s_sgr_selected_color)
     {
         m_sgr_selected_color.format("0;7");
-        _rl_selected_color = m_sgr_selected_color.c_str();
+        s_sgr_selected_color = m_sgr_selected_color.c_str();
     }
 
-    if (!_rl_display_message_color)
-        _rl_display_message_color = "\x1b[m";
+    if (!s_message_color)
+        s_message_color = "\x1b[m";
 
     init_display_readline();
 
@@ -2984,16 +2984,16 @@ void rl_module::on_begin_line(const context& context)
     std::shared_ptr<tib::color_table> colors = std::make_shared<tib::color_table>();
     colors->set_color(tib::color_element::base, c_normal);
     colors->set_color(tib::color_element::border, c_normal);
-    colors->set_color(tib::color_element::message, fallback_color(_rl_display_message_color, c_normal));
+    colors->set_color(tib::color_element::message, fallback_color(s_message_color, c_normal));
     colors->set_color(tib::color_element::input, fallback_color(s_input_color, c_normal));
     colors->set_color(tib::color_element::input_selection, fallback_color(s_selection_color, "\x1b[0;7m"));
     colors->set_color(tib::color_element::input_mark, fallback_color(_rl_active_region_start_color, "\x1b[0;7m"));
-    colors->set_color(tib::color_element::input_scroller, fallback_color(_rl_display_horizscroll_color, c_normal));
+    colors->set_color(tib::color_element::input_scroller, fallback_color(s_horizscroll_color, c_normal));
     colors->set_color(tib::color_element::suggestion, s_suggestion_color);
     g_tib->set_color_table(colors);
 
 #if 0
-    case FACE_MODMARK:      return fallback_color(_rl_display_modmark_color, c_normal);
+    case FACE_MODMARK:      return fallback_color(s_modmark_color, c_normal);
 
     case FACE_HISTEXPAND1:
     case FACE_HISTEXPAND2:
@@ -3082,17 +3082,17 @@ void rl_module::on_end_line()
     s_suggestion_color = nullptr;
     s_histexpand_color = nullptr;
 
-    _rl_display_modmark_color = nullptr;
-    _rl_display_horizscroll_color = nullptr;
-    _rl_display_message_color = nullptr;
-    _rl_pager_color = nullptr;
-    _rl_hidden_color = nullptr;
-    _rl_readonly_color = nullptr;
-    _rl_command_color = nullptr;
-    _rl_alias_color = nullptr;
-    _rl_filtered_color = nullptr;
-    _rl_arginfo_color = nullptr;
-    _rl_selected_color = nullptr;
+    s_modmark_color = nullptr;
+    s_horizscroll_color = nullptr;
+    s_message_color = nullptr;
+    s_pager_color = nullptr;
+    s_sgr_hidden_color = nullptr;
+    s_sgr_readonly_color = nullptr;
+    s_sgr_command_color = nullptr;
+    s_sgr_alias_color = nullptr;
+    s_filtered_color = nullptr;
+    s_arginfo_color = nullptr;
+    s_sgr_selected_color = nullptr;
 
     m_terminal = nullptr;
 

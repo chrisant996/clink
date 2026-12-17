@@ -445,11 +445,6 @@ int rl_completion_mark_symlink_dirs;
 int rl_inhibit_completion;
 
 /* begin_clink_change */
-const char *_rl_pager_color = 0;
-const char *_rl_hidden_color = 0;
-const char *_rl_readonly_color = 0;
-const char *_rl_command_color = 0;
-const char *_rl_alias_color = 0;
 rl_read_key_hook_func_t *rl_read_key_hook = 0;
 rl_iccpfunc_t *rl_lookup_match_type = 0;
 rl_vccpfunc_t *rl_override_match_append = 0;
