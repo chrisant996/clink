@@ -864,17 +864,28 @@ void suggestionlist_impl::update_layout(bool refreshing_display)
 //------------------------------------------------------------------------------
 // Aligns the list with the inner input area.  Returns true if the columns
 // changed.
+//
+// Without a left border, the list starts in the leftmost column; otherwise it
+// starts at the left edge of the inner input area.  The list lines may extend
+// to the right edge of the inner input area, limited by the max width
+// setting.  The scroll bar follows the list lines after a space, and may
+// extend into the right border's columns, but it must stay at least 1 column
+// away from the right edge of the terminal.
 bool suggestionlist_impl::update_columns()
 {
-    int32 left, width;
-    get_inner_input_columns(left, width);
+    input_area_columns area;
+    get_input_area_columns(area);
+
+    const int32 left = area.left_border ? area.left : 0;
 
 #ifdef SHOW_VERT_SCROLLBARS
-    const int32 reserve_cols = 2;
+    const int32 screen_limit = area.screen_cols - 3; // Space, scroll bar, gap.
 #else
-    const int32 reserve_cols = 0;
+    const int32 screen_limit = area.screen_cols - 1; // Last column is reserved.
 #endif
-    int32 max_width = max<int32>(width - reserve_cols, 0);
+    const int32 right = min<int32>(area.left + area.width, screen_limit);
+
+    int32 max_width = max<int32>(right - left, 0);
     const int32 setting_max_width = g_suggestionlist_max_width.get();
     if (setting_max_width > 0)
         max_width = min<>(max_width, max<>(setting_max_width, c_max_width_lower_bound));

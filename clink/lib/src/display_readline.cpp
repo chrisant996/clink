@@ -1413,24 +1413,40 @@ int32 get_input_height()
 }
 
 //------------------------------------------------------------------------------
-void get_inner_input_columns(int32& left, int32& width)
+void get_input_area_columns(input_area_columns& area)
 {
     assert(g_tib);
-    const int32 screen_cols = _rl_screenwidth;
-
-    left = 0;
-    width = screen_cols;
+    area.screen_cols = _rl_screenwidth;
+    area.left = 0;
+    area.width = area.screen_cols;
+    area.left_border = 0;
+    area.right_border = 0;
     if (g_tib)
     {
         const tib::coord max_size = g_tib->get_effective_max_size();
         if (max_size.x > 0)
         {
             const tib::owned_border_definition* border = g_tib->get_border();
-            left = max<int32>(g_tib->get_origin().x, 1) - 1;
-            left += border ? border->get_left_column_width() : 0;
-            width = max_size.x;
+            if (border)
+            {
+                area.left_border = border->get_left_column_width();
+                area.right_border = border->get_right_column_width();
+            }
+            area.left = max<int32>(g_tib->get_origin().x, 1) - 1 + area.left_border;
+            area.width = max_size.x;
         }
     }
+}
+
+//------------------------------------------------------------------------------
+void get_inner_input_columns(int32& left, int32& width)
+{
+    input_area_columns area;
+    get_input_area_columns(area);
+
+    const int32 screen_cols = area.screen_cols;
+    left = area.left;
+    width = area.width;
 
     // Clamp left edge to a minimum indent of 2.
     if (left < 2)

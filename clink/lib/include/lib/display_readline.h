@@ -44,10 +44,20 @@ extern volatile long g_dbg_resize_count;
 extern void (*g_dbg_resize_hook)(dbg_resize_record& record);
 #endif
 
+struct input_area_columns
+{
+    int32           screen_cols;    // Terminal width.
+    int32           left;           // First column of the inner input area.
+    int32           width;          // Width of the inner input area.
+    int32           left_border;    // Width of the left border column.
+    int32           right_border;   // Width of the right border column.
+};
+
 extern "C" void reset_display_readline(void);
 void move_to_caret_position(bool force_column=false);
 extern "C" void move_to_end_of_display(int cr);
 int get_input_height();
+void get_input_area_columns(input_area_columns& area);
 void get_inner_input_columns(int32& left, int32& width);
 int get_relative_cursor_row();
 int get_relative_cursor_column();
