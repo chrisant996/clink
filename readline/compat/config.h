@@ -32,6 +32,7 @@ int     compare_string(const char* s1, const char* s2, int casefold);
 //
 int     hooked_fwrite(const void*, int, int, FILE*);
 int     hooked_fprintf(FILE*, const char*, ...);
+int     hooked_vfprintf(FILE*, const char*, va_list);
 int     hooked_putc(int, FILE*);
 int     hooked_fflush(FILE*);
 int     hooked_fileno(FILE*);
@@ -42,6 +43,7 @@ int     hooked_fstat(int, struct hooked_stat*);
 #if defined(__MINGW32__) || defined(__MINGW64__)
 #   undef fwrite
 #   undef fprintf
+#   undef vfprintf
 #   undef putc
 #   undef fflush
 #   undef fileno
@@ -65,6 +67,7 @@ struct winsize {};
 #if defined(BUILD_READLINE)
 #   define fwrite           hooked_fwrite
 #   define fprintf          hooked_fprintf
+#   define vfprintf         hooked_vfprintf
 #   define putc             hooked_putc
 #   define fflush           hooked_fflush
 #   define fileno           hooked_fileno

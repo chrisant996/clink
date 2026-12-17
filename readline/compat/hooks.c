@@ -139,12 +139,21 @@ int hooked_fwrite(const void* data, int size, int count, FILE* stream)
 //------------------------------------------------------------------------------
 int hooked_fprintf(FILE* stream, const char* format, ...)
 {
-    char buffer[2048];
     va_list v;
 
     va_start(v, format);
-    vsnprintf(buffer, sizeof_array(buffer), format, v);
+    hooked_vfprintf(stream, format, v);
     va_end(v);
+
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+int hooked_vfprintf(FILE* stream, const char* format, va_list args)
+{
+    char buffer[2048];
+
+    vsnprintf(buffer, sizeof_array(buffer), format, args);
 
     buffer[sizeof_array(buffer) - 1] = '\0';
     hooked_fwrite(buffer, (int)strlen(buffer), 1, stream);

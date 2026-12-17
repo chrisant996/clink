@@ -10,6 +10,14 @@
 
 extern "C" int _rl_colored_stats;
 extern "C" int _rl_colored_completion_prefix;
+extern "C" void (*rl_fwrite_function)(FILE*, const char*, int);
+
+//------------------------------------------------------------------------------
+static str_moveable s_captured_output;
+static void capture_fwrite(FILE*, const char* data, int len)
+{
+    s_captured_output.concat(data, len);
+}
 
 //------------------------------------------------------------------------------
 static bool test_color(const str_base& s, const char* test)
@@ -168,6 +176,8 @@ TEST_CASE("Match colors : LS_COLORS")
 
     rollback<int> rb_stats(_rl_colored_stats, 1);
     rollback<int> rb_prefix(_rl_colored_completion_prefix, 1);
+    rollback<decltype(rl_fwrite_function)> rb_fwrite(rl_fwrite_function, capture_fwrite);
+    s_captured_output.clear();
     os::set_env("CLINK_MATCH_COLORS", nullptr);
 
     SECTION("defaults")
@@ -283,6 +293,7 @@ TEST_CASE("Match colors : LS_COLORS")
         os::set_env("LS_COLORS", "zz=1:di=93");
         parse_match_colors();
 
+        REQUIRE(s_captured_output.equals("readline: LS_COLORS: unrecognized prefix: zz\n"));
         REQUIRE(_rl_colored_stats);
 
         s.clear();
@@ -295,6 +306,9 @@ TEST_CASE("Match colors : LS_COLORS")
         os::set_env("LS_COLORS", "di=93:*.md");
         parse_match_colors();
 
+        REQUIRE(s_captured_output.equals(
+            "readline: LS_COLORS: missing = sign: *.md\n"
+            "readline: unparsable value for LS_COLORS environment variable\n"));
         REQUIRE(!_rl_colored_stats);
         REQUIRE(!_rl_colored_completion_prefix);
 
