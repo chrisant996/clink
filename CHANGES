@@ -8,6 +8,7 @@
 
 #### Fixes
 
+- Refreshing the prompt caused the suggestion list header to flicker (e.g. animated prompts such as for progress updates).
 - Resizing the terminal quickly could cause the prompt and input line display to drift up or down the screen, and leave garbled fragments on the screen.
 - Removing a line added via `add-history` in the same session left it in the history file.
 - `add-history` recorded an uninitialized/random timestamp when `history.time_stamp` was off.
