@@ -1,5 +1,36 @@
 # Changes
 
+### INTERNAL DEVELOPMENT (v1.99.*)
+
+#### Features
+
+- Added [clink.setborder()](#clink.setborder) and [clink.getborder()](#clink.getborder) to set or clear a border around the input line.
+
+#### Fixes
+
+- Resizing the terminal quickly could cause the prompt and input line display to drift up or down the screen, and leave garbled fragments on the screen.
+- Removing a line added via `add-history` in the same session left it in the history file.
+- `add-history` recorded an uninitialized/random timestamp when `history.time_stamp` was off.
+- `history.dupe_mode` set to `erase_prev` could mark the wrong line as deleted.
+- While using `reverse-search-history`, the matching search text was not properly highlighted.
+- In Readline/Bash, <kbd>Alt</kbd>-<kbd>Minus</kbd> <kbd>Alt</kbd>-<kbd>2</kbd> gives `-12`, so a numeric argument `-2` couldn't be entered.
+- In `match.coloring_rules`, a `^` in a pattern such as `[^a]*` was misinterpreted and prevented the pattern from matching anything.
+- `quoted insert` quoted only a single byte, not a whole Unicode codepoint, and it could result in invalid UTF8 input.
+- A self-recursive or tail-recursive keyboard macro binding looped forever instead of hitting the macro depth limit.
+- While replaying a keyboard macro string loaded from the `.inputrc` file and containing invalid UTF8 encoded bytes, the app could potentially hang due to missing UTF8 validation.
+- While recording a keyboard macro, encountering a "--More--" or "Display all _N_ possibilities?" prompt didn't record the response, causing replay of the macro to get out of sync.
+- VI mode:
+  - A count on both operator and motion didn't multiply (`2d3w` should behave like `d6w`).
+  - `.` after an `a`/`i`/`I`/`A` insert re-inserted only the last chunk of the inserted text (e.g. just `bar` of `foo bar`).
+  - When a single action inserted multiple words, multiple undo steps were created, but there should be only one undo step.
+  - `y%` wasn't inclusive.
+  - Backward `d%`/`c%`/`y%` (cursor on the closing paren) left out the starting paren.
+- High resolution mouse wheels could scroll down by mistake when moving the wheel only slightly up.
+- Under rare timing conditions, it was possible for keyboard input to be handled out of order, or for a Unicode codepoint to get garbled.
+- Under rare timing conditions, it was possible for a mouse click to get accidentally discarded.
+- Under rare timing conditions, it was possible for a <kbd>Ctrl</kbd>-<kbd>Break</kbd> event to get accidentally discarded.
+- Miscellaneous other small or obscure bugs.
+
 ### Releases from [chrisant996/clink](https://github.com/chrisant996/clink) fork
 
 #### v1.9.38
@@ -29,7 +60,7 @@
 - Added a caching optimization for git ahead/behind counts, to avoid unnecessary redundant costs.
 - Fixed animated prompts potentially repeatedly clearing the first line of the `clink-select-complete` list by mistake (regression introduced in v1.9.34).
 - Fixed an inline suggestion being empty by mistake if `autosuggest.strategy` has `complete` before `history` and the last word has a substring match for completion, but no prefix match.
-- Fixed `git.getaheadbehind()` return values, which were backwards.
+- Fixed [git.getaheadbehind()](#git.getaheadbehind) return values, which were backwards.
 - Fixed an obscure edge case that could potentially result in out of order input.
 - Fixed [#913](https://github.com/chrisant996/clink/issues/913); Clink command sometimes resolves to a nonexistent executable in the DLL cache folder.
 
@@ -50,7 +81,7 @@
 #### v1.9.32
 
 - Fixed agnoster, Headline, and pure custom prompts to show just the base directory name for the Python virtual env.
-- Fixed `rl.gethistoryindex()` during the `onbeginedit` callback and the first prompt filter per input line.
+- Fixed [rl.gethistoryindex()](#rl.gethistoryindex) during the `onbeginedit` callback and the first prompt filter per input line.
 - Fixed width calculation for combining marks such as diacritics; there's no fully reliable way to predict how a terminal will render combining marks, but Clink tries to accommodate different OS versions and console configuration modes and grapheme combinations to predict as closely as possible.
 
 #### v1.9.31
