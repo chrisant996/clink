@@ -293,7 +293,7 @@ TEST_CASE("Match colors : LS_COLORS")
         os::set_env("LS_COLORS", "zz=1:di=93");
         parse_match_colors();
 
-        REQUIRE(s_captured_output.equals("readline: LS_COLORS: unrecognized prefix: zz\n"));
+        REQUIRE(s_captured_output.equals("clink parse colors: LS_COLORS: unrecognized prefix: zz\n"));
         REQUIRE(_rl_colored_stats);
 
         s.clear();
@@ -307,8 +307,8 @@ TEST_CASE("Match colors : LS_COLORS")
         parse_match_colors();
 
         REQUIRE(s_captured_output.equals(
-            "readline: LS_COLORS: missing = sign: *.md\n"
-            "readline: unparsable value for LS_COLORS environment variable\n"));
+            "clink parse colors: LS_COLORS: missing = sign: *.md\n"
+            "clink parse colors: unparsable value for LS_COLORS environment variable\n"));
         REQUIRE(!_rl_colored_stats);
         REQUIRE(!_rl_colored_completion_prefix);
 

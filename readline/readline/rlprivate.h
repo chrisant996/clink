@@ -149,7 +149,6 @@ extern int _rl_reset_region_color (int, const char *);
 
 /* util.c */
 extern void _rl_ttymsg (const char *, ...)  __attribute__((__format__ (printf, 1, 2)));
-extern void _rl_errmsg (const char *, ...)  __attribute__((__format__ (printf, 1, 2)));
 
 extern int _rl_null_function (int, int);
 extern char *_rl_strindex (const char *, const char *);

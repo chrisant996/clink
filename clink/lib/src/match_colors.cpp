@@ -36,6 +36,7 @@
 #include <wildmatch/wildmatch.h>
 
 #include "match_colors.h"
+#include "rl_integration.h"
 
 extern "C" {
 #define READLINE_LIBRARY
@@ -202,6 +203,23 @@ static char* s_colors[C_NUM_ALL_INDICATORS] = {};
 static const char* s_error_context = nullptr;
 
 //------------------------------------------------------------------------------
+static void errmsg(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+
+    str<> s;
+    s.concat("clink parse colors: ");
+    s.vformat_append(format, args);
+    s.concat("\n");
+
+    hooked_fwrite(s.c_str(), s.length(), 1, stderr);
+    fflush(stderr);
+
+    va_end(args);
+}
+
+//------------------------------------------------------------------------------
 bool is_colored(enum_indicator_no colored_filetype)
 {
     char const* s = s_colors[colored_filetype];
@@ -349,7 +367,7 @@ concat_text:
             if (c == 0)
             {
                 state = STATE_ERROR;
-                _rl_errmsg("%s: missing end quote: %s", s_error_context, syntax);
+                errmsg("%s: missing end quote: %s", s_error_context, syntax);
                 break;
             }
             if (c == '\"')
@@ -395,7 +413,7 @@ concat_text:
                 break;
             case 0:
                 state = STATE_ERROR;
-                _rl_errmsg("%s: syntax error: %s", s_error_context, syntax);
+                errmsg("%s: syntax error: %s", s_error_context, syntax);
                 break;
             case 'a':   num = '\a'; break;  // Bell
             case 'b':   num = '\b'; break;  // Backspace
@@ -476,7 +494,7 @@ consume_digit:
             else
             {
                 state = STATE_ERROR;
-                _rl_errmsg("%s: syntax error: %s", s_error_context, syntax);
+                errmsg("%s: syntax error: %s", s_error_context, syntax);
             }
             break;
         }
@@ -504,7 +522,7 @@ static int32 get_token_and_value(str_iter& iter, str_base& token, str_base& valu
         return -1;
     if (r != '=')
     {
-        _rl_errmsg("%s: missing = sign: %s", s_error_context, orig);
+        errmsg("%s: missing = sign: %s", s_error_context, orig);
         return -1;
     }
 
@@ -663,7 +681,7 @@ static bool parse_ls_colors(const char* p)
         }
         if (r != '=')
         {
-            _rl_errmsg("%s: missing = sign: %s", s_error_context, orig);
+            errmsg("%s: missing = sign: %s", s_error_context, orig);
             ok = false;
             break;
         }
@@ -701,12 +719,12 @@ static bool parse_ls_colors(const char* p)
             }
         }
         if (!found)
-            _rl_errmsg("%s: unrecognized prefix: %s", s_error_context, label.c_str());
+            errmsg("%s: unrecognized prefix: %s", s_error_context, label.c_str());
     }
 
     if (!ok)
     {
-        _rl_errmsg("unparsable value for %s environment variable", s_error_context);
+        errmsg("unparsable value for %s environment variable", s_error_context);
         reset_ls_colors();
         _rl_colored_stats = 0;              // Can't have colored stats without colors.
         _rl_colored_completion_prefix = 0;  // Or colored prefixes.
@@ -836,7 +854,7 @@ void parse_match_colors()
             const int32 r = get_token_and_value(iter, token, value);
             if (r < 0)
             {
-                _rl_errmsg("unparsable value for %s string", s_error_context);
+                errmsg("unparsable value for %s string", s_error_context);
                 break;
             }
             if (r > 0)

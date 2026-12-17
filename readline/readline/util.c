@@ -128,21 +128,6 @@ _rl_ttymsg (const char *format, ...)
   rl_forced_update_display ();
 }
 
-void
-_rl_errmsg (const char *format, ...)
-{
-  va_list args;
-
-  va_start (args, format);
-
-  fprintf (stderr, "readline: ");
-  vfprintf (stderr, format, args);
-  fprintf (stderr, "\n");
-  fflush (stderr);
-
-  va_end (args);
-}
-
 /* **************************************************************** */
 /*								    */
 /*			String Utility Functions		    */
