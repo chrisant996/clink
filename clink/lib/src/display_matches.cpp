@@ -47,10 +47,6 @@ extern "C" {
 #include "readline/xmalloc.h"
 #include "readline/rlprivate.h"
 
-#if defined (COLOR_SUPPORT)
-#  include "readline/colors.h"
-#endif
-
 int __complete_get_screenwidth (void);
 int32 read_key_hook (void);
 char* __printable_part (char* pathname);

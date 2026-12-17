@@ -117,8 +117,6 @@ extern void rl_set_screen_size (int, int);
 extern void rl_get_screen_size (int *, int *);
 extern void rl_reset_screen_size (void);
 
-extern void rl_reparse_colors (void);
-
 extern int rl_set_paren_blink_timeout (int);
 
 /* History management functions. */

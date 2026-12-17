@@ -48,15 +48,7 @@ extern "C" {
 #include <readline/readline.h>
 #include "readline/xmalloc.h"
 #include <readline/rlprivate.h>
-#include <readline/colors.h>
-#if defined (COLOR_SUPPORT)
-#define PARSE_COLOR_ONLY_FUNCTION_PROTOTYPES
-#include <readline/parse-colors.h>
-#endif
 }
-
-static const auto& LS_COLORS_indicator = _rl_color_indicator;
-#define _rl_color_indicator __do_not_use__
 
 //------------------------------------------------------------------------------
 #ifdef INCLUDE_MATCH_COLORING_RULES
@@ -134,6 +126,7 @@ static setting_color g_common_match_prefix(
     "");
 
 //------------------------------------------------------------------------------
+#define RL_COLOR_PREFIX_EXTENSION       "readline-colored-completion-prefix"
 #define CFLAG_NORM                      0x0001
 #define CFLAG_FILE                      0x0002
 #define CFLAG_DIR                       0x0004
@@ -141,9 +134,6 @@ static setting_color g_common_match_prefix(
 #define CFLAG_HIDDEN                    0x0010
 #define CFLAG_SYMLINK                   0x0020
 #define CFLAG_EXEC                      0x0040
-#define C_READONLY                      (C_NUM_INDICATORS + 0)
-#define C_HIDDEN                        (C_NUM_INDICATORS + 1)
-#define C_NUM_INDICATORS_EXTENDED       (C_NUM_INDICATORS + 2)
 static const struct {
     const char* name;
     int32 rlind;
@@ -159,11 +149,56 @@ static const struct {
     { "ex", C_EXEC,     CFLAG_EXEC },
     { "mi", C_MISSING,  0 },
     { "or", C_ORPHAN,   0 },
-    { "so", C_SOCK,     0 },
+    { "so", C_PREFIX,     0 },
 };
 
 //------------------------------------------------------------------------------
-static char* s_colors[C_NUM_INDICATORS_EXTENDED] = {};
+// All indicator labels recognized in %LS_COLORS%.  Indicators that Clink
+// doesn't use have index -1; they're parsed but their values aren't stored.
+static const struct {
+    const char* name;
+    int32 index;
+    const char* default_value;
+} c_ls_indicators[] =
+{
+    { "lc", C_LEFT,         "\x1b[" },  // Left of color sequence.
+    { "rc", C_RIGHT,        "m" },      // Right of color sequence.
+    { "ec", C_END,          nullptr },  // End color (replaces lc+no+rc).
+    { "rs", C_RESET,        "0" },      // Reset to ordinary colors.
+    { "no", C_NORM,         nullptr },  // Normal.
+    { "fi", C_FILE,         nullptr },  // File.
+    { "di", C_DIR,          "01;33" },  // Directory: bright yellow.
+    { "ln", C_LINK,         "target" }, // Symlink: color according to target.
+    { "pi", -1 },
+    { "so", C_PREFIX,         "01;35" },  // Common prefix: bright magenta.
+    { "bd", -1 },
+    { "cd", -1 },
+    { "mi", C_MISSING,      nullptr },  // Missing file.
+    { "or", C_ORPHAN,       nullptr },  // Orphaned symlink.
+    { "ex", C_EXEC,         "01;32" },  // Executable: bright green.
+    { "do", -1 },
+    { "su", -1 },
+    { "sg", -1 },
+    { "st", -1 },
+    { "ow", -1 },
+    { "tw", -1 },
+    { "ca", -1 },
+    { "mh", -1 },
+    { "cl", C_CLR_TO_EOL,   "\x1b[K" }, // Clear to end of line.
+};
+
+struct ls_color_ext
+{
+    str_moveable m_ext;                     // Filename suffix to match.
+    str_moveable m_seq;                     // The sequence to output when matched.
+};
+
+// Later definitions take precedence over earlier ones, so search in reverse.
+static std::vector<ls_color_ext> s_ls_ext;
+static bool s_ls_sock_overridden = false;
+
+//------------------------------------------------------------------------------
+static char* s_colors[C_NUM_ALL_INDICATORS] = {};
 static const char* s_error_context = nullptr;
 
 //------------------------------------------------------------------------------
@@ -235,11 +270,18 @@ static char* copy_str(const char* str, int32 len)
 //      \...    ->  Any other character following Backslash is accepted as
 //                  itself, including \: \= \" \^ \\ and so on.
 //
+// When carets is true, the following caret escape sequences are supported:
+//      ^@ .. ^~  ->  Control character (the character AND 0x1f).
+//      ^?        ->  DELETE.
+//
+// When quotes is true, a quote character begins a quoted span (otherwise it is
+// accepted as itself).
+//
 // There are three ways to prevent spaces from being treated as delimiters:
-//      - Surround the string with quotes:      "abc def"
+//      - Surround the string with quotes:      "abc def"   (if quotes is true)
 //      - Use the \_ escape sequence:           abc\_def
 //      - Use \ followed by a space:            abc\ def
-static int32 get_token(str_iter& iter, str_base& token, char delim1, char delim2, bool verbatim, bool* quoted=nullptr)
+static int32 get_token(str_iter& iter, str_base& token, char delim1, char delim2, bool verbatim, bool carets, bool quotes, bool* quoted=nullptr)
 {
     int32 ret = 0;
     const char* syntax = iter.get_pointer();
@@ -267,6 +309,8 @@ static int32 get_token(str_iter& iter, str_base& token, char delim1, char delim2
                 state = STATE_END;
                 break;
             case '\"':
+                if (!quotes)
+                    goto concat_text;
                 state = STATE_QUOTE;
                 syntax = ptr;
                 if (quoted)
@@ -281,6 +325,8 @@ static int32 get_token(str_iter& iter, str_base& token, char delim1, char delim2
                     goto concat_text;
                 break;
             case '^':
+                if (!carets)
+                    goto concat_text;
                 state = STATE_CARET;
                 syntax = ptr;
                 if (verbatim)
@@ -417,7 +463,6 @@ consume_digit:
             break;
 
         case STATE_CARET:
-assert(false);
             if (c >= '@' && c <= '~')
             {
                 num = c & 0x1f;
@@ -454,7 +499,7 @@ static int32 get_token_and_value(str_iter& iter, str_base& token, str_base& valu
     int32 r;
     const char* const orig = iter.get_pointer();
 
-    r = get_token(iter, token, ':', '=', true/*verbatim*/);
+    r = get_token(iter, token, ':', '=', true/*verbatim*/, false/*carets*/, true/*quotes*/);
     if (r < 0)
         return -1;
     if (r != '=')
@@ -463,7 +508,7 @@ static int32 get_token_and_value(str_iter& iter, str_base& token, str_base& valu
         return -1;
     }
 
-    r = get_token(iter, value, ':', 0, false/*verbatim*/);
+    r = get_token(iter, value, ':', 0, false/*verbatim*/, true/*carets*/, true/*quotes*/);
     if (r < 0)
         return -1;
 
@@ -487,7 +532,7 @@ static bool parse_rule(str_iter& iter, str<16>& value, color_rule& rule)
     while (iter.more())
     {
         bool quoted;
-        if (get_token(iter, token, ' ', 0, false/*verbatim*/, &quoted) < 0)
+        if (get_token(iter, token, ' ', 0, false/*verbatim*/, false/*carets*/, true/*quotes*/, &quoted) < 0)
             return false;
         if (!token.length())
             continue;
@@ -560,7 +605,7 @@ static bool parse_rule(str_iter& iter, str<16>& value, color_rule& rule)
         s_colors[rlind] = copy_str(value.c_str(), value.length());
         s_colored_stats = true;
         assert(s_colors[rlind]);
-        if (rlind == C_SOCK)
+        if (rlind == C_PREFIX)
             s_completion_prefix = value.c_str();
         return false;
     }
@@ -572,6 +617,103 @@ static bool parse_rule(str_iter& iter, str<16>& value, color_rule& rule)
     }
 
     return false;
+}
+
+//------------------------------------------------------------------------------
+static void reset_ls_colors()
+{
+    for (const auto& ind : c_ls_indicators)
+    {
+        if (ind.index < 0)
+            continue;
+        free(s_colors[ind.index]);
+        const char* const def = ind.default_value;
+        s_colors[ind.index] = def ? copy_str(def, int32(strlen(def))) : nullptr;
+    }
+
+    std::vector<ls_color_ext> empty;
+    s_ls_ext.swap(empty);
+    s_ls_sock_overridden = false;
+}
+
+//------------------------------------------------------------------------------
+// Parses the %LS_COLORS% syntax.  On failure, reports an error, reverts to the
+// default colors, and returns false.
+static bool parse_ls_colors(const char* p)
+{
+    str_iter iter(p);
+    str<16> label;
+    str_moveable value;
+    bool ok = true;
+
+    while (iter.more())
+    {
+        if (iter.peek() == ':')
+        {
+            iter.next();
+            continue;
+        }
+
+        const char* const orig = iter.get_pointer();
+        int32 r = get_token(iter, label, ':', '=', false/*verbatim*/, true/*carets*/, false/*quotes*/);
+        if (r < 0)
+        {
+            ok = false;
+            break;
+        }
+        if (r != '=')
+        {
+            _rl_errmsg("%s: missing = sign: %s", s_error_context, orig);
+            ok = false;
+            break;
+        }
+
+        r = get_token(iter, value, ':', 0, false/*verbatim*/, true/*carets*/, false/*quotes*/);
+        if (r < 0)
+        {
+            ok = false;
+            break;
+        }
+
+        if (label.c_str()[0] == '*')
+        {
+            ls_color_ext e;
+            e.m_ext = label.c_str() + 1;
+            e.m_seq = std::move(value);
+            s_ls_ext.emplace_back(std::move(e));
+            continue;
+        }
+
+        bool found = false;
+        for (const auto& ind : c_ls_indicators)
+        {
+            if (label.equals(ind.name))
+            {
+                if (ind.index >= 0)
+                {
+                    free(s_colors[ind.index]);
+                    s_colors[ind.index] = copy_str(value.c_str(), value.length());
+                    if (ind.index == C_PREFIX)
+                        s_ls_sock_overridden = true;
+                }
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+            _rl_errmsg("%s: unrecognized prefix: %s", s_error_context, label.c_str());
+    }
+
+    if (!ok)
+    {
+        _rl_errmsg("unparsable value for %s environment variable", s_error_context);
+        reset_ls_colors();
+        _rl_colored_stats = 0;              // Can't have colored stats without colors.
+        _rl_colored_completion_prefix = 0;  // Or colored prefixes.
+        return false;
+    }
+
+    return true;
 }
 
 //------------------------------------------------------------------------------
@@ -635,69 +777,50 @@ void parse_match_colors()
     }
     s_using_color_rules = !s.empty();
 
-    if (s_using_color_rules)
-    {
-        _rl_free_colors(); // Discard LS_COLORS and revert to defaults.
-    }
-    else if (_rl_colored_stats || _rl_colored_completion_prefix)
-    {
-        _rl_parse_colors();
-
-        if (_rl_colored_completion_prefix > 0)
-        {
-            // If C_SOCK was overridden, then that supersedes the
-            // g_common_match_prefix setting.  But override it early so that
-            // readline-colored-completion-prefix can supersede C_SOCK.
-            const auto sock = LS_COLORS_indicator[C_SOCK];
-            if (sock.string != c_default_completion_prefix_color)
-            {
-                s_completion_prefix.clear();
-                s_completion_prefix.concat(sock.string, sock.len);
-            }
-        }
-
-        str<> ext;
-        for (const COLOR_EXT_TYPE* e = _rl_color_ext_list; e; e = e->next)
-        {
-            ext.clear();
-            ext.concat(e->ext.string, e->ext.len);
-            if (_rl_colored_completion_prefix &&
-                ext.equals("readline-colored-completion-prefix"))
-            {
-                s_completion_prefix.clear();
-                s_completion_prefix.concat(e->seq.string, e->seq.len);
-                break;
-            }
-        }
-    }
-
-    // Always copy the LS_COLORS indicators, because clink-select-complete
+    // Always initialize the LS_COLORS indicators, because clink-select-complete
     // needs C_LEFT/etc to be initialized.
-    for (int32 i = 0; i < sizeof_array(s_colors); ++i)
+    reset_ls_colors();
+
+    if (!s_using_color_rules && (_rl_colored_stats || _rl_colored_completion_prefix))
     {
-        free(s_colors[i]);
+        str<> ls_colors;
+        s_error_context = "LS_COLORS";
+        if (os::get_env("LS_COLORS", ls_colors) && !ls_colors.empty())
+            parse_ls_colors(ls_colors.c_str());
 
+        if (_rl_colored_completion_prefix > 0 && s_ls_sock_overridden)
+        {
+            // If C_PREFIX was overridden, then that supersedes the
+            // g_common_match_prefix setting.  But override it early so that
+            // readline-colored-completion-prefix can supersede C_PREFIX.
+            s_completion_prefix = s_colors[C_PREFIX];
+        }
+
+        if (_rl_colored_completion_prefix)
+        {
+            for (auto e = s_ls_ext.rbegin(); e != s_ls_ext.rend(); ++e)
+            {
+                if (e->m_ext.equals(RL_COLOR_PREFIX_EXTENSION))
+                {
+                    s_completion_prefix = e->m_seq.c_str();
+                    break;
+                }
+            }
+        }
+    }
+
+    for (int32 i = C_NUM_LS_INDICATORS; i < sizeof_array(s_colors); ++i)
+    {
         const char* str;
-        int32 len;
-        if (i < C_NUM_INDICATORS)
-        {
-            const struct bin_str* s;
-            s = &LS_COLORS_indicator[i];
-            str = s->string;
-            len = s->len;
-        }
+        if (i == C_READONLY)
+            str = _rl_readonly_color;
+        else if (i == C_HIDDEN)
+            str = _rl_hidden_color;
         else
-        {
-            if (i == C_READONLY)
-                str = _rl_readonly_color;
-            else if (i == C_HIDDEN)
-                str = _rl_hidden_color;
-            else
-                str = nullptr;
-            len = str ? int32(strlen(str)) : 0;
-        }
+            str = nullptr;
 
-        s_colors[i] = copy_str(str, len);
+        free(s_colors[i]);
+        s_colors[i] = copy_str(str, str ? int32(strlen(str)) : 0);
     }
 
     // Parse match coloring rules, if any.
@@ -718,7 +841,7 @@ void parse_match_colors()
             }
             if (r > 0)
             {
-                if (token.equals("readline-colored-completion-prefix"))
+                if (token.equals(RL_COLOR_PREFIX_EXTENSION))
                 {
                     s_colored_stats = true;
                     override = true;
@@ -758,27 +881,6 @@ bool using_match_colors()
 }
 
 //------------------------------------------------------------------------------
-static void ls_concat_color_indicator(enum_indicator_no colored_filetype, str_base& out)
-{
-    const struct bin_str *ind = &LS_COLORS_indicator[colored_filetype];
-    out.concat(ind->string, ind->len);
-}
-
-//------------------------------------------------------------------------------
-void ls_make_color(const char* seq, int32 len, str_base& out)
-{
-    // Need to reset so not dealing with attribute combinations.
-    if (s_norm_colored)
-    {
-        ls_concat_color_indicator(C_LEFT, out);
-        ls_concat_color_indicator(C_RIGHT, out);
-    }
-    ls_concat_color_indicator(C_LEFT, out);
-    out.concat(seq, len);
-    ls_concat_color_indicator(C_RIGHT, out);
-}
-
-//------------------------------------------------------------------------------
 void make_color(const char* seq, str_base& out)
 {
     // Need to reset so not dealing with attribute combinations.
@@ -791,7 +893,7 @@ void make_color(const char* seq, str_base& out)
 static bool get_ls_color(const char *f, match_type type, str_base& out)
 {
     enum_indicator_no colored_filetype;
-    COLOR_EXT_TYPE *ext; // Color extension.
+    const ls_color_ext* ext; // Color extension.
     size_t len;          // Length of name.
 
     const char *name;
@@ -834,7 +936,7 @@ static bool get_ls_color(const char *f, match_type type, str_base& out)
                 linkok = linkstat.st_mode != 0;
             else
                 linkok = stat(name, &linkstat) == 0;
-            if (linkok && _strnicmp(LS_COLORS_indicator[C_LINK].string, "target", 6) == 0)
+            if (linkok && _strnicmp(s_colors[C_LINK], "target", 6) == 0)
                 mode = linkstat.st_mode;
         }
         else
@@ -846,10 +948,10 @@ static bool get_ls_color(const char *f, match_type type, str_base& out)
 
     // Is this a nonexistent file?  If so, linkok == -1.
 
-    if (linkok == -1 && LS_COLORS_indicator[C_MISSING].string != nullptr)
+    if (linkok == -1 && s_colors[C_MISSING] != nullptr)
         colored_filetype = C_MISSING;
 #if defined(S_ISLNK)
-    else if (linkok == 0 && S_ISLNK(mode) && LS_COLORS_indicator[C_ORPHAN].string != nullptr)
+    else if (linkok == 0 && S_ISLNK(mode) && s_colors[C_ORPHAN] != nullptr)
         colored_filetype = C_ORPHAN; // dangling symlink.
 #endif
     else if (stat_ok != 0)
@@ -861,7 +963,7 @@ static bool get_ls_color(const char *f, match_type type, str_base& out)
         else if (S_ISDIR(mode))
             colored_filetype = C_DIR;
 #if defined(S_ISLNK)
-        else if (S_ISLNK(mode) && _strnicmp(LS_COLORS_indicator[C_LINK].string, "target", 6) != 0)
+        else if (S_ISLNK(mode) && _strnicmp(s_colors[C_LINK], "target", 6) != 0)
             colored_filetype = C_LINK;
 #endif
         else
@@ -900,7 +1002,7 @@ static bool get_ls_color(const char *f, match_type type, str_base& out)
         if (override_color)
         {
             free(filename); // nullptr or savestring return value.
-            ls_make_color(override_color, int32(strlen(override_color)), out);
+            make_color(override_color, out);
             return true;
         }
     }
@@ -912,26 +1014,27 @@ static bool get_ls_color(const char *f, match_type type, str_base& out)
         // Test if NAME has a recognized suffix.
         len = strlen(name);
         name += len; // Pointer to final \0.
-        for (ext = _rl_color_ext_list; ext != nullptr; ext = ext->next)
+        for (auto e = s_ls_ext.rbegin(); e != s_ls_ext.rend(); ++e)
         {
-            if (ext->ext.len <= len && _strnicmp(name - ext->ext.len, ext->ext.string,
-                                                 ext->ext.len) == 0)
+            const size_t ext_len = e->m_ext.length();
+            if (ext_len <= len && _strnicmp(name - ext_len, e->m_ext.c_str(), ext_len) == 0)
+            {
+                ext = &*e;
                 break;
+            }
         }
     }
 
     free(filename); // nullptr or savestring return value.
 
+    const char* const seq = ext ? ext->m_seq.c_str() : s_colors[colored_filetype];
+    if (seq != nullptr)
     {
-        const struct bin_str* const s = ext ? &(ext->seq) : &LS_COLORS_indicator[colored_filetype];
-        if (s->string != nullptr)
-        {
-            ls_make_color(s->string, s->len, out);
-            return true;
-        }
-        else
-            return false;
+        make_color(seq, out);
+        return true;
     }
+    else
+        return false;
 }
 
 //------------------------------------------------------------------------------
@@ -1184,7 +1287,7 @@ const char* get_completion_prefix_color()
 }
 
 //------------------------------------------------------------------------------
-extern "C" void _rl_print_pager_color()
+void _rl_print_pager_color()
 {
     str<16> s;
     make_color(_rl_pager_color, s);

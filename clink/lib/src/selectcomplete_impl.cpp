@@ -10,6 +10,7 @@
 #include "matches.h"
 #include "matches_lookaside.h"
 #include "match_pipeline.h"
+#include "match_colors.h"
 #include "display_matches.h"
 #include "display_readline.h"
 #include "column_widths.h"
@@ -38,7 +39,6 @@ extern "C" {
 #include <readline/readline.h>
 #include <readline/rlprivate.h>
 #include <readline/rldefs.h>
-#include <readline/colors.h>
 int __compare_match(char* text, const char* match);
 int __append_to_match(char* text, int orig_start, int delimiter, int quote_char, int nontrivial_match);
 char* __printable_part(char* text);

@@ -66,10 +66,6 @@ extern int errno;
 #include "rlshell.h"
 #include "xmalloc.h"
 
-#if defined (COLOR_SUPPORT)
-#  include "parse-colors.h"
-#endif
-
 #ifndef RL_LIBRARY_VERSION
 #  define RL_LIBRARY_VERSION "8.1"
 #endif
@@ -234,9 +230,4 @@ readline_initialize_everything (void)
      been set yet, then do so now. */
   if (rl_completer_word_break_characters == 0)
     rl_completer_word_break_characters = rl_basic_word_break_characters;
-
-#if defined (COLOR_SUPPORT)
-  if (_rl_colored_stats || _rl_colored_completion_prefix)
-    _rl_parse_colors ();
-#endif
 }

@@ -65,10 +65,6 @@ extern "C" {
 #include "readline/xmalloc.h"
 #include "readline/rlprivate.h"
 
-#if defined (COLOR_SUPPORT)
-#  include "readline/colors.h"
-#endif
-
 #include "hooks.h"
 
 extern void (*rl_fwrite_function)(FILE*, const char*, int);

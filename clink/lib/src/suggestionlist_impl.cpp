@@ -37,7 +37,6 @@ extern "C" {
 #include <readline/readline.h>
 #include <readline/rlprivate.h>
 #include <readline/rldefs.h>
-#include <readline/colors.h>
 };
 
 

@@ -71,10 +71,6 @@ extern int errno;
 #include "xmalloc.h"
 #include "rlprivate.h"
 
-#if defined (COLOR_SUPPORT)
-#  include "colors.h"
-#endif
-
 #ifndef MIN
 #define MIN(x,y) (((x) < (y)) ? (x): (y))
 #endif
