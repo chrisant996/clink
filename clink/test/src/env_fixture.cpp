@@ -24,7 +24,7 @@ env_fixture::env_fixture(const char** env)
 }
 
 //------------------------------------------------------------------------------
-env_fixture::~env_fixture()
+env_fixture::~env_fixture() noexcept(false)
 {
     clear();
 

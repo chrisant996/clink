@@ -151,7 +151,7 @@ struct test_scoped
 {
     struct holder_base
     {
-        virtual         ~holder_base() = default;
+        virtual         ~holder_base() noexcept(false) = default;
     };
 
     template <typename T>
@@ -177,21 +177,30 @@ struct test_scoped
     }
 
     // The root section is made current so that REQUIRE works in destructors.
-    static void destroy_all(section& root)
+    static int destroy_all(section& root)
     {
         section*& outer = section::get_outer_store();
         section* const prev = outer;
         outer = &root;
 
+        int failures = 0;
         auto& list = get_list();
         while (!list.empty())
         {
             holder_base* const h = list.back().second;
             list.pop_back();
-            delete h;
+            try
+            {
+                delete h;
+            }
+            catch (...)
+            {
+                ++failures;
+            }
         }
 
         outer = prev;
+        return failures;
     }
 
 private:
@@ -292,7 +301,11 @@ inline bool run(const char* prefix="", int32 times=0)
             ++fail_count;
         }
 
-        test_scoped::destroy_all(root);
+        if (auto destory_failures = test_scoped::destroy_all(root))
+        {
+            caught = true;
+            fail_count += destory_failures;
+        }
 
         assert_count += root.m_assert_count;
 

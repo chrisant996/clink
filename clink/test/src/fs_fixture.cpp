@@ -39,6 +39,8 @@ static bool unlink_with_retry(const char* name)
     {
         if (os::unlink(name))
             return true;
+        if (errno == ENOENT)
+            return true;
         if (--attempts == 0)
             return false;
         sleep_for_retry();
@@ -52,6 +54,8 @@ static bool remove_dir_with_retry(const char* name)
     while (true)
     {
         if (os::remove_dir(name))
+            return true;
+        if (errno == ENOENT)
             return true;
         if (--attempts == 0)
             return false;
@@ -93,7 +97,7 @@ fs_fixture::fs_fixture(const char** fs)
 }
 
 //------------------------------------------------------------------------------
-fs_fixture::~fs_fixture()
+fs_fixture::~fs_fixture() noexcept(false)
 {
     os::set_current_dir(m_root.c_str());
     os::set_current_dir("..");

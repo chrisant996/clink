@@ -10,7 +10,7 @@ class fs_fixture
 {
 public:
                     fs_fixture(const char** fs=nullptr);
-                    ~fs_fixture();
+                    ~fs_fixture() noexcept(false);
     const char*     get_root() const;
     void            make_current() const;
 

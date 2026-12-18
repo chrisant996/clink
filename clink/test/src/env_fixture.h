@@ -8,7 +8,7 @@ class env_fixture
 {
 public:
                     env_fixture(const char** env);
-                    ~env_fixture();
+                    ~env_fixture() noexcept(false);
 
 protected:
     void            convert_eq_to_null(wchar_t* env_strings);
