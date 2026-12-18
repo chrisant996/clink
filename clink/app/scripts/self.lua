@@ -705,6 +705,7 @@ local function filter_hidden()
         local keep = {}
         for _, m in ipairs(matches) do
             if m.match ~= "drawtest" and
+                    m.match ~= "reflowtest" and
                     m.match ~= "testbed" and
                     m.match ~= "lua" then
                 table.insert(keep, m)
