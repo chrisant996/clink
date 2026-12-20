@@ -324,6 +324,50 @@ project("tib")
     files("readline/compat/*.hpp")
 
 --------------------------------------------------------------------------------
+-- tib's own test and example programs, built the same way as in the standalone
+-- tib repo:  tib's own host and wcwidth, Unicode, and no TIB_CONFIG_H.
+--
+-- They are excluded from the solution build.  To build one on demand, build
+-- its project file, e.g. `bld /sln tib_test.vcxproj`.
+project("tib_test")
+    excludefrombuild("On")
+    language("c++")
+    kind("consoleapp")
+    targetname("tib_test")
+    characterset("Unicode")
+    exceptionhandling("on")
+    removedefines("TIB_CONFIG_H")
+    removedefines("HAVE_CONFIG_H")
+    removedefines("HANDLE_MULTIBYTE")
+    removedefines("_HAS_EXCEPTIONS=0")
+    includedirs("tib/include")
+    includedirs("tib/include/wcwidth")
+    includedirs("tib/tib")
+    files("tib/tib/*.cpp")
+    files("tib/host/*.cpp")
+    files("tib/wcwidth/*.cpp")
+    files("tib/test/*.cpp")
+    files("tib/test/test.rc")
+
+project("tib_example")
+    excludefrombuild("On")
+    language("c++")
+    kind("consoleapp")
+    targetname("tib_example")
+    characterset("Unicode")
+    removedefines("TIB_CONFIG_H")
+    removedefines("HAVE_CONFIG_H")
+    removedefines("HANDLE_MULTIBYTE")
+    includedirs("tib/include")
+    includedirs("tib/include/wcwidth")
+    includedirs("tib/tib")
+    files("tib/tib/*.cpp")
+    files("tib/host/*.cpp")
+    files("tib/wcwidth/*.cpp")
+    files("tib/example/*.cpp")
+    files("tib/example/example.rc")
+
+--------------------------------------------------------------------------------
 project("getopt")
     language("c")
     kind("staticlib")
