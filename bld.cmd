@@ -121,6 +121,7 @@ if exist "%~1" (
 goto :eof
 
 :findsln
+set __SLN=
 call :findslnx_worker "%__FINDSLN%" "%__MSBUILD%"
 if not "%__SLN%" == "" goto :nextarg
 call :findslnx_worker ".build\vs2026\%__FINDSLN%" "%ProgramFiles%\Microsoft Visual Studio\18\Enterprise\MSBuild\Current\Bin\MSBuild.exe"
@@ -229,6 +230,8 @@ echo   /multi        Multi processor build %CYAN%(default)%NORM%.
 echo   /single       Single processor build.
 echo.
 echo   /t target     Build target.
+echo   /sln file     Build a solution or project file, e.g. a project that is
+echo                 excluded from the solution build:  /sln foo.vcxproj
 echo.
 echo.  /??           Show MSBuild help.
 echo.
