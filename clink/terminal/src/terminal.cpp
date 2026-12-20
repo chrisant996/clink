@@ -13,8 +13,20 @@
 //------------------------------------------------------------------------------
 static bool s_has_synchronize_output = false;
 static bool s_win11 = false;
-tib_terminal_bridge* g_terminal = nullptr;
 bell_preference g_bell_preference = bell_preference::audible;
+bool g_debug_log_input_pipeline = false;
+
+// uint32 g_ambiguous_keyseq_timeout = 500;
+extern "C" int g_ambiguous_keyseq_timeout = 500;
+
+//------------------------------------------------------------------------------
+static terminal_in* s_active_in = nullptr;
+static terminal_out* s_active_out = nullptr;
+
+void set_active_terminal_in(terminal_in* in) { s_active_in = in; }
+void set_active_terminal_out(terminal_out* out) { s_active_out = out; }
+terminal_in* get_active_terminal_in() { return s_active_in; }
+terminal_out* get_active_terminal_out() { return s_active_out; }
 
 //------------------------------------------------------------------------------
 void terminal_discover_config(terminal_in* in)

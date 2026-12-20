@@ -17,6 +17,7 @@
 #include <lib/history_list.h>
 #include <lib/rl_integration.h>
 #include <terminal/terminal.h>
+#include <terminal/key_dispatcher.h>
 #include <utils/app_context.h>
 
 #include <initializer_list>
@@ -1544,7 +1545,7 @@ TEST_CASE("history list incremental search")
     SECTION("Quoted needle input records and plays back in keyboard macros")
     {
         tester.feed_input("\x18" "(");
-        const auto recorder = g_terminal->get_macro_recorder_if_recording();
+        const auto recorder = g_key_dispatcher.get_macro_recorder_if_recording();
         REQUIRE(recorder);
         tester.feed_input(CTRL_R "one\x16\t\n");
         tester.feed_input("\x18" ")");
@@ -1559,7 +1560,7 @@ TEST_CASE("history list incremental search")
     SECTION("Search input records and plays back in keyboard macros")
     {
         tester.feed_input("\x18" "(");
-        const auto recorder = g_terminal->get_macro_recorder_if_recording();
+        const auto recorder = g_key_dispatcher.get_macro_recorder_if_recording();
         REQUIRE(recorder);
         tester.feed_input(CTRL_R "arg\n");
         tester.feed_input("\x18" ")");

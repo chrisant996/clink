@@ -13,6 +13,7 @@
 #include <terminal/terminal.h>
 #include <terminal/terminal_in.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
 #include <terminal/ecma48_wrapper.h>
 #include <terminal/key_sequence_parser.h>
 #include "rl_commands.h"
@@ -1266,7 +1267,7 @@ static bool is_keyentry_equivalent(const Keyentry* map, int32 a, int32 b)
 //------------------------------------------------------------------------------
 static bool print_warnings(const std::vector<str_moveable>& warnings, int32 max_width, pager* pager)
 {
-    assert(g_terminal);
+    assert(term_active());
 
     if (warnings.size() > 0)
     {
@@ -1275,7 +1276,7 @@ static bool print_warnings(const std::vector<str_moveable>& warnings, int32 max_
         if (pager && !pager->on_print_lines(1))
             stop = true;
         else
-            g_terminal->write("\n");
+            tib::term_out("\n");
 
         int32 num_warnings = stop ? 0 : int32(warnings.size());
         for (int32 i = 0; i < num_warnings; ++i)
@@ -1294,8 +1295,8 @@ static bool print_warnings(const std::vector<str_moveable>& warnings, int32 max_
             }
 
             // Print the warning.
-            g_terminal->write(s.c_str(), s.length());
-            g_terminal->write("\n");
+            tib::term_out(s.c_str(), s.length());
+            tib::term_out("\n");
         }
 
         if (pager)
@@ -1304,7 +1305,7 @@ static bool print_warnings(const std::vector<str_moveable>& warnings, int32 max_
                 return false;
         }
 
-        g_terminal->write("\n");
+        tib::term_out("\n");
     }
 
     return true;
@@ -1515,7 +1516,7 @@ void show_key_bindings(bool friendly, int32 mode, std::vector<key_binding_info>*
                     else
                         len += 1 + min(cell_count(entry.macro_text), macro_limit) + 1;
                 }
-                lines += len / g_terminal->get_columns();
+                lines += len / term_get_columns();
             }
             if (!pager.on_print_lines(lines))
                 break;
@@ -1585,7 +1586,7 @@ void show_key_bindings(bool friendly, int32 mode, std::vector<key_binding_info>*
 
                 // Print the key binding.
                 if (!out)
-                    g_terminal->write(str.c_str(), str.length());
+                    tib::term_out(str.c_str(), str.length());
                 else
                     out->emplace_back(std::move(info));
 
@@ -1598,12 +1599,12 @@ void show_key_bindings(bool friendly, int32 mode, std::vector<key_binding_info>*
             {
                 str.clear();
                 str << "\x1b[7m" << line.m_heading << "\x1b[m";
-                g_terminal->write(str.c_str(), str.length());
+                tib::term_out(str.c_str(), str.length());
             }
         }
 
         if (!out)
-            g_terminal->write("\n");
+            tib::term_out("\n");
     }
 
     if (!out)
@@ -1851,7 +1852,7 @@ static bool funcmac_dumper_internal(tib::editor_context& ctx, bool macros, bool 
                 ++i;
             }
 
-            g_terminal->write(line.c_str(), line.length());
+            tib::term_out(line.c_str(), line.length());
         }
 
         rl_reset_line_state();
@@ -1928,14 +1929,14 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
         key = read_key_direct(false/*wait*/);
         if (key < 0 || terminal_in::is_input_event(key))
         {
-            g_terminal->write("\r\x1b[Kwhat-is: ");
+            tib::term_out("\r\x1b[Kwhat-is: ");
             if (keyseq.length())
                 translate_keyseq(keyseq.c_str(), keyseq.length(), &key_name, friendly, sort);
             if (key_name)
             {
                 s.clear();
                 s << "\x1b[0;1m" << key_name << "\x1b[m,";
-                g_terminal->write(s.c_str(), s.length());
+                tib::term_out(s.c_str(), s.length());
                 free(key_name);
                 key_name = nullptr;
             }
@@ -1964,8 +1965,10 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
         if (resolved.ambiguous())
         {
             // An ambiguous key sequence ends when typed input runs out, or at
-            // a key sequence boundary during playback.
-            if (tib::term_has_macro_input() ? boundary : !tib::term_in_avail(g_ambiguous_keyseq_timeout))
+            // a key sequence boundary or the end of the macro text during
+            // playback.
+            if (tib::term_at_end_of_playback() ||
+                (tib::term_has_macro_input() ? boundary : !tib::term_in_available(g_ambiguous_keyseq_timeout)))
                 resolved = prober.resolve_pending();
         }
         if (resolved.more())
@@ -1975,9 +1978,12 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
         if (lookup.outcome != tib::dispatch_outcome::match)
         {
             // Read the rest of the key sequence:  until typed input runs out,
-            // or until a key sequence boundary during playback.
+            // or until a key sequence boundary or the end of the macro text
+            // during playback.
             while (true)
             {
+                if (tib::term_at_end_of_playback())
+                    break;
                 if (tib::term_has_macro_input())
                 {
                     if (boundary)
@@ -2003,7 +2009,7 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
     if (clink_is_signaled())
         return 0;
 
-    g_terminal->write("\r\x1b[J");
+    tib::term_out("\r\x1b[J");
 
     if (keyseq.length() > 0)
     {
@@ -2066,7 +2072,7 @@ int32_t clink_what_is(tib::editor_context& ctx, int32_t key, const char* name, c
             str<> tmp;
             ecma48_wrapper wrapper(s.c_str(), _rl_screenwidth - 2);
             while (wrapper.next(tmp))
-                g_terminal->write(tmp.c_str(), tmp.length());
+                tib::term_out(tmp.c_str(), tmp.length());
         }
     }
 

@@ -25,9 +25,9 @@ int32 test_terminal_in::end(bool /*can_show_cursor*/)
 }
 
 //------------------------------------------------------------------------------
-bool test_terminal_in::available(uint32 timeout)
+bool test_terminal_in::available(uint32 timeout) noexcept
 {
-    return m_head < m_queue.size();
+    return !m_pushed.empty() || m_head < m_queue.size();
 }
 
 //------------------------------------------------------------------------------
@@ -38,17 +38,27 @@ void test_terminal_in::select(input_idle* /*callback*/, uint32 /*timeout*/)
 }
 
 //------------------------------------------------------------------------------
-int32 test_terminal_in::read()
+// Like win_terminal_in, this queues the next mocked input and returns the
+// result of reading the queue.
+int32 test_terminal_in::read() noexcept
 {
-    if (m_head >= m_queue.size())
-        return terminal_in::input_none;
-    const int32 c = m_queue[m_head++];
+    int32 c = terminal_in::input_none;
+    if (!m_pushed.empty() || m_head < m_queue.size())
+    {
+        if (m_pushed.empty())
+            m_pushed.push(int16(m_queue[m_head++]));
+        c = m_pushed.read();
+    }
+    if (g_debug_log_terminal.get())
+        log_read_key(c, "direct");
     return c;
 }
 
 //------------------------------------------------------------------------------
-int32 test_terminal_in::peek()
+int32 test_terminal_in::peek() noexcept
 {
+    if (!m_pushed.empty())
+        return m_pushed.peek();
     if (m_head >= m_queue.size())
         return terminal_in::input_none;
     return m_queue[m_head];
@@ -103,7 +113,7 @@ void test_terminal_in::push_input(const char* input, size_t length)
 
 
 //------------------------------------------------------------------------------
-void test_terminal_out::write(const char* chars, size_t length)
+void test_terminal_out::write(const char* chars, size_t length) noexcept
 {
     if (m_capture_command_output && !is_display_readline_displayed())
         m_output.concat(chars, length);
@@ -146,4 +156,30 @@ void test_terminal_out::capture_command_output(bool capture)
 const char* test_terminal_out::get_command_output() const
 {
     return m_output.c_str();
+}
+
+
+
+//------------------------------------------------------------------------------
+tib::terminal_in* test_terminal_host::new_terminal_in(tib::pushed_input& pushed)
+{
+    tib::terminal_in* const in = make_terminal_in<test_terminal_in>(pushed);
+    m_in = test_terminal_in::get();
+    return in;
+}
+
+//------------------------------------------------------------------------------
+tib::terminal_out* test_terminal_host::new_terminal_out()
+{
+    tib::terminal_out* const out = make_terminal_out<test_terminal_out>();
+    m_out = static_cast<test_terminal_out*>(get_active_terminal_out());
+    return out;
+}
+
+//------------------------------------------------------------------------------
+void test_terminal_host::on_terminal_end() noexcept
+{
+    clink_terminal_host::on_terminal_end();
+    m_in = nullptr;
+    m_out = nullptr;
 }

@@ -36,6 +36,8 @@
 #include <core/log.h>
 #include <rl/rl_commands.h>
 #include <terminal/terminal.h>
+#include <terminal/terminal_host.h>
+#include <terminal/key_dispatcher.h>
 #include <terminal/terminal_in.h>
 #include <terminal/terminal_out.h>
 #include <terminal/input_idle.h>
@@ -106,7 +108,7 @@ static bool rl_vi_insert_mode_esc_special_case(int32 key)
 //------------------------------------------------------------------------------
 line_editor* line_editor_create(const line_editor::desc& desc)
 {
-    if (!g_terminal) return nullptr;
+    if (!term_active()) return nullptr;
 
     return new line_editor_impl(desc);
 }
@@ -114,7 +116,7 @@ line_editor* line_editor_create(const line_editor::desc& desc)
 //------------------------------------------------------------------------------
 void line_editor_destroy(line_editor* editor)
 {
-    assert(g_terminal); // Promote symmetry from callers.
+    assert(term_active()); // Promote symmetry from callers.
     delete editor;
 }
 
@@ -253,16 +255,16 @@ line_editor_impl::line_editor_impl(const desc& desc)
     add_module(m_suggestionlist);
     add_module(m_codepoint_reader);
 
-    assert(g_terminal);
+    assert(term_active());
 
     g_tib->set_callbacks(this);
 
     // Remember the exact target pushed, so the destructor can pop it (see
     // m_tib_target in the header).
     m_tib_target = g_tib->weak_from_this();
-    g_terminal->push_target(m_tib_target);
+    g_key_dispatcher.push_target(m_tib_target);
 
-    key_tester* old_tester = g_terminal->get_in()->set_key_tester(this);
+    key_tester* old_tester = term_set_key_tester(this);
     assert(!old_tester);
 }
 
@@ -275,14 +277,10 @@ line_editor_impl::~line_editor_impl()
 
     g_tib->set_callbacks(nullptr);
 
-    assert(g_terminal);
-    if (g_terminal)
-    {
-        // Pop m_tib_target rather than g_tib->weak_from_this(); see
-        // m_tib_target in the header.
-        g_terminal->pop_target(m_tib_target);
-        g_terminal->get_in()->set_key_tester(nullptr);
-    }
+    // Pop m_tib_target rather than g_tib->weak_from_this(); see m_tib_target
+    // in the header.
+    g_key_dispatcher.pop_target(m_tib_target);
+    term_set_key_tester(nullptr);
 
     g_textlist.reset();
 }
@@ -328,11 +326,7 @@ void line_editor_impl::begin_line()
     match_pipeline pipeline(m_matches);
     pipeline.reset();
 
-    assert(tib_terminal_bridge::get());
-    assert(tib_terminal_bridge::get() == g_terminal);
-    tib_terminal_bridge::get()->begin();
-    m_terminal = g_terminal;
-    assert(m_terminal);
+    terminal_begin();
 
     g_tib->set_callbacks(this);
     m_buffer.begin_line();
@@ -341,7 +335,7 @@ void line_editor_impl::begin_line()
     if (s_discover_terminal)
     {
         s_discover_terminal = false;
-        terminal_discover_config(m_terminal->get_in());
+        terminal_discover_config(get_active_terminal_in());
     }
     init_display_accumulator();
 
@@ -379,8 +373,7 @@ void line_editor_impl::end_line()
 
     m_buffer.end_line();
     g_tib->set_callbacks(nullptr);
-    m_terminal->end();
-    m_terminal = nullptr;
+    terminal_end();
 
     m_words.clear();
     m_command_line_states.clear();
@@ -808,7 +801,7 @@ matches* line_editor_impl::maybe_regenerate_matches(const char* needle, display_
 bool line_editor_impl::available(uint32 timeout)
 {
     assert(check_flag(flag_init));
-    return tib::term_in_avail(timeout);
+    return tib::term_in_available(timeout);
 }
 
 //------------------------------------------------------------------------------
@@ -831,10 +824,10 @@ bool line_editor_impl::dispatch()
     if (clink_is_signaled())
         return false;
 
-    if (m_terminal->timeout_pending())
+    if (g_key_dispatcher.timeout_pending())
     {
         flush_pending_resize();
-        m_terminal->dispatch_timeout();
+        g_key_dispatcher.dispatch_timeout();
         return true;
     }
 
@@ -857,7 +850,7 @@ bool line_editor_impl::dispatch()
         return false;
 
     flush_pending_resize();
-    m_terminal->dispatch(uint8(key));
+    g_key_dispatcher.dispatch(uint8(key));
     return true;
 }
 
@@ -873,7 +866,7 @@ bool line_editor_impl::accepts_mouse_input(mouse_input_type type)
     // Disallow mouse input while recording keyboard macros; it's nonsensical
     // and very unlikely to behave reasonably.  Mouse input sequences during
     // playback are handled, e.g. if manually defined in the .inputrc file.
-    if (g_terminal && g_terminal->is_recording_kbd_macro())
+    if (g_key_dispatcher.is_recording_kbd_macro())
         return false;
 
     if (m_selectcomplete.is_active())
@@ -911,7 +904,7 @@ void line_editor_impl::update_input()
     assert(!m_module.is_done());
 
     rl_module::dispatch_status status;
-    if (m_terminal->timeout_pending())
+    if (g_key_dispatcher.timeout_pending())
     {
         // An ambiguous key sequence timed out; dispatch what's pending.
         flush_pending_resize();
@@ -997,7 +990,7 @@ command_line_states line_editor_impl::collect_command_line_states()
 
 //------------------------------------------------------------------------------
 #ifdef DEBUG
-static void print_words(tib_terminal_bridge& terminal, int32 row, bool after_break, const words& words, const rl_buffer& buffer)
+static void print_words(int32 row, bool after_break, const words& words, const rl_buffer& buffer)
 {
     str<> tmp;
     if (words.size() > 0)
@@ -1006,22 +999,22 @@ static void print_words(tib_terminal_bridge& terminal, int32 row, bool after_bre
         int32 i_word = 1;
         const char* tag = after_break ? "after word break info:  " : "collected words:        ";
         tmp.format("\x1b[s\x1b[%dH%s", row, tag);
-        terminal.write(tmp.c_str(), tmp.length());
+        tib::term_out(tmp.c_str(), tmp.length());
         for (auto const& w : words)
         {
             tmp.format("\x1b[90m%u\x1b[m", i_word);
-            terminal.write(tmp.c_str(), tmp.length());
+            tib::term_out(tmp.c_str(), tmp.length());
 
             const char* q = w.quoted ? "\"" : "";
             const char* color = "37";
             if (w.command_word)
             {
                 command = true;
-                terminal.write("!");
+                tib::term_out("!");
             }
             if (w.is_redir_arg)
             {
-                terminal.write(">");
+                tib::term_out(">");
                 color = "33";
             }
             if (command && !w.is_redir_arg)
@@ -1032,17 +1025,17 @@ static void print_words(tib_terminal_bridge& terminal, int32 row, bool after_bre
             if (after_break && i_word == words.size())
                 color = "35";
             tmp.format("%s\x1b[0;%s;7m%.*s\x1b[m%s ", q, color, w.length, buffer.get_buffer() + w.offset, q);
-            terminal.write(tmp.c_str(), tmp.length());
+            tib::term_out(tmp.c_str(), tmp.length());
             i_word++;
         }
-        terminal.write("\x1b[K\x1b[u");
+        tib::term_out("\x1b[K\x1b[u");
     }
     else if (!after_break)
     {
         tmp.format("\x1b[s\x1b[%dH\x1b[mno words collected\x1b[K\x1b[u", row);
-        terminal.write(tmp.c_str(), tmp.length());
+        tib::term_out(tmp.c_str(), tmp.length());
         tmp.format("\x1b[s\x1b[%dH\x1b[m\x1b[K\x1b[u", row + 1);
-        terminal.write(tmp.c_str(), tmp.length());
+        tib::term_out(tmp.c_str(), tmp.length());
     }
 }
 #endif
@@ -1071,7 +1064,7 @@ uint32 line_editor_impl::collect_words(words& words, matches_impl* matches, coll
     str<> tmp2;
     if (dbg_row > 0)
     {
-        print_words(*m_terminal, dbg_row, false, words, m_buffer);
+        print_words(dbg_row, false, words, m_buffer);
     }
 #endif
 
@@ -1092,7 +1085,7 @@ uint32 line_editor_impl::collect_words(words& words, matches_impl* matches, coll
         if (dbg_row > 0)
         {
             auto const& after_break_words = command_line_states.get_linestate(m_buffer).get_words();
-            print_words(*m_terminal, dbg_row + 1, true, after_break_words, m_buffer);
+            print_words(dbg_row + 1, true, after_break_words, m_buffer);
         }
 #endif
 
@@ -1454,7 +1447,7 @@ line_states line_editor_impl::get_linestates() const
 //------------------------------------------------------------------------------
 editor_module::context line_editor_impl::get_context() const
 {
-    assert(g_terminal);
+    assert(term_active());
     auto& buffer = const_cast<rl_buffer&>(m_buffer);
     return { m_desc.prompt, m_desc.rprompt, buffer, m_matches, m_classifications, m_input_hint };
 }
@@ -1505,10 +1498,10 @@ bool line_editor_impl::maybe_handle_signal()
         tib::term_in();
 
     // Discard any partially resolved key sequence or pending timeout.
-    m_terminal->reset_dispatch();
+    g_key_dispatcher.reset_dispatch();
 
     // Stop recording a keyboard macro, and save it.
-    if (auto recorder = m_terminal->get_macro_recorder_if_recording())
+    if (auto recorder = g_key_dispatcher.get_macro_recorder_if_recording())
         recorder->end_kbd_macro();
 
     // Give modules a chance to respond to signals.  rl_module resets tib
@@ -1710,8 +1703,8 @@ void line_editor_impl::try_suggest()
 #endif
 
     assert(g_tib);
-    assert(g_terminal);
-    if (!g_autosuggest_enable.get() || !g_tib || !g_terminal)
+    assert(term_active());
+    if (!g_autosuggest_enable.get() || !g_tib || !term_active())
         return;
 
     // Suggestions use command-line generators, including an asynchronous
@@ -1735,7 +1728,7 @@ void line_editor_impl::try_suggest()
     // NOTE:  It's important to check is_done() first, to avoid dequeuing
     // console input that isn't for the current input line.  This ensures the
     // "More?" prompt receives all appropriate input.
-    if (g_tib->is_done() || g_terminal->available(0))
+    if (g_tib->is_done() || tib::term_in_available(0))
         return;
 
     const line_states& lines = m_command_line_states.get_linestates(m_buffer);
@@ -1837,7 +1830,7 @@ const input_hint* line_editor_impl::get_input_hint() const
 void line_editor_impl::select(input_idle* idle)
 {
     assert(!m_module.is_done());
-    m_terminal->select(idle);
+    g_key_dispatcher.select(idle);
 }
 
 //------------------------------------------------------------------------------
@@ -1864,9 +1857,9 @@ void line_editor_impl::flush_pending_resize()
     // flushes any pending resize.
     m_resize_pending = false;
 
-    assert(g_terminal);
-    int32 columns = g_terminal->get_out()->get_columns();
-    int32 rows = g_terminal->get_out()->get_rows();
+    assert(term_active());
+    int32 columns = term_get_columns();
+    int32 rows = term_get_rows();
     editor_module::context context = get_context();
     for (auto* module : m_modules)
         module->on_terminal_resize(columns, rows, context);

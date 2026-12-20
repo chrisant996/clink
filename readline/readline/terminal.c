@@ -269,7 +269,7 @@ rl_get_screen_size (int *rows, int *cols)
 void
 rl_reset_screen_size (void)
 {
-  _rl_get_screen_size (fileno (rl_instream), 0);
+  _rl_get_screen_size (0, 0);
 }
 
 int
@@ -285,20 +285,6 @@ _rl_init_terminal_io (const char *terminal_name)
     _rl_get_screen_size (0, 0);
 
   return 0;
-}
-
-/* A function for the use of tputs () */
-int
-_rl_output_character_function (int c)
-{
-  return putc (c, _rl_out_stream);
-}
-
-/* Write COUNT characters from STRING to the output stream. */
-void
-_rl_output_some_chars (const char *string, int count)
-{
-  fwrite (string, 1, count, _rl_out_stream);
 }
 
 /* **************************************************************** */

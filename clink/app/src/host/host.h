@@ -17,7 +17,6 @@ class prompt_filter;
 class hinter;
 class suggester;
 class terminal_context;
-class tib_terminal_bridge;
 
 //------------------------------------------------------------------------------
 class host : public host_callbacks

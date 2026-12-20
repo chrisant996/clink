@@ -63,8 +63,7 @@ private:
     bool                        get_line(str_base& line);
     void                        reset_lines();
 
-    test_terminal_in            m_terminal_in;
-    test_terminal_out           m_terminal_out;
+    test_terminal_host          m_terminal_host;
     terminal_context*           m_terminal_context = nullptr;
     collector_tokeniser*        m_command_tokeniser = nullptr;
     collector_tokeniser*        m_word_tokeniser = nullptr;

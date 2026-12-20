@@ -90,6 +90,15 @@ static HANDLE s_interrupt = NULL;
 static bool s_sending_terminal_request = false;
 static bool s_force_raw_esc = false;
 
+// Pending input state lives for the lifetime of the process, so that input
+// already read from the console isn't lost when a terminal_in is destroyed.
+// Input goes into either tib's pushed input queue (when the win_terminal_in is
+// used by a tib terminal session) or else into s_own_queue.
+static tib::pushed_input s_own_queue;
+static std::vector<INPUT_RECORD> s_pending_records;     // (a stack)
+static std::vector<INPUT_RECORD> s_processed_records;   // (an array)
+static wchar_t s_lead_surrogate = 0;
+
 //------------------------------------------------------------------------------
 static const int32 CTRL_PRESSED = LEFT_CTRL_PRESSED|RIGHT_CTRL_PRESSED;
 static const int32 ALT_PRESSED = LEFT_ALT_PRESSED|RIGHT_ALT_PRESSED;
@@ -596,8 +605,9 @@ uint32 win_terminal_in::get_dimensions()
 
 
 //------------------------------------------------------------------------------
-win_terminal_in::win_terminal_in(bool cursor_visibility)
-: m_cursor_visibility(cursor_visibility)
+win_terminal_in::win_terminal_in(bool cursor_visibility, tib::pushed_input* queue)
+: m_queue(queue ? queue : &s_own_queue)
+, m_cursor_visibility(cursor_visibility)
 {
 }
 
@@ -667,9 +677,9 @@ int32 win_terminal_in::end(bool can_show_cursor)
 }
 
 //------------------------------------------------------------------------------
-bool win_terminal_in::available(uint32 _timeout)
+bool win_terminal_in::available(uint32 _timeout) noexcept
 {
-    bool ret = (m_buffer_count > 0 || !m_pending_records.empty());
+    bool ret = (!m_queue->empty() || !s_pending_records.empty());
     const DWORD stop = GetTickCount() + _timeout;
 
     while (!ret)
@@ -681,10 +691,10 @@ bool win_terminal_in::available(uint32 _timeout)
         // Read console input.  This is necessary to filter out OS events that
         // Clink does not process as input.
         read_console(nullptr, timeout, true/*peek*/);
-        assert(!m_buffer_count);
+        assert(m_queue->empty());
 
         // If real input is available, break out.
-        if (!m_pending_records.empty())
+        if (!s_pending_records.empty())
         {
             ret = true;
             break;
@@ -695,7 +705,7 @@ bool win_terminal_in::available(uint32 _timeout)
     }
 
     if (g_debug_log_input_pipeline)
-        LOG("INPUT win.available timeout=%u result=%d buffered=%u pending=%zu", _timeout, ret, m_buffer_count, m_pending_records.size());
+        LOG("INPUT win.available timeout=%u result=%d buffered=%zu pending=%zu", _timeout, ret, m_queue->size(), s_pending_records.size());
     return ret;
 }
 
@@ -703,40 +713,49 @@ bool win_terminal_in::available(uint32 _timeout)
 void win_terminal_in::select(input_idle* callback, uint32 timeout)
 {
     if (g_debug_log_input_pipeline)
-        LOG("INPUT win.select timeout=%u buffered=%u pending=%zu", timeout, m_buffer_count, m_pending_records.size());
+        LOG("INPUT win.select timeout=%u buffered=%zu pending=%zu", timeout, m_queue->size(), s_pending_records.size());
 
-    if (!m_buffer_count)
+    if (m_queue->empty())
         read_console(callback, timeout);
 
     if (g_debug_log_input_pipeline)
-        LOG("INPUT win.select returned buffered=%u pending=%zu", m_buffer_count, m_pending_records.size());
+        LOG("INPUT win.select returned buffered=%zu pending=%zu", m_queue->size(), s_pending_records.size());
 }
 
 //------------------------------------------------------------------------------
-int32 win_terminal_in::read()
+int32 win_terminal_in::read() noexcept
 {
-    if (!m_buffer_count)
+    const int32 c = read_input();
+    if (g_debug_log_terminal.get())
+        log_read_key(c, "direct");
+    return c;
+}
+
+//------------------------------------------------------------------------------
+inline int32 win_terminal_in::read_input()
+{
+    if (m_queue->empty())
     {
-        if (!m_pending_records.empty())
+        if (!s_pending_records.empty())
         {
-            const INPUT_RECORD record = m_pending_records.back();
-            m_pending_records.pop_back();
+            const INPUT_RECORD record = s_pending_records.back();
+            s_pending_records.pop_back();
             if (g_debug_log_input_pipeline)
-                LOG("INPUT win.read pending record type=%u remaining=%zu", record.EventType, m_pending_records.size());
+                LOG("INPUT win.read pending record type=%u remaining=%zu", record.EventType, s_pending_records.size());
             process_record(record);
         }
 
-        if (!m_buffer_count)
+        if (m_queue->empty())
         {
             if (g_debug_log_input_pipeline)
-                LOG("INPUT win.read none pending=%zu", m_pending_records.size());
+                LOG("INPUT win.read none pending=%zu", s_pending_records.size());
             return input_none;
         }
     }
 
     const int32 c = pop();
     if (g_debug_log_input_pipeline)
-        LOG("INPUT win.read buffer value=%d (0x%02x '%c') remaining=%u pending=%zu", c, c, c, m_buffer_count, m_pending_records.size());
+        LOG("INPUT win.read buffer value=%d (0x%02x '%c') remaining=%zu pending=%zu", c, c, c, m_queue->size(), s_pending_records.size());
 
 #if 0
     if (c == input_none)
@@ -749,7 +768,7 @@ int32 win_terminal_in::read()
         {
             m_dimensions = dim;
             if (g_debug_log_input_pipeline)
-                LOG("INPUT win.read resize buffered=%u pending=%zu", m_buffer_count, m_pending_records.size());
+                LOG("INPUT win.read resize buffered=%zu pending=%zu", m_queue->size(), s_pending_records.size());
             return input_terminal_resize;
         }
     }
@@ -759,15 +778,15 @@ int32 win_terminal_in::read()
 }
 
 //------------------------------------------------------------------------------
-int32 win_terminal_in::peek()
+int32 win_terminal_in::peek() noexcept
 {
-    if (m_buffer_count)
-        return m_buffer[m_buffer_head];
+    if (!m_queue->empty())
+        return m_queue->peek();
 
-    if (!m_pending_records.empty())
+    if (!s_pending_records.empty())
     {
         int32 peeked;
-        if (peek_record(m_pending_records.back(), &peeked))
+        if (peek_record(s_pending_records.back(), &peeked))
             return peeked;
     }
 
@@ -888,22 +907,17 @@ bool win_terminal_in::send_terminal_request(const char* request, const char* pre
     }
 
     constexpr uint16 c_max_pending = 16*1024;
-    if (m_pending_records.size() >= c_max_pending - 1024)
+    if (s_pending_records.size() >= c_max_pending - 1024)
         return false;
 
     std::vector<INPUT_RECORD> pending_records;      // (a stack)
     std::vector<INPUT_RECORD> processed_records;    // (an array)
-    int16 buffer[sizeof_array(m_buffer)];
-    auto buffer_head = m_buffer_head;
-    auto buffer_count = m_buffer_count;
-    auto lead_surrogate = m_lead_surrogate;
-    memcpy(buffer, m_buffer, sizeof(m_buffer));
-    m_pending_records.swap(pending_records);
-    m_processed_records.swap(processed_records);
-    m_buffer_head = 0;
-    m_buffer_count = 0;
-    m_lead_surrogate = 0;
-    static_assert(sizeof(m_buffer) == sizeof(buffer), "mismatched buffer sizes");
+    tib::pushed_input queued;
+    auto lead_surrogate = s_lead_surrogate;
+    m_queue->swap(queued);
+    s_pending_records.swap(pending_records);
+    s_processed_records.swap(processed_records);
+    s_lead_surrogate = 0;
 
     assert(!s_sending_terminal_request);
     rollback<bool> rb_str(s_sending_terminal_request, true);
@@ -939,16 +953,16 @@ bool win_terminal_in::send_terminal_request(const char* request, const char* pre
         // pattern.  If too many input records then stop reading.
         str_moveable input;
         s_force_raw_esc = true;
-        while (available(timeout2) && pending_records.size() + m_processed_records.size() < c_max_pending)
+        while (available(timeout2) && pending_records.size() + s_processed_records.size() < c_max_pending)
         {
             correlations.emplace_back();
             auto& correlation = correlations.back();
-            correlation.record_index = m_processed_records.size();
+            correlation.record_index = s_processed_records.size();
             correlation.stream_index = uint16(input.length());
 
             read_console(nullptr, 0, false);
 
-            while (m_buffer_count)
+            while (!m_queue->empty())
             {
                 const auto key = pop();
                 if (is_input_byte(key))
@@ -967,7 +981,7 @@ bool win_terminal_in::send_terminal_request(const char* request, const char* pre
                 if (is_matching_response(input, prefix, final, out, begin_offset, end_offset))
                 {
                     // Remove the corresponding input records.
-                    assert(m_pending_records.empty());
+                    assert(s_pending_records.empty());
                     size_t begin_erasure = -1;
                     for (size_t ii = 0; ii < correlations.size(); ++ii)
                     {
@@ -982,13 +996,13 @@ bool win_terminal_in::send_terminal_request(const char* request, const char* pre
                     assert(begin_erasure < correlations.size());
                     if (begin_erasure < correlations.size())
                     {
-                        assert(correlations.size() == m_processed_records.size());
+                        assert(correlations.size() == s_processed_records.size());
                         const size_t index_erase = correlations[begin_erasure].record_index;
                         for (size_t ii = begin_erasure; ii < correlations.size(); ++ii)
                         {
                             if (correlations[ii].stream_index >= end_offset)
                                 break;
-                            m_processed_records.erase(m_processed_records.begin() + index_erase);
+                            s_processed_records.erase(s_processed_records.begin() + index_erase);
                         }
                     }
                     break;
@@ -999,20 +1013,19 @@ bool win_terminal_in::send_terminal_request(const char* request, const char* pre
     }
 
     // Restore the original pending state.
-    assert(m_pending_records.empty());
-    m_processed_records.swap(processed_records);
-    memcpy(m_buffer, buffer, sizeof(m_buffer));
-    m_buffer_head = buffer_head;
-    m_buffer_count = buffer_count;
-    m_lead_surrogate = lead_surrogate;
+    assert(s_pending_records.empty());
+    s_processed_records.swap(processed_records);
+    assert(m_queue->empty());
+    m_queue->swap(queued);
+    s_lead_surrogate = lead_surrogate;
 
     // Any processed records go at the beginning of the pending record stack.
     // Then push the pre-existing pending records to keep them in proper
     // relative order.
     for (size_t ii = processed_records.size(); ii--;)
-        m_pending_records.push_back(processed_records[ii]);
+        s_pending_records.push_back(processed_records[ii]);
     for (const auto& record : pending_records)
-        m_pending_records.push_back(record);
+        s_pending_records.push_back(record);
 
     return !out.empty();
 }
@@ -1063,29 +1076,29 @@ static void fix_console_output_mode(HANDLE h, DWORD modeExpected)
 bool win_terminal_in::peek_record(INPUT_RECORD& record, int32* peeked)
 {
     bool ret = false;
-    const uint32 buffer_count = m_buffer_count;
-    const wchar_t lead_surrogate = m_lead_surrogate;
+    const size_t buffer_count = m_queue->size();
+    const wchar_t lead_surrogate = s_lead_surrogate;
 
     switch (record.EventType & 0x0fff)
     {
     case KEY_EVENT:
         process_input(record.Event.KeyEvent, true/*peek*/);
-        ret = (m_buffer_count > buffer_count);
+        ret = (m_queue->size() > buffer_count);
         if (peeked)
-            *peeked = ret ? m_buffer[m_buffer_head] : input_none;
-        m_buffer_count = buffer_count; // Revert.
+            *peeked = ret ? m_queue->at(buffer_count) : input_none;
+        m_queue->truncate(buffer_count); // Revert.
         if (lead_surrogate)
-            m_lead_surrogate = lead_surrogate; // Revert.
+            s_lead_surrogate = lead_surrogate; // Revert.
         break;
 
     case MOUSE_EVENT:
         process_input(record.Event.MouseEvent, true/*peek*/);
-        ret = (m_buffer_count > buffer_count);
+        ret = (m_queue->size() > buffer_count);
         if (peeked)
-            *peeked = ret ? m_buffer[m_buffer_head] : input_none;
-        m_buffer_count = buffer_count; // Revert.
+            *peeked = ret ? m_queue->at(buffer_count) : input_none;
+        m_queue->truncate(buffer_count); // Revert.
         if (lead_surrogate)
-            m_lead_surrogate = lead_surrogate; // Revert.
+            s_lead_surrogate = lead_surrogate; // Revert.
         // A peeked record that produces no input is discarded instead of being
         // read later, so update the button state now.
         if (!ret)
@@ -1117,7 +1130,7 @@ bool win_terminal_in::peek_record(INPUT_RECORD& record, int32* peeked)
 //------------------------------------------------------------------------------
 bool win_terminal_in::process_record(const INPUT_RECORD& record)
 {
-    const uint32 buffer_count = m_buffer_count;
+    const uint32 buffer_count = uint32(m_queue->size());
     bool ret = false;
     bool keep_event = true;
 
@@ -1168,15 +1181,18 @@ bool win_terminal_in::process_record(const INPUT_RECORD& record)
 #ifdef DEBUG
     if (dbg_get_env_int("DEBUG_LOG_KEY_INPUTS", 0))
     {
-        const uint32 keyseqlen = m_buffer_count - buffer_count;
+        const uint32 keyseqlen = uint32(m_queue->size()) - buffer_count;
         if (keyseqlen > 0)
         {
             str<32> keyseq;
             for (uint32 len = 0; len < keyseqlen; ++len)
             {
-                const auto index = ((m_buffer_head + buffer_count + len) % sizeof_array(m_buffer));
-                if (is_input_byte(m_buffer[index]))
-                    keyseq.concat(reinterpret_cast<char*>(&m_buffer[index]), 1);
+                const int32 c = m_queue->at(buffer_count + len);
+                if (is_input_byte(c))
+                {
+                    const char byte = char(c);
+                    keyseq.concat(&byte, 1);
+                }
             }
 
             char* key_name = nullptr;
@@ -1198,29 +1214,29 @@ bool win_terminal_in::process_record(const INPUT_RECORD& record)
         {
             INPUT_RECORD processed = record;
             processed.EventType |= 0xc000;
-            m_processed_records.push_back(processed);
+            s_processed_records.push_back(processed);
         }
         else
         {
-            m_processed_records.push_back(record);
+            s_processed_records.push_back(record);
         }
     }
 
     if (g_debug_log_input_pipeline)
     {
-        const uint32 added = m_buffer_count - buffer_count;
+        const uint32 added = uint32(m_queue->size()) - buffer_count;
         str<80> bytes;
         for (uint32 i = 0; i < min<uint32>(added, 32); ++i)
-            bytes.format_append("%02x ", m_buffer[(m_buffer_head + buffer_count + i) % sizeof_array(m_buffer)]);
+            bytes.format_append("%02x ", m_queue->at(buffer_count + i));
         if (added > 32)
             bytes.concat("...");
         else
             bytes.trim();
-        LOG("INPUT win.process_record type=%u bytes=(%s) added=%u buffered=%u pending=%zu",
-            record.EventType, bytes.c_str(), added, m_buffer_count, m_pending_records.size());
+        LOG("INPUT win.process_record type=%u bytes=(%s) added=%u buffered=%zu pending=%zu",
+            record.EventType, bytes.c_str(), added, m_queue->size(), s_pending_records.size());
     }
 
-    return (m_buffer_count > buffer_count) || ret;
+    return (m_queue->size() > buffer_count) || ret;
 }
 
 //------------------------------------------------------------------------------
@@ -1229,14 +1245,14 @@ void win_terminal_in::read_console(input_idle* callback, DWORD _timeout, bool pe
     assert(m_stdout);
 
     // If there's already input buffered, then don't read further.
-    if (m_buffer_count > 0)
+    if (!m_queue->empty())
         return;
-    if (!m_pending_records.empty())
+    if (!s_pending_records.empty())
     {
         if (!peek)
         {
-            const INPUT_RECORD record = m_pending_records.back();
-            m_pending_records.pop_back();
+            const INPUT_RECORD record = s_pending_records.back();
+            s_pending_records.pop_back();
             process_record(record);
         }
         return;
@@ -1269,9 +1285,9 @@ void win_terminal_in::read_console(input_idle* callback, DWORD _timeout, bool pe
     // Read input records sent from the terminal (aka conhost) until some
     // input has been buffered.
     const DWORD started = GetTickCount();
-    const uint32 buffer_count = m_buffer_count;
+    const size_t buffer_count = m_queue->size();
     assert(!buffer_count);  // Should be impossible to reach here with > 0.
-    while (buffer_count == m_buffer_count)
+    while (buffer_count == m_queue->size())
     {
         DWORD modeExpected;
         const bool has_mode = !!GetConsoleMode(m_stdout, &modeExpected);
@@ -1319,9 +1335,7 @@ void win_terminal_in::read_console(input_idle* callback, DWORD _timeout, bool pe
                     break;
                 if (waited == WAIT_OBJECT_0 + 1 && s_interrupt)
                 {
-                    m_buffer_head = 0;
-                    m_buffer_count = 1;
-                    m_buffer[0] = input_abort;
+                    replace_with_event(input_abort);
                     return;
                 }
             }
@@ -1338,14 +1352,14 @@ void win_terminal_in::read_console(input_idle* callback, DWORD _timeout, bool pe
                 // Callbacks may internally end up calling read_console() to
                 // check whether any input is available, which will push the
                 // peeked input into the buffer.  A peek can queue a record
-                // without filling m_buffer.  Stop here so read() consumes
+                // without filling the queue.  Stop here so read() consumes
                 // that record before later input.  Otherwise, for example,
                 // reentrant input can break filter_unbound_input() or can
                 // result in reading input out of order.
-                if (buffer_count != m_buffer_count || !m_pending_records.empty())
+                if (buffer_count != m_queue->size() || !s_pending_records.empty())
                 {
                     if (g_debug_log_input_pipeline)
-                        LOG("INPUT win.select callback queued buffered=%u pending=%zu", m_buffer_count, m_pending_records.size());
+                        LOG("INPUT win.select callback queued buffered=%zu pending=%zu", m_queue->size(), s_pending_records.size());
                     return;
                 }
             }
@@ -1367,9 +1381,7 @@ void win_terminal_in::read_console(input_idle* callback, DWORD _timeout, bool pe
             // Handle's probably invalid if ReadConsoleInput() failed.
             if (!peek)
             {
-                m_buffer_head = 0;
-                m_buffer_count = 1;
-                m_buffer[0] = input_error;
+                replace_with_event(input_error);
             }
             return;
         }
@@ -1389,11 +1401,11 @@ void win_terminal_in::read_console(input_idle* callback, DWORD _timeout, bool pe
         {
             if (peek_record(record))
             {
-                assert(m_pending_records.empty());
-                m_pending_records.clear();
-                m_pending_records.push_back(record);
+                assert(s_pending_records.empty());
+                s_pending_records.clear();
+                s_pending_records.push_back(record);
                 if (g_debug_log_input_pipeline)
-                    LOG("INPUT win.queue pending record type=%u pending=%zu", record.EventType, m_pending_records.size());
+                    LOG("INPUT win.queue pending record type=%u pending=%zu", record.EventType, s_pending_records.size());
                 return;
             }
         }
@@ -1660,9 +1672,7 @@ void win_terminal_in::process_input(KEY_EVENT_RECORD const& record, bool peek)
         int32 kfx_group = terminfo::keymod_index(key_flags);
         if (kfx_group == 4 && key_func == 3 && g_altf4_exits.get())
         {
-            m_buffer_head = 0;
-            m_buffer_count = 1;
-            m_buffer[0] = input_exit;
+            replace_with_event(input_exit);
             return;
         }
         push((terminfo::kfx + (12 * kfx_group) + key_func)[0]);
@@ -1900,7 +1910,6 @@ void win_terminal_in::process_input(MOUSE_EVENT_RECORD const& record, bool peek)
     // coordinates are clamped to 1..32768).
     constexpr uint32 c_max_mouse_sequences = 4;
     constexpr uint32 c_max_mouse_sequence_len = 18;
-    static_assert(c_max_mouse_sequences * c_max_mouse_sequence_len <= sizeof_array(m_buffer), "m_buffer is too small for mouse input");
 
     uint32 modifiers = 0;
     if (record.dwControlKeyState & SHIFT_PRESSED)
@@ -2027,150 +2036,110 @@ void win_terminal_in::filter_unbound_input(uint32 buffer_count)
     // whether the key sequence is bound to anything.
     assert(buffer_count == 0);
 
-    const int32 len = m_buffer_count - buffer_count;
+    const int32 len = int32(m_queue->size()) - int32(buffer_count);
     if (len <= 0)
         return;
 
-    // m_buffer is circular, so copy the key sequence to a separate sequential
-    // buffer.
-#ifdef DEBUG
-    constexpr size_t c_guard_chord_buffer = 2;
-#else
-    constexpr size_t c_guard_chord_buffer = 0;
-#endif
-    char chord[sizeof_array(m_buffer) + c_guard_chord_buffer];
-    static const uint32 mask = sizeof_array(m_buffer) - 1;
+    // Copy the key sequence to a separate sequential buffer.
+    str<32> chord;
     for (int32 i = 0; i < len; ++i)
     {
-        const auto index = (m_buffer_head + i) & mask;
-        if (!is_input_byte(m_buffer[index]))
+        const int32 c = m_queue->at(buffer_count + i);
+        if (!is_input_byte(c))
             return;
-        chord[i] = uint8(m_buffer[index]);
+        const char byte = char(c);
+        chord.concat(&byte, 1);
     }
 #ifdef DEBUG
-    chord[len] = 'Z';       // Guard to flush out NUL termination assumptions.
-    chord[len + 1] = '\0';
+    // Guard to flush out NUL termination assumptions.
+    str<32> guarded;
+    guarded.concat(chord.c_str(), chord.length());
+    guarded.concat("Z");
+    const char* const chord_ptr = guarded.c_str();
+#else
+    const char* const chord_ptr = chord.c_str();
 #endif
 
     str<32> new_chord;
-    if (m_keys->translate(chord, len, new_chord))
+    if (m_keys->translate(chord_ptr, len, new_chord))
     {
         // Reset buffer and push translated chord.
-        m_buffer_count = buffer_count;
+        m_queue->truncate(buffer_count);
         for (uint32 i = 0; i < new_chord.length(); ++i)
             push(uint32(uint8(new_chord.c_str()[i])));
     }
-    else if (!m_keys->is_bound(chord, len))
+    else if (!m_keys->is_bound(chord_ptr, len))
     {
         // Reset buffer, discarding the chord.
-        m_buffer_count = buffer_count;
+        m_queue->truncate(buffer_count);
     }
+}
+
+//------------------------------------------------------------------------------
+void win_terminal_in::replace_with_event(int32 event)
+{
+    assert(is_input_event(event) || event == input_error);
+    m_queue->clear();
+    m_queue->push(int16(event));
 }
 
 //------------------------------------------------------------------------------
 void win_terminal_in::push_event(int32 event)
 {
     assert(is_input_event(event));
-    assert(!m_buffer_count);
-
-    static const uint32 mask = sizeof_array(m_buffer) - 1;
-
-    int32 index = m_buffer_head + m_buffer_count;
-    if (m_buffer_count >= sizeof_array(m_buffer))
-    {
-        assert(false && "input buffer full!");
-        return;
-    }
-
-    m_buffer[index & mask] = event;
-    ++m_buffer_count;
+    assert(m_queue->empty());
+    m_queue->push(int16(event));
 }
 
 //------------------------------------------------------------------------------
 void win_terminal_in::push(const char* seq)
 {
-    static const uint32 mask = sizeof_array(m_buffer) - 1;
+    assert(!s_lead_surrogate);
+    s_lead_surrogate = 0;
 
-    assert(!m_lead_surrogate);
-    m_lead_surrogate = 0;
-
-    int32 index = m_buffer_head + m_buffer_count;
-    for (; m_buffer_count <= mask && *seq; ++m_buffer_count, ++index, ++seq)
-    {
-        assert(m_buffer_count < sizeof_array(m_buffer));
-        if (m_buffer_count < sizeof_array(m_buffer))
-            m_buffer[index & mask] = uint8(*seq);
-        else
-        {
-            assert(false && "input buffer full!");
-            return;
-        }
-    }
+    for (; *seq; ++seq)
+        m_queue->push(int16(uint8(*seq)));
 }
 
 //------------------------------------------------------------------------------
 void win_terminal_in::push(uint32 value)
 {
-    static_assert(sizeof_array(m_buffer) && !(sizeof_array(m_buffer) & sizeof_array(m_buffer) - 1), "size of m_buffer must be a non-zero power of 2");
-    static const uint32 mask = sizeof_array(m_buffer) - 1;
-
     assert(!is_input_event(int32(value)) && "suspicious...did you mean to use push_event() instead?");
-
-    int32 index = m_buffer_head + m_buffer_count;
 
     if (value < 0x80)
     {
-        assert(!m_lead_surrogate);
-        m_lead_surrogate = 0;
-
-        assert(m_buffer_count < sizeof_array(m_buffer));
-        if (m_buffer_count < sizeof_array(m_buffer))
-        {
-            m_buffer[index & mask] = uint8(value);
-            ++m_buffer_count;
-        }
+        assert(!s_lead_surrogate);
+        s_lead_surrogate = 0;
+        m_queue->push(int16(uint8(value)));
         return;
     }
 
     if (is_lead_surrogate(value))
     {
-        m_lead_surrogate = value;
+        s_lead_surrogate = wchar_t(value);
         return;
     }
 
     wchar_t wc[3];
     uint32 len = 0;
-    if (m_lead_surrogate)
+    if (s_lead_surrogate)
     {
-        wc[len++] = m_lead_surrogate;
-        m_lead_surrogate = 0;
+        wc[len++] = s_lead_surrogate;
+        s_lead_surrogate = 0;
     }
     wc[len++] = wchar_t(value);
     wc[len] = 0;
 
-    char utf8[mask + 1];
+    char utf8[16];
     size_t n = to_utf8(utf8, sizeof_array(utf8), wc);
-    for (uint32 i = 0; i < n; ++i, ++index)
-    {
-        assert(m_buffer_count < sizeof_array(m_buffer));
-        if (m_buffer_count < sizeof_array(m_buffer))
-        {
-            m_buffer[index & mask] = uint8(utf8[i]);
-            m_buffer_count++;
-        }
-    }
+    for (uint32 i = 0; i < n; ++i)
+        m_queue->push(int16(uint8(utf8[i])));
 }
 
 //------------------------------------------------------------------------------
 int32 win_terminal_in::pop()
 {
-    if (!m_buffer_count)
+    if (m_queue->empty())
         return input_none;
-
-    const int32 value = m_buffer[m_buffer_head];
-
-    --m_buffer_count;
-    m_buffer_head = (m_buffer_head + 1) & (sizeof_array(m_buffer) - 1);
-
-    return value;
+    return m_queue->read();
 }

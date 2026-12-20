@@ -18,8 +18,7 @@ public:
     virtual void        begin() override;
     virtual void        end() override;
     virtual void        override_handle() override;
-    virtual void        write(const char* chars, size_t length) override;
-    virtual void        flush() override;
+    virtual void        write(const char* chars, size_t length) noexcept override;
     virtual int32       get_columns() const override;
     virtual int32       get_rows() const override;
     virtual int32       get_top() const override;
@@ -48,8 +47,10 @@ private:
     void                delete_chars(const ecma48_code::csi_base& csi);
     void                set_private_mode(const ecma48_code::csi_base& csi);
     void                reset_private_mode(const ecma48_code::csi_base& csi);
+#ifdef USE_UTF8_BUILDER_FOR_READLINE
     int32               build_pending(char c);
     void                reset_pending();
+#endif
     void                init_redirection();
     ecma48_state        m_state;
     screen_buffer&      m_screen;

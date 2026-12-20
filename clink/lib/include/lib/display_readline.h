@@ -128,7 +128,6 @@ void init_display_accumulator();
 
 //------------------------------------------------------------------------------
 extern FILE* const thunk_null_stream;
-extern FILE* const thunk_in_stream;
 extern FILE* const thunk_out_stream;
 void terminal_fwrite_thunk(FILE* stream, const char* chars, int32 char_count);
 void terminal_log_fwrite_thunk(FILE* stream, const char* chars, int32 char_count);

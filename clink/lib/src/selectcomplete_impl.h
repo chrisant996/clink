@@ -14,6 +14,8 @@
 #include <terminal/terminal.h>
 #include <terminal/mouse_input.h>
 
+#include <tib.h>
+
 class printer;
 class selectcomplete_impl;
 enum class mouse_input_type : uint8;
@@ -111,7 +113,7 @@ private:
     const matches*  m_init_matches = nullptr;
     match_adapter   m_matches;
     matches_impl    m_data;
-    tib_terminal_bridge* m_terminal;
+    bool            m_in_line = false;
     const std::shared_ptr<selectcomplete_mode> m_mode;
     bool            m_can_reactivate = false; // Transient state for cancel and on_mode_end.
     int32           m_delimiter = 0;

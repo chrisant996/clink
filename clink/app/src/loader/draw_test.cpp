@@ -278,9 +278,12 @@ bool runner::step()
 bool runner::ecma48_test()
 {
 #define CSI(x) "\x1b[" #x
-    init_terminal();
-    terminal_out& output = *tib_terminal_bridge::get()->get_out();
-    output.begin();
+    struct terminal_scope
+    {
+        terminal_scope() { init_terminal(); terminal_begin(); }
+        ~terminal_scope() { terminal_end(); uninit_terminal(); }
+    } scope;
+    terminal_out& output = *get_active_terminal_out();
 
     if (m_stepper.paused())
         output.write(SPC_msg);
@@ -320,8 +323,6 @@ bool runner::ecma48_test()
         return false;
 
     output.write(CSI(0m) CSI(1;1H) CSI(J));
-    output.end();
-    uninit_terminal();
     return true;
 #undef CSI
 }

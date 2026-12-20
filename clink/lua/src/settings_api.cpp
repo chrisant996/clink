@@ -10,6 +10,7 @@
 #include <core/str_tokeniser.h>
 #include <core/debugheap.h>
 #include <lib/host_callbacks.h>
+#include <terminal/terminal.h>
 #include <terminal/terminal_out.h>
 
 #include <new.h>
@@ -155,7 +156,7 @@ static int32 set(lua_State* state)
     if (lua_state::is_interpreter() &&
         strcmp(setting->get_name(), "terminal.emulation") == 0)
     {
-        terminal_out* out = get_lua_terminal_output();
+        terminal_out* out = get_active_terminal_out();
         if (out)
         {
             out->end();
@@ -192,7 +193,7 @@ static int32 clear(lua_State* state)
     if (lua_state::is_interpreter() &&
         strcmp(setting->get_name(), "terminal.emulation") == 0)
     {
-        terminal_out* out = get_lua_terminal_output();
+        terminal_out* out = get_active_terminal_out();
         if (out)
         {
             out->end();

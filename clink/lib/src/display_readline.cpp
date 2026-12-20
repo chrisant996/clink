@@ -44,6 +44,7 @@
 #include <terminal/wcwidth.h>
 #include <terminal/terminal.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
 #include <terminal/screen_buffer.h>
 #include <terminal/scroll.h>
 
@@ -148,7 +149,7 @@ static void clear_to_end_of_screen()
 //------------------------------------------------------------------------------
 static void tputs(const char* s)
 {
-    rl_fwrite_function(_rl_out_stream, s, strlen(s));
+    clink_write(s, strlen(s));
 }
 
 //------------------------------------------------------------------------------
@@ -496,16 +497,17 @@ void init_display_accumulator()
 
 
 //------------------------------------------------------------------------------
+// Use constant values to make readline calls go through an extra layer of
+// indirection, to enable differentiation between readline and other callers.
 FILE* const thunk_null_stream = (FILE*)1;
-FILE* const thunk_in_stream = (FILE*)2;
-FILE* const thunk_out_stream = (FILE*)3;
+FILE* const thunk_out_stream = (FILE*)2;
 
 //------------------------------------------------------------------------------
 void terminal_fwrite_thunk(FILE* stream, const char* chars, int32 char_count)
 {
     if (stream == thunk_out_stream)
     {
-        assert(g_terminal);
+        assert(term_active());
         tib::term_out(chars, char_count);
         return;
     }
@@ -537,7 +539,10 @@ void terminal_fwrite_thunk(FILE* stream, const char* chars, int32 char_count)
     }
 
     assert(false);
+#pragma push_macro("fwrite")
+#undef fwrite // Break out of the BUILD_READLINE cycle that defines fwrite.
     fwrite(chars, char_count, 1, stream);
+#pragma pop_macro("fwrite")
 }
 
 //------------------------------------------------------------------------------
@@ -547,7 +552,10 @@ void terminal_log_fwrite_thunk(FILE* stream, const char* chars, int32 char_count
 
     if (stream == thunk_out_stream)
     {
-        // Logging happens inside tib_terminal_bridge.
+        // Logging here would bypass the display_accumulator and misrepresent
+        // the actual output; not logging here loses the context of WHO wrote
+        // each substring while the display_accumulator is coalescing writes.
+        terminal_fwrite_context ctx("fwrite OUT");
         tib::term_out(chars, char_count);
         return;
     }
@@ -584,7 +592,10 @@ void terminal_log_fwrite_thunk(FILE* stream, const char* chars, int32 char_count
     assert(false);
     LOGCURSORPOS(GetStdHandle(STD_OUTPUT_HANDLE));
     LOG("FWRITE \"%.*s\", %d", char_count, chars, char_count);
+#pragma push_macro("fwrite")
+#undef fwrite // Break out of the BUILD_READLINE cycle that defines fwrite.
     fwrite(chars, char_count, 1, stream);
+#pragma pop_macro("fwrite")
 }
 
 //------------------------------------------------------------------------------
@@ -610,7 +621,6 @@ void init_rl_terminal_thunks()
     const bool log = g_debug_log_terminal.get();
     rl_fwrite_function = log ? terminal_log_fwrite_thunk : terminal_fwrite_thunk;
     rl_fflush_function = terminal_fflush_thunk;
-    rl_instream = thunk_in_stream;
     rl_outstream = thunk_out_stream;
 }
 
@@ -762,7 +772,7 @@ void display_manager::display()
     // scope is currently active (begin without end yet).
     terminal_end_command();
 
-    assert(g_terminal);
+    assert(term_active());
 
     if (g_tib->is_read_parameter())
     {
@@ -837,12 +847,12 @@ void display_manager::display()
     if (s_defer_clear_lines > 0)
     {
         // Clear the lines within the display_accumulator scope.
-        rl_fwrite_function(_rl_out_stream, "\r", 1);
+        clink_write("\r", 1);
         for (int32 lines = s_defer_clear_lines; lines--;)
         {
             tputs(tib::term_erase_to_eol());
             if (lines)
-                rl_fwrite_function(_rl_out_stream, "\n", 1);
+                clink_write("\n", 1);
         }
         // Go back up to where the cursor was before clearing lines.
         if (s_defer_clear_lines > 1)
@@ -910,7 +920,7 @@ void display_manager::display()
         {
             COORD cursor;
             coalesce.flush();
-            if (g_terminal && g_terminal->get_cursor_pos(cursor.X, cursor.Y) &&
+            if (term_active() && term_get_cursor_pos(cursor.X, cursor.Y) &&
                 m_last_prompt_line_width != cursor.X)
             {
                 // TODO-TIB: this minus origin defines left_text width.
@@ -1579,12 +1589,12 @@ void fixup_rprompt(str_moveable& rprompt)
 //------------------------------------------------------------------------------
 void refresh_terminal_size()
 {
-    assert(g_terminal);
-    if (!g_terminal)
+    assert(term_active());
+    if (!term_active())
         return;
 
-    const int32 width = g_terminal->get_columns();
-    const int32 height = g_terminal->get_rows();
+    const int32 width = term_get_columns();
+    const int32 height = term_get_rows();
 
     if (_rl_screenheight != height || _rl_screenwidth != width)
     {
@@ -1703,7 +1713,7 @@ void force_comment_row(const char* text)
 //------------------------------------------------------------------------------
 void resize_readline_display(const char* prompt, const line_buffer& buffer, const char* _prompt, const char* _rprompt)
 {
-    assert(g_terminal);
+    assert(term_active());
 
     if (!s_display_manager.is_initialized())
         return;
@@ -1727,7 +1737,7 @@ void resize_readline_display(const char* prompt, const line_buffer& buffer, cons
 // TODO-TIB: update tib.
     // Update Readline's perception of the terminal dimensions.
     COORD cursor;
-    const bool has_cursor = g_terminal->get_cursor_pos(cursor.X, cursor.Y);
+    const bool has_cursor = term_get_cursor_pos(cursor.X, cursor.Y);
     refresh_terminal_size();
 
     // Measure what was previously displayed.

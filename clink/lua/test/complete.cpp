@@ -16,6 +16,7 @@
 #include <lua/lua_state.h>
 #include <rl/rl_commands.h>
 #include <terminal/terminal.h>
+#include <terminal/terminal_host.h>
 
 extern "C" {
 #include <lua.h>
@@ -193,11 +194,12 @@ TEST_CASE("Named command completion preserves the prompt")
     class recording_terminal_out : public test_terminal_out
     {
     public:
-        void write(const char* text, size_t length) override { output.concat(text, length); }
+        void write(const char* text, size_t length) noexcept override { output.concat(text, length); }
         str<> output;
-    } out;
-    g_terminal->redirect(&out);
-    MAKE_CLEANUP([](){ g_terminal->redirect(nullptr); });
+    };
+    recording_terminal_out out;
+    tib::term_redirect(&out);
+    MAKE_CLEANUP([](){ tib::term_redirect(nullptr); });
 
     tester.feed_input("\t");
     REQUIRE(host.refilters > 0);

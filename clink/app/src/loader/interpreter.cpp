@@ -11,6 +11,7 @@
 #include <terminal/terminal.h>
 #include <terminal/terminal_in.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
 #include <getopt.h>
 #include "version.h"
 
@@ -270,7 +271,6 @@ int32 interpreter(int32 argc, char** argv)
 
     init_terminal(false/*cursor_visibility*/);
     terminal_context tc;
-    set_lua_terminal(g_terminal->get_in(), g_terminal->get_out());
 
     extern void init_standalone_textlist();
     init_standalone_textlist();
@@ -351,8 +351,6 @@ int32 interpreter(int32 argc, char** argv)
             }
         }
     }
-
-    set_lua_terminal(nullptr, nullptr);
 
     return ret;
 }

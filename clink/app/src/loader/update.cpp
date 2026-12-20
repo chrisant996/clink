@@ -15,6 +15,7 @@
 #include <terminal/terminal.h>
 #include <terminal/terminal_out.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
 
 extern "C" {
 #include <lua.h>
@@ -148,7 +149,7 @@ static bool call_updater(lua_state& lua, bool do_nothing, bool force_prompt, boo
             str<> colored_msg(ok ? "\x1b[0;1;32m" : "\x1b[m");
             colored_msg << tmp;
             colored_msg << "\x1b[m\n";
-            g_terminal->write(colored_msg.c_str(), colored_msg.length());
+            tib::term_out(colored_msg.c_str(), colored_msg.length());
         }
         else
         {

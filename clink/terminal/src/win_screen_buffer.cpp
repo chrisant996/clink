@@ -762,19 +762,6 @@ void win_screen_buffer::write(const char* data, size_t length)
 }
 
 //------------------------------------------------------------------------------
-void win_screen_buffer::flush()
-{
-    assert(is_console(m_handle));
-
-    // When writing to the console conhost.exe will restart the cursor blink
-    // timer and hide it which can be disorientating, especially when moving
-    // around a line. The below will make sure it stays visible.
-    CONSOLE_SCREEN_BUFFER_INFO csbi;
-    if (GetConsoleScreenBufferInfo(m_handle, &csbi))
-        SetConsoleCursorPosition(m_handle, csbi.dwCursorPosition);
-}
-
-//------------------------------------------------------------------------------
 int32 win_screen_buffer::get_columns() const
 {
     CONSOLE_SCREEN_BUFFER_INFO csbi;

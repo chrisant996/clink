@@ -12,7 +12,6 @@
 #include <tib.h>
 
 class terminal_in;
-class tib_terminal_bridge;
 class line_buffer;
 enum class mouse_input_type : uint8;
 class ctrlevent_scope;
@@ -65,7 +64,6 @@ private:
     template <typename Fn>
     dispatch_status run_dispatch(const context& context, Fn&& fn);
     void            done(bool eof=false);
-    tib_terminal_bridge* m_terminal = nullptr;
     bool            m_active = false;
     bool            m_done;
     bool            m_eof;

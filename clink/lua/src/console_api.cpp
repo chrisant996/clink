@@ -3,22 +3,24 @@
 
 #include "pch.h"
 #include "lua_state.h"
-#include "lib/display_readline.h"
-#include "terminal/scroll.h"
-#include "terminal/screen_buffer.h" // for set_console_title
-#include "terminal/find_line.h"
-#include "terminal/ecma48_iter.h"
-#include "terminal/wcwidth.h"
-#include "terminal/terminal.h"
-#include "terminal/terminal_in.h"
-#include "terminal/terminal_out.h"
-#include "terminal/terminal_helpers.h"
-#include "terminal/key_sequence_parser.h"
 
 #include <core/base.h>
 #include <core/str.h>
 #include <core/str_tokeniser.h>
+#include <lib/display_readline.h>
 #include <lib/ellipsify.h>
+#include <terminal/scroll.h>
+#include <terminal/screen_buffer.h> // for set_console_title
+#include <terminal/find_line.h>
+#include <terminal/ecma48_iter.h>
+#include <terminal/wcwidth.h>
+#include <terminal/terminal.h>
+#include <terminal/terminal_in.h>
+#include <terminal/terminal_out.h>
+#include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
+#include <terminal/key_dispatcher.h>
+#include <terminal/key_sequence_parser.h>
 
 #include <io.h>
 #include <fcntl.h>
@@ -64,7 +66,7 @@ static int16 GetConsoleNumLines()
     // the Readline input line.  That may contain some of the prompt text, if
     // the prompt text is more than one line.
     COORD cursor;
-    if (!g_terminal)
+    if (!term_active())
     {
         assert(!is_test_harness());
         CONSOLE_SCREEN_BUFFER_INFO csbiInfo;
@@ -75,7 +77,7 @@ static int16 GetConsoleNumLines()
     }
     else
     {
-        g_terminal->get_cursor_pos(cursor.X, cursor.Y);
+        term_get_cursor_pos(cursor.X, cursor.Y);
     }
     cursor.Y -= get_relative_cursor_row();
     return cursor.Y + 1;
@@ -87,7 +89,7 @@ class input_scope
 public:
     input_scope(terminal_in* in)
     : m_in(in)
-    , m_old_tester(in->set_key_tester(nullptr))
+    , m_old_tester(term_set_key_tester(nullptr))
     {
         // No key tester; accept all key sequences regardless whether they're
         // bound in Readline (but no mouse input).  This is important because
@@ -99,7 +101,7 @@ public:
     ~input_scope()
     {
         m_in->end(false);
-        m_in->set_key_tester(m_old_tester);
+        term_set_key_tester(m_old_tester);
     }
 
 private:
@@ -255,7 +257,7 @@ int32 explode_ansi(lua_State* state)
 static int32 get_width(lua_State* state)
 {
     int32 width;
-    if (!g_terminal)
+    if (!term_active())
     {
         assert(!is_test_harness());
         CONSOLE_SCREEN_BUFFER_INFO csbiInfo;
@@ -267,7 +269,7 @@ static int32 get_width(lua_State* state)
     }
     else
     {
-        width = g_terminal->get_columns();
+        width = term_get_columns();
     }
 
     lua_pushinteger(state, width);
@@ -282,7 +284,7 @@ static int32 get_width(lua_State* state)
 static int32 get_height(lua_State* state)
 {
     int32 height;
-    if (!g_terminal)
+    if (!term_active())
     {
         assert(!is_test_harness());
         CONSOLE_SCREEN_BUFFER_INFO csbiInfo;
@@ -294,7 +296,7 @@ static int32 get_height(lua_State* state)
     }
     else
     {
-        height = g_terminal->get_rows();
+        height = term_get_rows();
     }
 
     lua_pushinteger(state, height);
@@ -346,7 +348,7 @@ static int32 get_top(lua_State* state)
 static int32 get_cursor_pos(lua_State* state)
 {
     COORD cursor;
-    if (!g_terminal)
+    if (!term_active())
     {
         assert(!is_test_harness());
         CONSOLE_SCREEN_BUFFER_INFO csbiInfo;
@@ -357,7 +359,7 @@ static int32 get_cursor_pos(lua_State* state)
     }
     else
     {
-        g_terminal->get_cursor_pos(cursor.X, cursor.Y);
+        term_get_cursor_pos(cursor.X, cursor.Y);
     }
 
     lua_pushinteger(state, cursor.X + 1);
@@ -376,7 +378,7 @@ static int32 get_cursor_pos(lua_State* state)
 /// Any trailing whitespace is stripped before returning the text.
 static int32 get_line_text(lua_State* state)
 {
-    if (!g_terminal)
+    if (!term_active())
         return 0;
 
     const auto _line = checkinteger(state, 1);
@@ -392,7 +394,7 @@ static int32 get_line_text(lua_State* state)
     line = max<int32>(line, 0);
 
     str_moveable out;
-    if (!g_terminal->get_out()->get_line_text(line, out))
+    if (!term_get_line_text(line, out))
         return 0;
 
     lua_pushlstring(state, out.c_str(), out.length());
@@ -484,7 +486,7 @@ static int32 set_title(lua_State* state)
 /// default text color.
 static int32 is_line_default_color(lua_State* state)
 {
-    if (!g_terminal)
+    if (!term_active())
         return 0;
 
     const auto _line = checkinteger(state, 1);
@@ -499,7 +501,7 @@ static int32 is_line_default_color(lua_State* state)
     line = min<int32>(line, num_lines - 1);
     line = max<int32>(line, 0);
 
-    int32 result = g_terminal->get_out()->is_line_default_color(line);
+    int32 result = term_is_line_default_color(line);
 
     if (result < 0)
         return 0;
@@ -551,7 +553,7 @@ static int32 is_line_default_color(lua_State* state)
 /// </table>
 static int32 line_has_color(lua_State* state)
 {
-    if (!g_terminal)
+    if (!term_active())
         return 0;
 
     const auto _line = checkinteger(state, 1);
@@ -583,7 +585,7 @@ static int32 line_has_color(lua_State* state)
     if (lua_isnumber(state, 2))
     {
         BYTE attr = BYTE(lua_tointeger(state, 2));
-        result = g_terminal->get_out()->line_has_color(line, &attr, 1, mask);
+        result = term_line_has_color(line, &attr, 1, mask);
     }
     else
     {
@@ -603,7 +605,7 @@ static int32 line_has_color(lua_State* state)
 
             lua_pop(state, 1);
         }
-        result = g_terminal->get_out()->line_has_color(line, attrs, num_attrs, mask);
+        result = term_line_has_color(line, attrs, num_attrs, mask);
     }
 
     if (result < 0)
@@ -615,7 +617,7 @@ static int32 line_has_color(lua_State* state)
 
 static int32 find_line(lua_State* state, int32 direction)
 {
-    if (!g_terminal)
+    if (!term_active())
         return 0;
 
     int32 arg = 1;
@@ -706,7 +708,7 @@ static int32 find_line(lua_State* state, int32 direction)
         }
     }
 
-    int32 line_found = g_terminal->get_out()->find_line(starting_line, distance, text, mode, attrs, num_attrs, mask);
+    int32 line_found = term_find_line(starting_line, distance, text, mode, attrs, num_attrs, mask);
 
     lua_pushinteger(state, line_found + 1);
     return 1;
@@ -803,7 +805,7 @@ static int32 read_input(lua_State* state)
 {
     const bool no_cursor = (lua_isboolean(state, 1) && lua_toboolean(state, 1));
 
-    terminal_in* const in = get_lua_terminal_input();
+    terminal_in* const in = get_active_terminal_in();
     if (!in)
         return 0;
 
@@ -812,22 +814,19 @@ static int32 read_input(lua_State* state)
     input_scope is(in);
     const bool restore_cursor = (!no_cursor && show_cursor(false));
 
-    // While the terminal is active, read through it so that pushed input and
-    // keyboard macro playback are received, and so that input is recorded
-    // while a keyboard macro is being recorded.
-    const auto peek = [in]() {
-        return g_terminal ? int32(tib::term_in_peek()) : in->peek();
+    // Read through tib so that pushed input and keyboard macro playback are
+    // received, and so that input is recorded while a keyboard macro is being
+    // recorded.
+    const auto peek = []() {
+        return int32(tib::term_in_peek());
     };
-    const auto consume = [in]() {
-        if (g_terminal)
-            g_terminal->read_input(false/*wait*/);
-        else
-            in->read();
+    const auto consume = []() {
+        g_key_dispatcher.read_input(false/*wait*/);
     };
 
     // Wait for input, unless some is already available.
-    if (!(g_terminal ? tib::term_in_avail(0) : in->available(0)))
-        in->select();
+    if (!tib::term_in_available(0))
+        term_select();
 
     // Get one full input key sequence.  Stop when the key sequence is
     // complete, when the next byte cannot continue it, or when no input is
@@ -907,13 +906,13 @@ static int32 check_input(lua_State* state)
 
     bool available = false;
 
-    terminal_in* const in = get_lua_terminal_input();
+    terminal_in* const in = get_active_terminal_in();
     if (in)
     {
         input_scope is(in);
-        // While the terminal is active, include pushed input and keyboard
-        // macro playback, the same as console.readinput().
-        available = g_terminal ? tib::term_in_avail(timeout) : in->available(timeout);
+        // Include pushed input and keyboard macro playback, the same as
+        // console.readinput().
+        available = tib::term_in_available(timeout);
     }
 
     lua_pushboolean(state, available);
@@ -1285,12 +1284,11 @@ static int32 send_terminal_request(lua_State* state)
             return luaL_argerror(state, 1, "invalid response final string for a non-CSI sequence");;
     }
 
-    terminal_in* const in = get_lua_terminal_input();
-    if (!in)
+    if (!term_active())
         return 0;
 
     str_moveable out;
-    if (!in->send_terminal_request(request, prefix, final, out, timeout, timeout))
+    if (!term_send_request(request, prefix, final, out, timeout, timeout))
         return 0;
 
     lua_pushlstring(state, out.c_str(), out.length());
@@ -1494,10 +1492,10 @@ static int32 use_direct_io(lua_State* state)
         else
             override_stdio_handles(0, 0);
 
-        if (get_lua_terminal_input())
-            get_lua_terminal_input()->override_handle();
-        if (get_lua_terminal_output())
-            get_lua_terminal_output()->override_handle();
+        if (terminal_in* in = get_active_terminal_in())
+            in->override_handle();
+        if (terminal_out* out = get_active_terminal_out())
+            out->override_handle();
     }
 
     lua_pushstring(state, s_use_conio ? "conio" : "stdio");

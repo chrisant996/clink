@@ -12,7 +12,6 @@ class matches_iter;
 typedef int rl_command_func_t (int, int);
 class printer;
 class input_idle;
-class tib_terminal_bridge;
 
 //------------------------------------------------------------------------------
 // Readline is based around global variables and global functions, which

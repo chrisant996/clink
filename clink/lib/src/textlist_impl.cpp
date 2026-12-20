@@ -32,7 +32,9 @@
 #include <terminal/terminal_in.h>
 #include <terminal/terminal_out.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
 #include <terminal/key_tester.h>
+#include <terminal/key_dispatcher.h>
 #include <signal.h>
 #include <shellapi.h>
 
@@ -342,7 +344,6 @@ public:
 private:
     module::context     get_context();
 
-    tib_terminal_bridge& m_terminal;
     modules             m_modules;
 };
 
@@ -690,15 +691,15 @@ popup_results textlist_impl::activate(const char* title, const char** entries, i
     }
 
     // Activate key bindings.
-    assert(m_terminal);
-    if (!m_terminal)
+    assert(m_in_line);
+    if (!m_in_line)
     {
         reset();
         return popup_result::error;
     }
     clear_all_bindings();
     add_bindings(make_key_table(), tib::binding_policy::exclusive);
-    m_terminal->push_target(weak_from_this());
+    g_key_dispatcher.push_target(weak_from_this());
 
     // Capture signals when standalone, so Ctrl-Break can erase the popup list.
     std::unique_ptr<ctrlevent_scope> ctrlevent;
@@ -800,7 +801,7 @@ popup_results textlist_impl::activate(const char* title, const char** entries, i
         cancel(popup_result::cancel);
 
     // Deactivate key bindings.
-    m_terminal->pop_target(weak_from_this());
+    g_key_dispatcher.pop_target(weak_from_this());
 
     assert(!m_active);
     update_display();
@@ -868,16 +869,16 @@ bool textlist_impl::accepts_mouse_input(mouse_input_type type) const
 //------------------------------------------------------------------------------
 void textlist_impl::on_begin_line(const context& context)
 {
-    assert(g_terminal);
+    assert(term_active());
     assert(!s_textlist);
     s_textlist = this;
     m_buffer = &context.buffer;
-    m_terminal = g_terminal;
+    m_in_line = true;
 
     m_scroll_helper.clear();
 
-    m_screen_cols = m_terminal->get_columns();
-    m_screen_rows = m_terminal->get_rows();
+    m_screen_cols = term_get_columns();
+    m_screen_rows = term_get_rows();
     update_layout();
 }
 
@@ -886,7 +887,7 @@ void textlist_impl::on_end_line()
 {
     s_textlist = nullptr;
     m_buffer = nullptr;
-    m_terminal = nullptr;
+    m_in_line = false;
 }
 
 //------------------------------------------------------------------------------
@@ -2015,7 +2016,7 @@ void textlist_impl::update_display()
         }
         coalesce.end();
         COORD cursor;
-        m_mouse_offset_valid = m_terminal->get_cursor_pos(cursor.X, cursor.Y);
+        m_mouse_offset_valid = term_get_cursor_pos(cursor.X, cursor.Y);
         if (m_mouse_offset_valid)
         {
             m_mouse_offset = cursor.Y + 1/*to top item*/;
@@ -2489,9 +2490,8 @@ popup_results activate_history_text_list(const char** history, int32 count, int3
 
 //------------------------------------------------------------------------------
 standalone_input::standalone_input()
-: m_terminal(*g_terminal)
 {
-    assert(g_terminal);
+    assert(term_active());
 
     assert(!g_textlist);
     g_textlist = std::make_shared<textlist_impl>(*this);
@@ -2506,8 +2506,8 @@ standalone_input::standalone_input()
 //------------------------------------------------------------------------------
 void standalone_input::on_resize()
 {
-    auto cols = m_terminal.get_columns();
-    auto rows = m_terminal.get_rows();
+    auto cols = term_get_columns();
+    auto rows = term_get_rows();
 
     module::context context = get_context();
     for (auto* module : m_modules)
@@ -2517,24 +2517,25 @@ void standalone_input::on_resize()
 //------------------------------------------------------------------------------
 bool standalone_input::available(uint32 timeout)
 {
-    return m_terminal.available(timeout);
+    return tib::term_in_available(timeout);
 }
 
 //------------------------------------------------------------------------------
 int32 standalone_input::peek()
 {
-    return m_terminal.peek();
+    const int32 c = tib::term_in_peek();
+    return (c < 0) ? terminal_in::input_none : c;
 }
 
 //------------------------------------------------------------------------------
 bool standalone_input::dispatch()
 {
-    key_tester* const old_key_tester = m_terminal.get_in()->set_key_tester(this);
-    auto_closure restore_key_tester([this, old_key_tester](){
-        m_terminal.get_in()->set_key_tester(old_key_tester);
+    key_tester* const old_key_tester = term_set_key_tester(this);
+    auto_closure restore_key_tester([old_key_tester](){
+        term_set_key_tester(old_key_tester);
     });
 
-    m_terminal.select();
+    g_key_dispatcher.select();
 
     // There is no outer input loop when standalone, so respond here.
     if (const int32 sig = clink_is_signaled())
@@ -2544,9 +2545,9 @@ bool standalone_input::dispatch()
         return false;
     }
 
-    if (m_terminal.timeout_pending())
+    if (g_key_dispatcher.timeout_pending())
     {
-        m_terminal.dispatch_timeout();
+        g_key_dispatcher.dispatch_timeout();
         return true;
     }
 
@@ -2564,14 +2565,14 @@ bool standalone_input::dispatch()
     if (!terminal_in::is_input_byte(key))
         return false;
 
-    m_terminal.dispatch(uint8(key));
+    g_key_dispatcher.dispatch(uint8(key));
     return true;
 }
 
 //------------------------------------------------------------------------------
 editor_module::context standalone_input::get_context()
 {
-    assert(g_terminal);
+    assert(term_active());
     module::context context = { nullptr, nullptr, *(line_buffer*)nullptr, *(matches*)nullptr, *(word_classifications*)nullptr, *(input_hint*)nullptr };
     return context;
 }
@@ -2579,7 +2580,7 @@ editor_module::context standalone_input::get_context()
 //------------------------------------------------------------------------------
 bool standalone_input::is_bound(const char* seq, int32 len)
 {
-    return m_terminal.is_bound(seq, len);
+    return g_key_dispatcher.is_bound(seq, len);
 }
 
 //------------------------------------------------------------------------------
@@ -2587,8 +2588,8 @@ bool standalone_input::accepts_mouse_input(mouse_input_type type)
 {
     // Keyboard macro recording should be impossible in the standalone Lua
     // interpreter, but in case that changes someday, block it explicitly.
-    assert(!g_terminal->is_recording_kbd_macro());
-    if (g_terminal->is_recording_kbd_macro())
+    assert(!g_key_dispatcher.is_recording_kbd_macro());
+    if (g_key_dispatcher.is_recording_kbd_macro())
         return false;
 
     if (g_textlist && g_textlist->is_active())
@@ -2605,7 +2606,7 @@ bool standalone_input::translate(const char* seq, int32 len, str_base& out)
 //------------------------------------------------------------------------------
 void init_standalone_textlist()
 {
-    assert(g_terminal);
+    assert(term_active());
     assert(!s_standalone_input);
 
     // This initializes s_textlist.

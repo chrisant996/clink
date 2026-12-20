@@ -18,6 +18,7 @@
 #include <lua/lua_task_manager.h>
 #include <terminal/terminal.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
 #include <utils/app_context.h>
 #include <utils/usage.h>
 #include <getopt.h>

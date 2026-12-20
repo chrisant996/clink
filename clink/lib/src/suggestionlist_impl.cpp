@@ -30,6 +30,7 @@
 #include <terminal/key_tester.h>
 #include <terminal/mouse_input.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
 #include <terminal/wcwidth.h>
 
 extern "C" {
@@ -452,11 +453,11 @@ static void make_color_sequence(const setting_color& color, str_base& out, int32
 //------------------------------------------------------------------------------
 void suggestionlist_impl::on_begin_line(const context& context)
 {
-    assert(g_terminal);
+    assert(term_active());
     assert(!s_suggestionlist);
     s_suggestionlist = this;
     m_buffer = &context.buffer;
-    m_terminal = g_terminal;
+    m_in_line = true;
     m_force_display = false;
     m_clear_display = false;
     m_applied = false;
@@ -473,8 +474,8 @@ void suggestionlist_impl::on_begin_line(const context& context)
     make_color_sequence(s_color_suggestionlist_selected, m_selected_color, -1);
     make_color_sequence(g_color_description, m_tooltip_color);
 
-    m_screen_cols = m_terminal->get_columns();
-    m_screen_rows = m_terminal->get_rows();
+    m_screen_cols = term_get_columns();
+    m_screen_rows = term_get_rows();
     update_layout();
 }
 
@@ -483,7 +484,7 @@ void suggestionlist_impl::on_end_line()
 {
     s_suggestionlist = nullptr;
     m_buffer = nullptr;
-    m_terminal = nullptr;
+    m_in_line = false;
     m_force_display = false;
     m_clear_display = false;
     m_applied = false;
@@ -509,7 +510,7 @@ void suggestionlist_impl::on_need_input()
         // disable the suggestion list.
         m_first_input = false;
         assert(m_buffer);
-        assert(m_terminal);
+        assert(m_in_line);
         if (s_suggestionlist_autooff.get())
         {
             s_suggestion_list_enabled = false;
@@ -1177,7 +1178,7 @@ void suggestionlist_impl::update_display()
     coalesce.end();     // Must end before show_cursor().
 
     COORD cursor;
-    m_mouse_offset_valid = m_terminal->get_cursor_pos(cursor.X, cursor.Y);
+    m_mouse_offset_valid = term_get_cursor_pos(cursor.X, cursor.Y);
     if (m_mouse_offset_valid)
         m_mouse_offset = cursor.Y + !!m_input_hints + 2/*to top item*/;
 
@@ -1577,13 +1578,13 @@ bool suggestionlist_impl::remove_history_index(int32 history_index)
 //------------------------------------------------------------------------------
 bool suggestionlist_impl::is_active() const
 {
-    return !m_disabled && m_enabled && m_buffer && m_terminal && !m_hide;
+    return !m_disabled && m_enabled && m_buffer && m_in_line && !m_hide;
 }
 
 //------------------------------------------------------------------------------
 bool suggestionlist_impl::is_active_even_if_hidden() const
 {
-    return !m_disabled && m_enabled && m_buffer && m_terminal;
+    return !m_disabled && m_enabled && m_buffer && m_in_line;
 }
 
 //------------------------------------------------------------------------------

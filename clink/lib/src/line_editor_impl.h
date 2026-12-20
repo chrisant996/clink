@@ -27,7 +27,6 @@
 #include <tib.h>
 
 enum class reclassify_reason : uint8;
-class tib_terminal_bridge;
 
 namespace tib {
 class input_box;
@@ -196,7 +195,6 @@ private:
                                     bool compare_cursor);
 
     desc                m_desc;
-    tib_terminal_bridge* m_terminal = nullptr;
     rl_module           m_module;
     rl_buffer           m_buffer;
     word_collector      m_collector;
@@ -254,7 +252,7 @@ private:
     // The g_tib object that the constructor pushed onto the terminal's target
     // stack.  The destructor pops this instead of g_tib->weak_from_this(), so
     // that it still pops the right entry if g_tib has been replaced since the
-    // push.  tib_terminal_bridge::pop_target() matches entries by owner, so
+    // push.  key_dispatcher::pop_target() matches entries by owner, so
     // this works even if the pushed object has expired.  Popping a weak_ptr
     // to a different object would fail to find the entry and leave the stale
     // entry on top of the stack.

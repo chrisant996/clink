@@ -9,6 +9,7 @@
 #include <terminal/terminal.h>
 #include <terminal/terminal_in.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
 #include <utils/app_context.h>
 
 //------------------------------------------------------------------------------
@@ -77,7 +78,7 @@ int32 input_echo(int32 argc, char** argv)
 
     init_terminal();
     terminal_context tc;
-    terminal_in& input = *g_terminal->get_in();
+    terminal_in& input = *get_active_terminal_in();
 
     bool quit = false;
     while (!quit)

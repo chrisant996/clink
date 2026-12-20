@@ -906,8 +906,9 @@ void debug_show_console_mode(const DWORD* prev_mode, const char* tag)
 #endif
     if (atoi(value.c_str()) != 0)
     {
-        assert(g_terminal);
-        if (g_terminal)
+        terminal_out* const out = get_active_terminal_out();
+        assert(out);
+        if (out)
         {
             DWORD mode = 0;
             HANDLE hOut = get_std_handle(STD_OUTPUT_HANDLE);
@@ -915,8 +916,8 @@ void debug_show_console_mode(const DWORD* prev_mode, const char* tag)
                 return;
 
             COORD cursor;
-            const int32 columns = g_terminal->get_columns();
-            g_terminal->get_cursor_pos(cursor.X, cursor.Y);
+            const int32 columns = out->get_columns();
+            out->get_cursor_pos(cursor.X, cursor.Y);
 
             const int32 row = atoi(value.c_str());
             const char* color = (row > 0) ? ";7" : ";7;90";
@@ -926,7 +927,7 @@ void debug_show_console_mode(const DWORD* prev_mode, const char* tag)
                 value.format("\x1b[s\x1b[%uH\x1b[K", row);
             else if (cursor.X > 0)
                 value = "\n";
-            else if (!g_terminal->get_out()->get_line_text(cursor.Y, tmp) || tmp.length())
+            else if (!out->get_line_text(cursor.Y, tmp) || tmp.length())
                 value = "\n";
 
             tag = (row < 0) ? tag : nullptr;
@@ -967,7 +968,7 @@ void debug_show_console_mode(const DWORD* prev_mode, const char* tag)
             else
                 value.concat("\n");
 
-            g_terminal->write(value.c_str(), value.length());
+            out->write(value.c_str(), value.length());
         }
     }
 }
@@ -975,28 +976,31 @@ void debug_show_console_mode(const DWORD* prev_mode, const char* tag)
 
 
 //------------------------------------------------------------------------------
-terminal_context::terminal_context()
+void log_read_key(int32 key, const char* _src)
 {
-    assert(tib_terminal_bridge::get());
-    tib_terminal_bridge::get()->begin();
-    assert(g_terminal);
-}
+    str<16> src;
+    if (_src)
+        src << "  (" << _src << ")";
 
-//------------------------------------------------------------------------------
-terminal_context::~terminal_context()
-{
-    assert(tib_terminal_bridge::get());
-    if (tib_terminal_bridge::get())
-        tib_terminal_bridge::get()->end();
+    if (key >= 0 && key < 0x80)
+        LOG("INPUT 0x%02x \"%c\"%s", key, key, src.c_str());
+    else
+        LOG("INPUT 0x%02x%s", key, src.c_str());
 }
 
 
 
 //------------------------------------------------------------------------------
 static thread_local int32 s_supersede_logging = 0;
-suppress_implicit_write_console_logging::suppress_implicit_write_console_logging() { ++s_supersede_logging; }
-suppress_implicit_write_console_logging::~suppress_implicit_write_console_logging() { --s_supersede_logging; }
-bool suppress_implicit_write_console_logging::is_suppressed() { return s_supersede_logging > 0; }
+suppress_write_console_logging::suppress_write_console_logging() { ++s_supersede_logging; }
+suppress_write_console_logging::~suppress_write_console_logging() { --s_supersede_logging; }
+bool suppress_write_console_logging::is_suppressed() { return s_supersede_logging > 0; }
+
+//------------------------------------------------------------------------------
+static thread_local int32 s_supersede_implicit_logging = 0;
+suppress_implicit_write_console_logging::suppress_implicit_write_console_logging() { ++s_supersede_implicit_logging; }
+suppress_implicit_write_console_logging::~suppress_implicit_write_console_logging() { --s_supersede_implicit_logging; }
+bool suppress_implicit_write_console_logging::is_suppressed() { return s_supersede_implicit_logging > 0 || suppress_write_console_logging::is_suppressed(); }
 
 
 

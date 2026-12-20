@@ -42,6 +42,8 @@
 #include <terminal/terminal.h>          // for find_key_name()
 #include <terminal/terminal_in.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
+#include <terminal/key_dispatcher.h>
 #include <terminal/key_tester.h>
 #include <terminal/screen_buffer.h>
 #include <terminal/scroll.h>
@@ -73,8 +75,6 @@ extern bool get_command_bindings(const char* command, bool friendly, str_base& d
 extern setting_color g_color_interact;
 extern int32 g_prompt_refilter;
 extern int32 g_prompt_redisplay;
-
-static terminal_in* s_direct_input = nullptr;       // for read_key_hook and read thunk
 
 // TODO: Refactor to avoid globals.
 line_buffer*        g_rl_buffer = nullptr;
@@ -396,41 +396,39 @@ public:
 
 //------------------------------------------------------------------------------
 // BUGBUG: AI found this and reused it, but it needs cleanup and a name change,
-// and possibly a rewrite (e.g. s_direct_input may not need to exist anymore).
+// and possibly a rewrite.
 extern "C" int32 read_key_hook(void)
 {
-    assert(s_direct_input);
-    if (!s_direct_input)
+    assert(term_active());
+    if (!term_active())
         return 0;
 
     rl_more_key_tester tester;
-    key_tester* old = s_direct_input->set_key_tester(&tester);
+    key_tester* old = term_set_key_tester(&tester);
 
-    assert(g_terminal);
-    int32 key = g_terminal->read_input(true/*wait*/);
+    int32 key = g_key_dispatcher.read_input(true/*wait*/);
 
-    s_direct_input->set_key_tester(old);
+    term_set_key_tester(old);
     return terminal_in::is_input_byte(key) ? key : 0;
 }
 
 //------------------------------------------------------------------------------
 // BUGBUG: AI found this and reused it, but it needs cleanup and a name change,
-// and possibly a rewrite (e.g. s_direct_input may not need to exist anymore).
+// and possibly a rewrite.
 int32 read_key_direct(bool wait)
 {
-    if (!s_direct_input)
+    if (!term_active())
     {
         assert(false);
         return -1;
     }
 
     // Allow all key input, but no mouse input.
-    key_tester* old = s_direct_input->set_key_tester(nullptr);
+    key_tester* old = term_set_key_tester(nullptr);
 
-    assert(g_terminal);
-    int32 key = g_terminal->read_input(wait);
+    int32 key = g_key_dispatcher.read_input(wait);
 
-    s_direct_input->set_key_tester(old);
+    term_set_key_tester(old);
     return key;
 }
 
@@ -723,7 +721,7 @@ const char* get_suggestion_hint_text(uint16* width)
 //------------------------------------------------------------------------------
 bool can_show_suggestion_hint()
 {
-    const bool flush_right = (g_tib->get_origin().x - 1 + g_tib->get_extent().x == g_terminal->get_columns() &&
+    const bool flush_right = (g_tib->get_origin().x - 1 + g_tib->get_extent().x == term_get_columns() &&
                               (!g_tib->get_border() || !g_tib->get_border()->has_right()));
     if (flush_right != s_suggestion_hint_flush_right)
     {
@@ -834,10 +832,10 @@ static void adjust_completion_defaults()
         {
             str<> tmp;
             tmp.format("\x1b[s\x1b[%dHexpand envvars in:  ", dbg_row);
-            g_terminal->write(tmp.c_str(), tmp.length());
+            tib::term_out(tmp.c_str(), tmp.length());
             tmp.format("\x1b[0;37;7m%.*s\x1b[m", word_len, buffer + word_break);
-            g_terminal->write(tmp.c_str(), tmp.length());
-            g_terminal->write("\x1b[K\x1b[u");
+            tib::term_out(tmp.c_str(), tmp.length());
+            tib::term_out("\x1b[K\x1b[u");
         }
 #endif
 
@@ -2596,23 +2594,18 @@ rl_module::rl_module()
         }
     }
 
-    assert(!s_direct_input);
-    assert(tib_terminal_bridge::get());
-    s_direct_input = tib_terminal_bridge::get()->get_in();
-
     init_readline_hooks();
 }
 
 //------------------------------------------------------------------------------
 rl_module::~rl_module()
 {
-    s_direct_input = nullptr;
 }
 
 //------------------------------------------------------------------------------
 bool rl_module::is_bound(const char* seq, int32 len)
 {
-    return m_terminal->is_bound(seq, len);
+    return g_key_dispatcher.is_bound(seq, len);
 }
 
 //------------------------------------------------------------------------------
@@ -2636,7 +2629,7 @@ bool rl_module::accepts_mouse_input(mouse_input_type type)
         return false;
 
     // Multi-key chords only accept keyboard input.
-    if (m_terminal && m_terminal->pending_input())
+    if (g_key_dispatcher.pending_input())
         return false;
 
     switch (type)
@@ -2683,7 +2676,7 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool redispl
 {
     assertimplies(transient, redisplay);
 #ifdef TIB_TODO
-    const bool redisplay = _redisplay && (g_rl_buffer && g_terminal);
+    const bool redisplay = _redisplay && (g_rl_buffer && term_active());
 #endif
 
     // Readline needs to be told about parts of the prompt that aren't visible
@@ -2843,8 +2836,7 @@ void rl_module::on_begin_line(const context& context)
 {
     s_build_suggestion_hint = true;
 
-    assert(g_terminal);
-    m_terminal = g_terminal;
+    assert(term_active());
 
     m_ctrlevent = std::make_unique<ctrlevent_scope>(ctrlevent_mode::consume);
 
@@ -2865,7 +2857,7 @@ void rl_module::on_begin_line(const context& context)
     // Note:  set_prompt() must happen while g_rl_buffer is nullptr otherwise
     // it will tell Readline about the new prompt, but Readline isn't set up
     // until rl_callback_handler_install further below.  set_prompt() happens
-    // after g_terminal is set just in case it ever needs to print output with
+    // after the terminal session has begun just in case it ever needs to print output with
     // ANSI escape code support.
     assert(!g_rl_buffer);
     set_prompt(context.prompt, context.rprompt, false/*redisplay*/);
@@ -3058,7 +3050,7 @@ void rl_module::on_end_line()
     uninit_display_readline();
 
     // Restore cursor.
-    g_terminal->write(tib::c_normal_cursor, strlen(tib::c_normal_cursor));
+    tib::term_out(tib::c_normal_cursor, strlen(tib::c_normal_cursor));
 
 // TODO-TIB: ?
     m_active = false;
@@ -3099,8 +3091,6 @@ void rl_module::on_end_line()
     s_arginfo_color = nullptr;
     s_sgr_selected_color = nullptr;
 
-    m_terminal = nullptr;
-
     g_rl_buffer = nullptr;
 
     set_prev_inputline(nullptr);
@@ -3119,7 +3109,7 @@ void rl_module::on_need_input()
 // begins a new key sequence and no contextual mode other than the suggestion
 // list is active, and then it supersedes whatever Ctrl-D is bound to.  In
 // numeric argument mode it applies only if Ctrl-D is not bound.
-static bool is_ctrld_eof(uint8 key, const tib_terminal_bridge* terminal)
+static bool is_ctrld_eof(uint8 key)
 {
     if (key != CTRL('D') || !g_ctrld_exits.get())
         return false;
@@ -3127,7 +3117,7 @@ static bool is_ctrld_eof(uint8 key, const tib_terminal_bridge* terminal)
     if (!g_tib->get_text().empty())
         return false;
 
-    if (terminal->pending_input() || is_char_reader_active())
+    if (g_key_dispatcher.pending_input() || is_char_reader_active())
         return false;
 
     size_t modes = g_tib->count_modes();
@@ -3153,10 +3143,10 @@ rl_module::dispatch_status rl_module::dispatch_key(uint8 key, const context& con
     return run_dispatch(context, [this, key]() {
         if (g_debug_log_input_pipeline)
             LOG("INPUT rl.dispatch_key key=%d (0x%02x '%c')", key, key, key);
-        if (is_ctrld_eof(key, m_terminal))
+        if (is_ctrld_eof(key))
             done(true);
         else
-            m_terminal->dispatch(key);
+            g_key_dispatcher.dispatch(key);
     });
 }
 
@@ -3167,7 +3157,7 @@ rl_module::dispatch_status rl_module::dispatch_timeout(const context& context)
     return run_dispatch(context, [this]() {
         if (g_debug_log_input_pipeline)
             LOG("INPUT rl.dispatch_timeout");
-        m_terminal->dispatch_timeout();
+        g_key_dispatcher.dispatch_timeout();
     });
 }
 
@@ -3286,7 +3276,7 @@ bool rl_module::is_quoted_insert_pending() const
 //------------------------------------------------------------------------------
 bool rl_module::pending_input() const
 {
-    return m_terminal->pending_input() || is_quoted_insert_pending();
+    return g_key_dispatcher.pending_input() || is_quoted_insert_pending();
 }
 
 //------------------------------------------------------------------------------

@@ -27,6 +27,7 @@
 #include <lua/lua_script_loader.h>
 #include <terminal/wcwidth.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
 
 //------------------------------------------------------------------------------
 using func_SetEnvironmentVariableW_t = BOOL (WINAPI*)(LPCWSTR lpName, LPCWSTR lpValue);
@@ -268,7 +269,7 @@ static BOOL WINAPI write_console_logging(HANDLE handle, const void* _chars, DWOR
         s_in_read_console && // Only intercept Clink writes, which only happen inside read_console().
         !suppress_implicit_write_console_logging::is_suppressed())
     {
-        suppress_implicit_write_console_logging nolog;
+        suppress_write_console_logging nolog;
 
         const char* context = nullptr;
         if (handle == get_std_handle(STD_OUTPUT_HANDLE))
@@ -325,7 +326,7 @@ static BOOL WINAPI write_file_logging(HANDLE handle, const void* _buffer, DWORD 
         s_in_read_console && // Only intercept Clink writes, which only happen inside read_console().
         !suppress_implicit_write_console_logging::is_suppressed())
     {
-        suppress_implicit_write_console_logging nolog;
+        suppress_write_console_logging nolog;
 
         const char* context = nullptr;
         if (handle == get_std_handle(STD_OUTPUT_HANDLE))
@@ -626,11 +627,10 @@ LReturnReal:
     host_cmd* const hc = host_cmd::get();
     hc->clear_suppress_title();
 
-    // clink_handle_signal() needs g_terminal for output.
-    assert(!g_terminal);
-    assert(tib_terminal_bridge::get());
+    // clink_handle_signal() needs an active terminal for output.
+    assert(!term_active());
     terminal_context tc;
-    assert(g_terminal);
+    assert(term_active());
 
     // Always dequeue if queued lines are present:  the More? continuation
     // prompt, a Yes/No/All prompt, an edit line prompt, etc -- in Conhost's
@@ -759,12 +759,12 @@ LReturnReal:
 
             hc->adjust_prompt_spacing();
 
-            g_terminal->write(prompt.c_str(), prompt.length());
+            tib::term_out(prompt.c_str(), prompt.length());
             // Add a newline so that output always starts on the line after the
             // prompt.  Conhost starts output on the prompt line, making the
             // output look as though it's what was typed as input.  Clink
             // attempts to clear up the confusion.
-            g_terminal->write("\n");
+            tib::term_out("\n");
         }
     }
 

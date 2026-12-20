@@ -37,6 +37,7 @@
 #include <terminal/terminal_in.h>
 #include <terminal/terminal_out.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
 #include <utils/app_context.h>
 
 #include <list>
@@ -434,13 +435,7 @@ host::host(const char* name)
     const bool cursor_visibility = true;
 #endif
 
-    assert(!tib_terminal_bridge::get());
     init_terminal();
-    tib_terminal_bridge* term = tib_terminal_bridge::get();
-    assert(term);
-
-    assert(!get_lua_terminal_input());
-    set_lua_terminal(term->get_in(), term->get_out());
 }
 
 //------------------------------------------------------------------------------
@@ -452,14 +447,8 @@ host::~host()
     delete m_suggester;
     delete m_lua;
 
-    set_lua_terminal(nullptr, nullptr);
-
     if (!tib::is_term_sigclose())
-    {
-        assert(tib_terminal_bridge::get());
         uninit_terminal();
-        assert(!tib_terminal_bridge::get());
-    }
 }
 
 //------------------------------------------------------------------------------
@@ -683,7 +672,7 @@ bool host::get_command_word(line_state& line, str_base& command_word, bool& quot
 //------------------------------------------------------------------------------
 void host::adjust_prompt_spacing()
 {
-    assert(g_terminal);
+    assert(term_active());
 
     static_assert(MAX == prompt_spacing::MAX, "ambiguous symbol");
     const int32 _spacing = s_prompt_spacing.get();
@@ -696,14 +685,14 @@ void host::adjust_prompt_spacing()
         // but CMD causes blank lines more often than zsh does.  So to achieve
         // a similar effect it's necessary to actively consume blank lines.
         COORD cursor;
-        if (g_terminal->get_cursor_pos(cursor.X, cursor.Y))
+        if (term_get_cursor_pos(cursor.X, cursor.Y))
         {
-            const int32 top = g_terminal->get_out()->get_top();
+            const int32 top = term_get_top();
             str<> text;
             int32 y = cursor.Y;
             while (y > 0)
             {
-                if (!g_terminal->get_out()->get_line_text(y - 1, text))
+                if (!term_get_line_text(y - 1, text))
                     break;
                 if (!text.empty())
                     break;
@@ -713,7 +702,7 @@ void host::adjust_prompt_spacing()
             {
                 text.clear();
                 text.format("\x1b[%uH", max(0, y - top) + 1); // max() mitigates race condition between two CSBI calls.
-                rl_fwrite_function(_rl_out_stream, text.c_str(), text.length());
+                clink_write(text.c_str(), text.length());
             }
         }
     }
@@ -893,17 +882,14 @@ force_reload_lua:
         {
             if (m_began)
             {
-                assert(g_terminal);
-                if (g_terminal)
-                    g_terminal->end(false);
+                terminal_end(false);
                 m_began = false;
             }
         }
         void begin()
         {
             m_began = true;
-            if (tib_terminal_bridge::get())
-                tib_terminal_bridge::get()->begin();
+            terminal_begin();
         }
     private:
         bool m_began = false;
@@ -1128,8 +1114,9 @@ force_reload_lua:
             s_autostart_display->save();
 
             // REVIEW:  I don't remember why it needs to begin/end...
-            g_terminal->get_out()->begin();
-            g_terminal->get_out()->end();
+            assert(get_active_terminal_out());
+            get_active_terminal_out()->begin();
+            get_active_terminal_out()->end();
             out = autostart.c_str();
             resolved = true;
             ret = true;
@@ -1160,8 +1147,9 @@ force_reload_lua:
             dbg_ignore_since_snapshot(snapshot, "command queued by get errorlevel");
 
             // REVIEW:  I don't remember why it needs to begin/end...
-            g_terminal->get_out()->begin();
-            g_terminal->get_out()->end();
+            assert(get_active_terminal_out());
+            get_active_terminal_out()->begin();
+            get_active_terminal_out()->end();
 
 #ifdef CAPTURE_PUSHD_STACK
             bool wrote = false;

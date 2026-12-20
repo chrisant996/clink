@@ -188,7 +188,7 @@ void flush_tmpbuf(void)
 {
     if (tmpbuf_length)
     {
-        fwrite(tmpbuf_allocated, tmpbuf_length, 1, rl_outstream);
+        clink_write(tmpbuf_allocated, tmpbuf_length);
         reset_tmpbuf();
     }
 }
@@ -1101,7 +1101,7 @@ static int32 prompt_display_matches(int32 len)
     if (s_pager_color)
         s.concat(_normal_color);
     clink_write(s.c_str(), s.length());
-    fflush(rl_outstream);
+    assert(!tib::display_accumulator::active());
     if (clink_get_y_or_n(false/*for_pager*/) == y_or_n_result::no)
     {
         clink_write("\r\n", 2);

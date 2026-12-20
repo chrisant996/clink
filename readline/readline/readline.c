@@ -132,10 +132,7 @@ int rl_end;
 rl_command_func_t *rl_last_func = (rl_command_func_t *)NULL;
 
 /* The streams we interact with. */
-FILE *_rl_in_stream, *_rl_out_stream;
-
-/* The names of the streams that we do input and output to. */
-FILE *rl_instream = (FILE *)NULL;
+FILE *_rl_out_stream = (FILE *)NULL;
 FILE *rl_outstream = (FILE *)NULL;
 
 /* Pointer to a useful terminal name. */
@@ -213,17 +210,12 @@ rl_initialize (void)
 static void
 readline_initialize_everything (void)
 {
-  /* Set up input and output if they are not already set up. */
-  if (!rl_instream)
-    rl_instream = stdin;
-
+  /* Set up output if not already set up. */
   if (!rl_outstream)
     rl_outstream = stdout;
 
-  /* Bind _rl_in_stream and _rl_out_stream immediately.  These values
-     may change, but they may also be used before readline_internal ()
-     is called. */
-  _rl_in_stream = rl_instream;
+  /* Bind _rl_out_stream immediately.  The value may change, but may
+     also be used before readline_internal () is called. */
   _rl_out_stream = rl_outstream;
 
   /* If the completion parser's default word break characters haven't

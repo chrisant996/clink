@@ -68,14 +68,6 @@ private:
 };
 
 //------------------------------------------------------------------------------
-class terminal_context
-{
-public:
-                    terminal_context();
-                    ~terminal_context();
-};
-
-//------------------------------------------------------------------------------
 enum class console_theme : uint8 { unknown, system, dark, light };
 void detect_console_theme();
 uint8 get_console_faint_text();
@@ -94,7 +86,20 @@ inline const PALETTE_t& PALETTE_cast(const COLORREF (&ColorTable)[16])
 int FindBestPaletteMatch(const RGB_t& input, const RGB_t (&palette)[16]);
 
 //------------------------------------------------------------------------------
-class suppress_implicit_write_console_logging : public no_copy
+// Logs a consumed input value.  Callers must check g_debug_log_terminal first.
+void log_read_key(int32 key, const char* src);
+
+//------------------------------------------------------------------------------
+class suppress_write_console_logging : public no_copy
+{
+public:
+    suppress_write_console_logging();
+    ~suppress_write_console_logging();
+    static bool is_suppressed();
+};
+
+//------------------------------------------------------------------------------
+class suppress_implicit_write_console_logging : public suppress_write_console_logging
 {
 public:
     suppress_implicit_write_console_logging();

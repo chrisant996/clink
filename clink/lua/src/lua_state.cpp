@@ -296,13 +296,17 @@ void print_lua_script_load_timings()
     if (!s_test_support)
         return;
 
-    printf("\n%-55s %6s %6s %8s\n", "script", "count", "hits", "load ms");
+    str<> s;
+    s.format("\n%-55s %6s %6s %8s\n", "script", "count", "hits", "load ms");
+    clink_write(s.c_str(), s.length());
+
     for (const auto& it : s_test_support->scripts)
     {
         const char* name = strstr(it.first.c_str(), "/../../clink/");
         name = (name ? name + 7 : it.first.c_str());
-        printf("%-55s %6u %6u %8.1f\n", name, it.second.count, it.second.hits,
-               it.second.load * 1000);
+        s.format("%-55s %6u %6u %8.1f\n", name, it.second.count, it.second.hits,
+                 it.second.load * 1000);
+        clink_write(s.c_str(), s.length());
     }
 }
 
@@ -1082,8 +1086,10 @@ bool lua_state::call_lua_rl_global_function(const char* func_name, const line_st
         if (const char* error = lua_tostring(L, -1))
         {
             buffer.do_begin_output();
-            printf("error executing function '%s':\n", func_name);
-            puts(error);
+            msg.format("error executing function '%s':\n", func_name);
+            clink_write(msg.c_str(), msg.length());
+            msg.format("%s\n", error);
+            clink_write(msg.c_str(), msg.length());
         }
         return false;
     }
@@ -1197,17 +1203,6 @@ void get_lua_srcinfo(lua_State* L, str_base& out)
 
 
 //------------------------------------------------------------------------------
-static terminal_in* s_lua_term_in = nullptr;
-static terminal_out* s_lua_term_out = nullptr;
-void set_lua_terminal(terminal_in* in, terminal_out* out)
-{
-    s_lua_term_in = in;
-    s_lua_term_out = out;
-}
-terminal_in* get_lua_terminal_input() { return s_lua_term_in; }
-terminal_out* get_lua_terminal_output() { return s_lua_term_out; }
-
-//------------------------------------------------------------------------------
 static FILE* s_lua_conout = nullptr;
 void set_lua_conout(FILE* file) { s_lua_conout = file; }
 bool is_lua_conout(FILE* file) { return s_lua_conout && file == s_lua_conout; }
@@ -1218,20 +1213,24 @@ extern "C" size_t lua_fwrite(void const* buffer, size_t size, size_t count, FILE
 {
     // The C runtime implementation of fwrite has two undesirable
     // characteristics when printing a UTF8 string:  it performs one
-    // WriteConsoleW call PER CHARACTER and it cannot print non-ASCII
+    // WriteConsoleW call PER BYTE and it cannot print non-ASCII
     // codepoints (nor can printf or fprintf).
     //
     // This replacement for fwrite adds optional logging and converts from
     // UTF8 to UTF16 when writing to a console handle.
 
-    if ((stream == stderr || stream == stdout || is_lua_conout(stream)) && size == 1 && !(count & ~uint32(0x7fffffff)) && !g_direct_lua_fwrite)
+    if ((stream == stderr || stream == stdout || is_lua_conout(stream)) &&
+        size == 1 &&
+        !(count & ~uint32(0x7fffffff)) &&
+        !g_direct_lua_fwrite)
     {
         DWORD dw;
         HANDLE h = get_std_handle(stream == stderr ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
         if (GetConsoleMode(h, &dw))
         {
             // Maybe log.
-            if (g_debug_log_terminal.get() && !suppress_implicit_write_console_logging::is_suppressed())
+            assert(!suppress_implicit_write_console_logging::is_suppressed()); // How?!
+            if (g_debug_log_terminal.get())
             {
                 LOGCURSORPOS(h);
                 LOG("%s \"%.*s\", %d", (stream == stderr) ? "LUACONERR" : "LUACONOUT", count, buffer, count);
@@ -1246,7 +1245,7 @@ extern "C" size_t lua_fwrite(void const* buffer, size_t size, size_t count, FILE
             }
 
             // Print the buffer.
-            suppress_implicit_write_console_logging nolog;
+            suppress_write_console_logging nolog;
             clink_write(static_cast<const char*>(buffer), uint32(count));
             return count;
         }

@@ -38,6 +38,8 @@
 #include <terminal/terminal.h>
 #include <terminal/terminal_out.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
+#include <terminal/key_dispatcher.h>
 #include <terminal/ecma48_iter.h>
 
 extern "C" {
@@ -2912,7 +2914,7 @@ int32_t insert_close(tib::editor_context& ctx, int32_t key, const char* name, co
         return 0;
 
     // Any input available?
-    if (tib::term_in_avail(0))
+    if (tib::term_in_available(0))
         return 0;
 
     // Remember the caret position.
@@ -2931,7 +2933,7 @@ int32_t insert_close(tib::editor_context& ctx, int32_t key, const char* name, co
     {
         const auto was_visible = show_cursor(1);
 
-        tib::term_in_avail(500);
+        tib::term_in_available(500);
 
         if (!was_visible)
             show_cursor(0);
@@ -3357,7 +3359,7 @@ int32_t skip_csi_sequence(tib::editor_context& ctx, int32_t key, const char* nam
 {
     while (true)
     {
-        const auto cin = g_terminal->read_input(false/*wait*/);
+        const auto cin = g_key_dispatcher.read_input(false/*wait*/);
         if (cin < 0)
             return 0;
         if (cin < 0x20 || cin >= 0x40)
@@ -3720,7 +3722,7 @@ static void list_ambiguous_codepoints(const char* tag, const std::vector<alert_c
     str<> tmp;
 
     s << "  " << tag << ":\n";
-    g_terminal->write(s.c_str(), s.length());
+    tib::term_out(s.c_str(), s.length());
 
     for (alert_char ac : chars)
     {
@@ -3739,7 +3741,7 @@ static void list_ambiguous_codepoints(const char* tag, const std::vector<alert_c
         s << tmp << ", text \"" << red;
         s.concat(ac.text, ac.len);
         s << norm << "\"\n";
-        g_terminal->write(s.c_str(), s.length());
+        tib::term_out(s.c_str(), s.length());
 
         // Log plain text string.
 
@@ -3807,7 +3809,7 @@ static void list_problem_codes(const std::vector<prompt_problem_details>& proble
         }
 
         s << norm << "\"\n";
-        g_terminal->write(s.c_str(), s.length());
+        tib::term_out(s.c_str(), s.length());
 
         // Log plain text string.
 
@@ -3876,9 +3878,8 @@ public:
     virtual void            begin() {}
     virtual void            end() {}
     virtual void            close() {}
-    virtual void            write(const char* chars, size_t length);
+    virtual void            write(const char* chars, size_t length) noexcept override;
     virtual bool            get_line_text(int32 line, str_base& out) const { return false; }
-    virtual void            flush() {}
     virtual int32           get_columns() const { return m_cols; }
     virtual int32           get_rows() const { return m_rows; }
     virtual int32           get_top() const { return m_top; }
@@ -3911,7 +3912,7 @@ terminal_file::~terminal_file()
 }
 
 //------------------------------------------------------------------------------
-void terminal_file::write(const char* chars, size_t length)
+void terminal_file::write(const char* chars, size_t length) noexcept
 {
     if (m_file)
         fwrite(chars, length, 1, m_file);
@@ -3940,14 +3941,14 @@ static void do_clink_diagnostics(bool include_settings=false)
     {
         _lambda_s.clear();
         _lambda_s << bold << text << ":" << norm << lf;
-        g_terminal->write(_lambda_s.c_str(), _lambda_s.length());
+        tib::term_out(_lambda_s.c_str(), _lambda_s.length());
     };
     auto print_value = [&](const char* name, const char* value)
     {
         if (value && *value)
         {
             _lambda_s.format("  %-*s  %s\n", spacing, name, value);
-            g_terminal->write(_lambda_s.c_str(), _lambda_s.length());
+            tib::term_out(_lambda_s.c_str(), _lambda_s.length());
         }
     };
 
@@ -4031,7 +4032,7 @@ static void do_clink_diagnostics(bool include_settings=false)
                      err, ansicon_problem, norm,
                      err, norm,
                      err, norm);
-            g_terminal->write(t.c_str(), t.length());
+            tib::term_out(t.c_str(), t.length());
         }
     }
 
@@ -4058,7 +4059,7 @@ static void do_clink_diagnostics(bool include_settings=false)
             if (cjk.size())
             {
                 list_ambiguous_codepoints("CJK ambiguous characters", cjk);
-                g_terminal->write(
+                tib::term_out(
                     "    Running 'chcp 65001' can often fix width problems with these characters.\n"
                     "    Or you can use a different character.\n");
             }
@@ -4075,7 +4076,7 @@ static void do_clink_diagnostics(bool include_settings=false)
         {
             print_heading("problematic codes in prompt");
             list_problem_codes(problems);
-            g_terminal->write(
+            tib::term_out(
                 "    These characters in the prompt string can cause problems.  Clink will try\n"
                 "    to compensate as much as it can, but for best results you may need to fix\n"
                 "    the prompt string by removing the characters.\n");
@@ -4095,11 +4096,11 @@ static void do_clink_diagnostics(bool include_settings=false)
             t.format("%s = %s\n", next->get_name(), value.c_str());
             if (!printed)
             {
-                g_terminal->write("\n\n");
+                tib::term_out("\n\n");
                 print_heading("clink_settings");
                 printed = true;
             }
-            g_terminal->write(t.c_str(), t.length());
+            tib::term_out(t.c_str(), t.length());
         }
     }
 }
@@ -4112,7 +4113,7 @@ int32_t clink_diagnostics(tib::editor_context& ctx, int32_t key, const char* nam
     do_clink_diagnostics();
 
     if (!ctx.has_numeric_argument() || !ctx.get_numeric_argument())
-        g_terminal->write("\n(Use a numeric argument for additional diagnostics; e.g. press Alt+1 first.)\n");
+        tib::term_out("\n(Use a numeric argument for additional diagnostics; e.g. press Alt+1 first.)\n");
 
     rl_forced_update_display();
     return 0;
@@ -4150,15 +4151,19 @@ int32_t clink_diagnostics_output(tib::editor_context& ctx, int32_t key, const ch
         suppress_implicit_write_console_logging nolog;
 
         g_tib->set_numeric_argument(999);
-        g_terminal->redirect(&out);
+        tib::display_accumulator::flush();
+        tib::term_redirect(&out);
 
         do_clink_diagnostics(true/*include_settings*/);
 
-        g_terminal->redirect(nullptr);
+        tib::display_accumulator::flush();
+        tib::term_redirect(nullptr);
         g_tib->clear_numeric_argument();
     }
 
-    printf("Clink diagnostics output written to '%s'.\n", file.c_str());
+    str<> s;
+    s.format("Clink diagnostics output written to '%s'.\n", file.c_str());
+    clink_write(s.c_str(), s.length());
 
     rl_forced_update_display();
     return 0;

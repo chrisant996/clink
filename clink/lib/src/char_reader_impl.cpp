@@ -6,6 +6,7 @@
 #include "rl_integration.h"
 
 #include <terminal/terminal.h>
+#include <terminal/key_dispatcher.h>
 
 #include <tib.h>
 #include <assert.h>
@@ -101,7 +102,7 @@ bool char_reader_impl::begin_mode(bool number, bool literal)
     if (!g_tib->add_mode(m_contextual_mode, name))
         return false;
 
-    g_terminal->only_simple_input(true);
+    g_key_dispatcher.only_simple_input(true);
     return true;
 }
 
@@ -342,8 +343,7 @@ void char_reader_impl::finish(bool success)
     if (m_contextual_mode->get_handle())
         g_tib->end_mode(m_contextual_mode->get_handle(), false);
 
-    if (g_terminal)
-        g_terminal->only_simple_input(false);
+    g_key_dispatcher.only_simple_input(false);
 
     switch (m_mode)
     {

@@ -5,23 +5,26 @@
 
 #include "attributes.h"
 
+#include <tib_terminal.h>
+
 class str_base;
 
 //------------------------------------------------------------------------------
 enum find_line_mode : int32;
 
 //------------------------------------------------------------------------------
-class terminal_out
+// Clink's terminal_out is also tib's terminal_out:  write() and ding() are the
+// tib::terminal_out overrides.
+class terminal_out : public tib::terminal_out
 {
 public:
-    virtual                 ~terminal_out() = default;
     virtual void            begin() = 0;
     virtual void            end() = 0;
     virtual void            override_handle() {}
-    virtual void            write(const char* chars, size_t length) = 0;
+    virtual void            write(const char* chars, size_t length) noexcept override = 0;
     template <int32 S> void write(const char (&chars)[S]);
+    virtual void            ding() noexcept override;
     virtual bool            get_line_text(int32 line, str_base& out) const = 0;
-    virtual void            flush() = 0;
     virtual int32           get_columns() const = 0;
     virtual int32           get_rows() const = 0;
     virtual int32           get_top() const = 0;

@@ -10,6 +10,7 @@
 #include <core/base.h>
 #include <core/settings.h>
 #include <terminal/terminal.h>
+#include <terminal/terminal_host.h>
 
 setting_color g_color_interact(
     "color.interact",
@@ -28,7 +29,7 @@ pager::pager()
 //------------------------------------------------------------------------------
 bool pager::on_print_lines(int32 lines)
 {
-    assert(g_terminal);
+    assert(term_active());
 
     if (m_max < 0)
         return false;
@@ -58,7 +59,7 @@ bool pager::on_print_lines(int32 lines)
         {
         case y_or_n_result::help:
             help = true;
-            g_terminal->write("\r\x1b[K");
+            tib::term_out("\r\x1b[K");
             continue;
         case y_or_n_result::yes:        set_limit(page); break;
         case y_or_n_result::half_page:  set_limit(half_page); break;
@@ -68,14 +69,14 @@ bool pager::on_print_lines(int32 lines)
         break;
     }
 
-    g_terminal->write("\x1b[1K\r");
+    tib::term_out("\x1b[1K\r");
     return m_max >= 0;
 }
 
 //------------------------------------------------------------------------------
 void pager::set_limit(pager_amount amount)
 {
-    const int32 rows = (g_terminal ? g_terminal->get_rows() : 25);
+    const int32 rows = term_get_rows();
     switch (amount)
     {
     case line:          m_max = 1; break;

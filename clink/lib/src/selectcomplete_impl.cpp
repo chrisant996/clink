@@ -33,6 +33,7 @@
 #include <terminal/ecma48_iter.h>
 #include <terminal/key_tester.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
 
 extern "C" {
 #include <compat/config.h>
@@ -575,14 +576,14 @@ cant_activate:
 //------------------------------------------------------------------------------
 void selectcomplete_impl::on_begin_line(const context& context)
 {
-    assert(g_terminal);
+    assert(term_active());
     assert(!s_selectcomplete);
     s_selectcomplete = this;
     m_buffer = &context.buffer;
     m_init_matches = &context.matches;
     m_matches.set_matches(m_init_matches);
     m_data.clear();
-    m_terminal = g_terminal;
+    m_in_line = true;
     m_anchor = -1;
     m_any_displayed = false;
     m_comment_row_displayed = false;
@@ -596,8 +597,8 @@ void selectcomplete_impl::on_begin_line(const context& context)
     m_prev_input_id = 0;
 #endif
 
-    m_screen_cols = m_terminal->get_columns();
-    m_screen_rows = m_terminal->get_rows();
+    m_screen_cols = term_get_columns();
+    m_screen_rows = term_get_rows();
     m_desc_below = false;
     m_init_desc_below = true;
     m_require_desc_below = false;
@@ -615,7 +616,7 @@ void selectcomplete_impl::on_end_line()
     m_init_matches = nullptr;
     m_matches.set_matches(nullptr);
     m_data.clear();
-    m_terminal = nullptr;
+    m_in_line = false;
     m_anchor = -1;
     m_desc_below = false;
     m_init_desc_below = true;
@@ -2015,7 +2016,7 @@ void selectcomplete_impl::update_display()
         }
         coalesce.end();
         COORD cursor;
-        m_mouse_offset_valid = m_terminal->get_cursor_pos(cursor.X, cursor.Y);
+        m_mouse_offset_valid = term_get_cursor_pos(cursor.X, cursor.Y);
         if (m_mouse_offset_valid)
             m_mouse_offset = cursor.Y + 1/*to top item*/;
         resync.resync();
@@ -2279,7 +2280,7 @@ void selectcomplete_impl::reset_top()
 //------------------------------------------------------------------------------
 bool selectcomplete_impl::is_active() const
 {
-    return m_mode->get_handle() && m_buffer && m_terminal && m_anchor >= 0 && m_point >= m_anchor;
+    return m_mode->get_handle() && m_buffer && m_in_line && m_anchor >= 0 && m_point >= m_anchor;
 }
 
 //------------------------------------------------------------------------------

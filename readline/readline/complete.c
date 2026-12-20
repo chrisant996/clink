@@ -1971,9 +1971,7 @@ __compare_match (char *text, const char *match)
    `!' means to do standard completion, and list all possible completions if
    there is more than one.
    `@' means to do standard completion, and list all possible completions if
-   there is more than one and partial completion is not possible.
-   `$' implements a protocol for exporting completions and information about
-   what is being completed to another process via rl_outstream. */
+   there is more than one and partial completion is not possible. */
 int
 rl_complete_internal (int what_to_do)
 {

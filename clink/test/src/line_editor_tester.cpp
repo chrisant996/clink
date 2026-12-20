@@ -14,6 +14,8 @@
 #include <lib/word_classifications.h>
 #include <lib/word_collector.h>
 #include <lib/cmd_tokenisers.h>
+#include <terminal/terminal_host.h>
+#include <terminal/key_dispatcher.h>
 #include <readline/readline.h>
 
 #include <stdio.h>
@@ -166,10 +168,10 @@ void line_editor_tester::create_line_editor(const line_editor::desc* desc)
     if (desc != nullptr)
         inner_desc = *desc;
 
-    assert(!g_terminal);
-    init_terminal(&m_terminal_in, &m_terminal_out);
-    tib_terminal_bridge::get()->begin();
-    assert(g_terminal);
+    assert(!term_active());
+    init_terminal(&m_terminal_host);
+    terminal_begin();
+    assert(term_active());
 
     extern void initialise_readline(bool no_user=false);
     g_tib = nullptr; // Force creating a fresh instance (for test stability).
@@ -491,7 +493,7 @@ void line_editor_tester::run(bool expectationless)
 //------------------------------------------------------------------------------
 bool line_editor_tester::feed_input(const char* input, bool allow_line_end)
 {
-    m_terminal_in.set_input(input);
+    m_terminal_host.get_in()->set_input(input);
 
     // The editor may need to begin the line before it can read input.  Even
     // an empty chunk must get an input update after that.
@@ -506,15 +508,15 @@ bool line_editor_tester::feed_input(const char* input, bool allow_line_end)
             return false;
         }
 
-        if (!tib::term_in_avail(0))
+        if (!tib::term_in_available(0))
         {
             if (m_simulate_timeouts)
             {
                 // Exhausting input represents a pause by the user.  Any macro
                 // scheduled by its timeout must finish before allowing a test
                 // to feed more input.
-                g_terminal->select();
-                if (g_terminal->timeout_pending())
+                g_key_dispatcher.select();
+                if (g_key_dispatcher.timeout_pending())
                     continue;
             }
             return true;
@@ -621,11 +623,11 @@ void line_editor_tester::set_expected_hint(const char* hint)
 //------------------------------------------------------------------------------
 void line_editor_tester::capture_command_output(bool capture)
 {
-    m_terminal_out.capture_command_output(capture);
+    m_terminal_host.get_out()->capture_command_output(capture);
 }
 
 //------------------------------------------------------------------------------
 const char* line_editor_tester::get_command_output() const
 {
-    return m_terminal_out.get_command_output();
+    return m_terminal_host.get_out()->get_command_output();
 }

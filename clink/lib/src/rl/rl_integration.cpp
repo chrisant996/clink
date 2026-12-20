@@ -17,6 +17,8 @@
 #include <terminal/scroll.h>
 #include <terminal/terminal.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
+#include <terminal/key_dispatcher.h>
 #include <terminal/wcwidth.h>
 
 extern "C" {
@@ -259,11 +261,7 @@ bool is_luafunc_command(const char* name, str_base* out)
 //------------------------------------------------------------------------------
 tib::resolved_binding make_named_command_binding(const char* name)
 {
-    std::shared_ptr<tib::macro_recorder> recorder;
-    if (const auto* bridge = tib_terminal_bridge::get())
-        recorder = bridge->get_macro_recorder();
-
-    tib::resolved_binding resolved(recorder);
+    tib::resolved_binding resolved(g_key_dispatcher.get_macro_recorder());
     resolved.binding_target.set_func(name);
     return resolved;
 }
@@ -415,12 +413,12 @@ void rl_sync_with_clink::verify()
 
 //------------------------------------------------------------------------------
 resync_rl_cursor_pos::resync_rl_cursor_pos()
-    : m_resync(!!g_terminal)
+    : m_resync(term_active())
     , m_vpos(get_relative_cursor_row())
     , m_cpos(get_relative_cursor_column())
 {
     assert(g_tib);
-    assert(g_terminal);
+    assert(term_active());
     if (m_resync)
         m_cursor_x = g_tib->get_origin().x + m_cpos;
 }

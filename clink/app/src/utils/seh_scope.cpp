@@ -36,7 +36,7 @@ static LONG WINAPI exception_filter(EXCEPTION_POINTERS* info)
 
     wstr<> wpath(buffer.c_str());
 
-    suppress_implicit_write_console_logging nolog;
+    suppress_write_console_logging nolog;
 
     const DWORD pid = GetCurrentProcessId();
     fputs("\n!!! CLINK'S CRASHED!", stderr);

@@ -16,6 +16,7 @@
 #include <lib/rl_integration.h>
 #include <terminal/terminal.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
 #include <lua/lua_script_loader.h>
 #include <lua/prompt.h>
 
@@ -102,6 +103,9 @@ static void list_options(lua_state& lua, const char* key)
 }
 
 //------------------------------------------------------------------------------
+static bool s_console_output = true;
+
+//------------------------------------------------------------------------------
 static bool print_value(bool describe, const char* key, bool compat, bool list=false)
 {
     const setting* setting = settings::find(key);
@@ -127,13 +131,13 @@ static bool print_value(bool describe, const char* key, bool compat, bool list=f
         return false;
     }
 
-    if (list && g_terminal)
+    if (list && s_console_output)
     {
         str<> s;
         static const char bold[] = "\x1b[1m";
         static const char norm[] = "\x1b[m";
         s.format("        %sName: %s%s\n", bold, setting->get_name(), norm);
-        g_terminal->write(s.c_str(), s.length());
+        tib::term_out(s.c_str(), s.length());
     }
     else
     {
@@ -413,7 +417,7 @@ int32 set(int32 argc, char** argv)
 
     DWORD dummy;
     if (!GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &dummy))
-        g_terminal = nullptr;
+        s_console_output = false;
 
     switch (argc)
     {

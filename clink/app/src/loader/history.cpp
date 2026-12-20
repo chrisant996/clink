@@ -15,6 +15,7 @@
 #include <terminal/terminal.h>
 #include <terminal/terminal_helpers.h>
 #include <terminal/ecma48_iter.h>
+#include <terminal/terminal_host.h>
 
 #include <getopt.h>
 #include <stdio.h>
@@ -61,7 +62,7 @@ history_scope::history_scope()
     settings::load(m_path.c_str(), default_settings_file.c_str());
 
     init_terminal();
-    tib_terminal_bridge::get()->begin();
+    terminal_begin();
 
     if (g_history_timestamp.get() == 2)
         s_showtime = true;
@@ -176,7 +177,7 @@ static void print_history(uint32 tail_count, bool bare)
         {
             translate_history_line(utf8, line.get_pointer(), line.length());
             utf8.concat("\r\n", 2);
-            g_terminal->write(utf8.c_str(), utf8.length());
+            tib::term_out(utf8.c_str(), utf8.length());
         }
         else
         {

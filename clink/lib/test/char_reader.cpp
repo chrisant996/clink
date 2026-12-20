@@ -16,6 +16,7 @@
 
 #include <core/settings.h>
 #include <terminal/terminal.h>
+#include <terminal/key_dispatcher.h>
 #include <tib.h>
 #include <vector>
 
@@ -427,13 +428,24 @@ TEST_CASE("win delete up to char")
 
     tester.feed_input("cd\x1b[D\x1b[D");
     tester.feed_input("\x1bOS");
-    REQUIRE(!g_terminal->is_bound("\x1b[D", 3)); // Two Left keys are both filtered.
-    REQUIRE(!g_terminal->is_bound("\x1b[D", 3));
+    REQUIRE(!g_key_dispatcher.is_bound("\x1b[D", 3)); // Two Left keys are both filtered.
+    REQUIRE(!g_key_dispatcher.is_bound("\x1b[D", 3));
     tester.feed_input("\x07"); // Ctrl+G cancels.
     REQUIRE(!is_char_reader_active());
     REQUIRE(g_tib->get_text() == "abcd");
     tester.feed_input("Q");
     REQUIRE(g_tib->get_text() == "abQcd");
+
+    if (const char* esc = get_bindable_esc())
+    {
+        tester.feed_input("\x1bOS");
+        REQUIRE(is_char_reader_active());
+        tester.feed_input(esc); // Physical Esc cancels.
+        REQUIRE(!is_char_reader_active());
+        REQUIRE(g_tib->get_text() == "abQcd");
+        tester.feed_input("R");
+        REQUIRE(g_tib->get_text() == "abQRcd");
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -650,7 +662,7 @@ TEST_CASE("quoted insert through tib modes")
     {
         tester.feed_input("\x11");
         REQUIRE(g_tib->is_quoted_insert_pending());
-        g_terminal->dispatch(0);
+        g_key_dispatcher.dispatch(0);
         REQUIRE(g_tib->get_text().empty());
         REQUIRE(!g_tib->is_quoted_insert_pending());
         tester.feed_input("x");

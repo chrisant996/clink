@@ -291,28 +291,6 @@ extern "C" {
 #endif
 
 //------------------------------------------------------------------------------
-int32 _rl_output_character_function(int32); // Terminal can't #include from Readline.
-
-//------------------------------------------------------------------------------
-int32 tputs(const char* str, int32 affcnt, int32 (*putc_func)(int32))
-{
-    extern int32 hooked_fwrite(const void* data, int32 size, int32 count, FILE* stream);
-    extern FILE *_rl_out_stream;
-
-    if (putc_func == _rl_output_character_function)
-    {
-        hooked_fwrite(str, (int32)strlen(str), 1, _rl_out_stream);
-        return 0;
-    }
-
-    if (str != nullptr)
-        while (*str)
-            putc_func(*str++);
-
-    return 0;
-}
-
-//------------------------------------------------------------------------------
 int32 tgetent(char* bp, const char* name)
 {
     *bp = '\0';

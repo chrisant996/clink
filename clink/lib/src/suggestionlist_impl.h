@@ -16,7 +16,6 @@
 #include <memory>
 #include <vector>
 
-class tib_terminal_bridge;
 enum class mouse_input_type : uint8;
 
 //------------------------------------------------------------------------------
@@ -85,7 +84,7 @@ private:
     line_buffer*    m_buffer = nullptr;
     suggestions     m_suggestions;
     int32           m_count = 0;
-    tib_terminal_bridge* m_terminal = nullptr;
+    bool            m_in_line = false;
     const std::shared_ptr<tib::contextual_mode> m_mode;
     bool            m_enabled = false;
     bool            m_first_input = true;

@@ -143,8 +143,6 @@ extern void _rl_enable_paren_matching (int);
 /* terminal.c */
 extern void _rl_get_screen_size (int, int);
 extern int _rl_init_terminal_io (const char *);
-extern int _rl_output_character_function (int);
-extern void _rl_output_some_chars (const char *, int);
 extern int _rl_reset_region_color (int, const char *);
 
 /* util.c */
@@ -215,7 +213,6 @@ extern char *_rl_active_region_start_color;
 extern char *_rl_active_region_end_color;
 extern char *_rl_comment_begin;
 extern unsigned char _rl_parsing_conditionalized_out;
-extern FILE *_rl_in_stream;
 extern FILE *_rl_out_stream;
 extern int _rl_keyseq_timeout;
 

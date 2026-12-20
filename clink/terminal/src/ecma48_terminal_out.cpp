@@ -10,11 +10,17 @@
 #include "terminal_helpers.h"
 
 #include <core/settings.h>
+#include <core/callstack.h>
+#include <core/log.h>
 
 #include <assert.h>
 
 //------------------------------------------------------------------------------
 extern setting_bool g_adjust_cursor_style;
+extern setting_bool g_debug_log_terminal;
+#ifdef _MSC_VER
+extern setting_bool g_debug_log_output_callstacks;
+#endif
 
 //------------------------------------------------------------------------------
 static uint8 s_rgb_cube[] = { 0x00, 0x5f, 0x87, 0xaf, 0xd7, 0xff };
@@ -54,7 +60,9 @@ void ecma48_terminal_out::begin()
 {
     init_redirection();
     m_screen.begin();
+#ifdef USE_UTF8_BUILDER_FOR_READLINE
     reset_pending();
+#endif
     init_termcap_intercept();
 }
 
@@ -62,15 +70,9 @@ void ecma48_terminal_out::begin()
 void ecma48_terminal_out::end()
 {
     m_screen.end();
+#ifdef USE_UTF8_BUILDER_FOR_READLINE
     reset_pending();
-}
-
-//------------------------------------------------------------------------------
-void ecma48_terminal_out::flush()
-{
-    if (!m_redirected)
-        m_screen.flush();
-    reset_pending();
+#endif
 }
 
 //------------------------------------------------------------------------------
@@ -217,19 +219,20 @@ void ecma48_terminal_out::write_icf(const ecma48_code& code)
 }
 
 //------------------------------------------------------------------------------
-void ecma48_terminal_out::write(const char* chars, size_t length)
+void ecma48_terminal_out::write(const char* chars, size_t length) noexcept
 {
+#ifdef USE_UTF8_BUILDER_FOR_READLINE
+    // Readline sent one UTF8 byte at a time, so this had to buffer a UTF8
+    // sequence here before letting m_screen or ecma48_iter see it.
     if (length == 1)
     {
-        // Readline sends one char at a time, but str_iter_impl doesn't support
-        // utf8 conversion split across multiple calls.  So for now we'll buffer
-        // a utf8 sequence here before letting ecma48_iter see it.
         if (!build_pending(*chars))
             return;
         chars = m_buffer;
         length = m_pending;
     }
     reset_pending();
+#endif
 
     if (m_redirected)
     {
@@ -247,6 +250,24 @@ void ecma48_terminal_out::write(const char* chars, size_t length)
 
     if (do_termcap_intercept(chars))
         return;
+
+    if (g_debug_log_terminal.get() && !suppress_write_console_logging::is_suppressed())
+    {
+        LOGCURSORPOS(GetStdHandle(STD_OUTPUT_HANDLE));
+        const char* ctx = terminal_fwrite_context::get_context();
+        LOG("%s \"%.*s\", %d", ctx ? ctx : "ECMA48_WRITE", int32(length), chars, int32(length));
+#ifdef _MSC_VER
+        if (g_debug_log_output_callstacks.get())
+        {
+            char stk[8192];
+            format_callstack(2, 20, stk, sizeof(stk), false);
+            LOG("%s", stk);
+        }
+#endif
+    }
+
+    // The write is logged above; prevent double-logging inside the Detour.
+    suppress_implicit_write_console_logging no_log;
 
     if (m_screen.has_native_vt_processing())
     {
@@ -282,7 +303,9 @@ void ecma48_terminal_out::write(const char* chars, size_t length)
 //------------------------------------------------------------------------------
 void ecma48_terminal_out::set_attributes(const ecma48_code::csi_base& csi)
 {
+#ifdef USE_UTF8_BUILDER_FOR_READLINE
     reset_pending();
+#endif
 
     // Empty parameters to 'CSI SGR' implies 0 (reset).
     if (csi.param_count == 0)
@@ -538,6 +561,7 @@ void ecma48_terminal_out::reset_private_mode(const ecma48_code::csi_base& csi)
 }
 
 //------------------------------------------------------------------------------
+#ifdef USE_UTF8_BUILDER_FOR_READLINE
 int32 ecma48_terminal_out::build_pending(char c)
 {
     if (!m_pending)
@@ -565,12 +589,15 @@ int32 ecma48_terminal_out::build_pending(char c)
     m_ax &= (0x1f >> m_encode_length);
     return (m_pending == sizeof(m_buffer));
 }
+#endif
 
 //------------------------------------------------------------------------------
+#ifdef USE_UTF8_BUILDER_FOR_READLINE
 void ecma48_terminal_out::reset_pending()
 {
     m_pending = 0;
 }
+#endif
 
 //------------------------------------------------------------------------------
 void ecma48_terminal_out::init_redirection()

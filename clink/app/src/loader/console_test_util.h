@@ -11,6 +11,7 @@
 #include <terminal/terminal.h>
 #include <terminal/terminal_out.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
 
 #include <functional>
 
@@ -80,7 +81,7 @@ inline void test_editor::create(const char* prompt, const char* banner, bool ini
 #endif
 
     init_terminal();
-    tib_terminal_bridge::get()->begin();
+    terminal_begin();
     m_cc = new console_config();
 
     if (init_readline)
@@ -94,7 +95,7 @@ inline void test_editor::create(const char* prompt, const char* banner, bool ini
     m_editor = line_editor_create(desc);
 
     if (banner)
-        g_terminal->write(banner);
+        tib::term_out(banner);
 
     if (before_edit)
         before_edit();

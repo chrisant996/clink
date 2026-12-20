@@ -196,8 +196,7 @@ extern rl_command_func_t *rl_last_func;
 /* The name of the terminal to use. */
 extern const char *rl_terminal_name;
 
-/* The input and output streams. */
-extern FILE *rl_instream;
+/* The output stream. */
 extern FILE *rl_outstream;
 
 /* If non-zero, Readline gives values of LINES and COLUMNS from the environment

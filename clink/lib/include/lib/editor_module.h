@@ -11,7 +11,6 @@ class line_state;
 class matches;
 class word_classifications;
 class input_hint;
-class tib_terminal_bridge;
 
 //------------------------------------------------------------------------------
 class editor_module

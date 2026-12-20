@@ -16,6 +16,7 @@
 #include <lib/rl_integration.h>
 #include <terminal/terminal.h>
 #include <terminal/terminal_helpers.h>
+#include <terminal/terminal_host.h>
 #include <lua/lua_script_loader.h>
 #include <lua/prompt.h>
 
@@ -126,10 +127,6 @@ do_help:
     static_cast<lua_state&>(lua).do_string(script);
 
     parse_match_colors();
-
-    DWORD dummy;
-    if (!GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &dummy))
-        g_terminal = nullptr;
 
     return do_config(lua, argc, argv) ? 0 : 1;
 }

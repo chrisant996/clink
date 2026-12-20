@@ -11,7 +11,6 @@ class match_generator;
 class hinter;
 class word_classifier;
 class input_idle;
-class tib_terminal_bridge;
 class printer;
 class host_callbacks;
 class str_base;
