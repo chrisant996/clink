@@ -5,9 +5,10 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 # IMPROVEMENTS
 
 ### Next
+- `editor_context::set_overwrite_mode` is printing escape sequences every single time.  Repro is `rem lua: print("foo")`.  In general, there seem to be a lot of extra `?25l` and `?25h` sequences.
+- Several problems in `drawtest`.
 
 ### Soon
-- The tib_terminal_bridge is wonky.  Peek needs to exist in tib itself.  The terminal in/out system needs a major redesign.
 
 ### Scenarios
 - Make sure it's possible to consistently use a different background color for all Clink output, versus command output.  It's another way to "frame" command output.
@@ -21,6 +22,7 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 - [ ] Need to swap `\x08` and `\x7f` again, oops.
 - [ ] Bracketed paste:  ON: `\x1b[?2004h`, OFF: `\x1b[?2004l`, BEGIN: `\x1b[200~`, END: `\x1b[201~`.  Supporting this everywhere correctly is non-trivial.
 - [ ] Self-insert count (numeric argument) could apply to graphemes.  Will require the ambiguous input timeout.  Could be constrained to apply only when count > 1, but everything else requires stateful inspection of _future_ input (e.g. A followed by a diacritic, or a codepoint followed by a ZWJ, or etc).
+- [ ] Open issue:  how to test the terminal when the test itself uses the terminal.  The tib test framework has to be restructured to not use any tib components.  Until then, the tests in `tib/test/terminal.cpp` that use `term_begin()`/`term_end()` (read key logging, input trace, shutdown, forced shutdown) are disabled with `#if 0`.
 
 ### Done
 
