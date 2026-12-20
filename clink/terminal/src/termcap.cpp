@@ -246,13 +246,22 @@ void ecma48_terminal_out::visible_bell()
     // Sleep briefly so the alternate cursor shape can be seen.
     Sleep(20);
 
-    // Restore the previous cursor style.  Also shows the cursor.
+    // Restore the previous cursor style the same way:  hide the cursor first,
+    // then set the style (which also shows the cursor).
+    show_cursor(false);
     const char* normal = (enhanced ? tib::c_strong_cursor : tib::c_normal_cursor);
     write(normal, strlen(normal));
 
-    // If the cursor was not previously visible, hide it.
-    if (!was_visible)
-        show_cursor(was_visible);
+    if (was_visible)
+    {
+        // The cursor stays visible, so refresh the blink timer again.
+        SetConsoleCursorPosition(handle, xy);
+    }
+    else
+    {
+        // The cursor was not previously visible, so hide it.
+        show_cursor(false);
+    }
 
     assert(enhanced == g_enhanced_cursor);
 }
