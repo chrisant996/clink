@@ -12,7 +12,22 @@ namespace tib {
 constexpr int32_t c_max_playback_depth  = 16;
 
 void term_clear_playback();
-int32_t term_push_playback(bool is_macro, const char* text, size_t len=c_auto_length);
+// Pushes macro text at the front of queued input.  Returns -1 when the
+// maximum macro nesting depth is exceeded.
+int32_t term_push_macro(const char* text, size_t len=c_auto_length);
+// Pushes back values that were just read, so they are read again next.
+int32_t term_unread(const char* text, size_t len=c_auto_length);
+
+// Callers must check g_term_log_read_key before computing arguments and
+// calling term_log_read_key().
+extern bool g_term_log_read_key;
+void term_log_read_key(int32_t key, const char* src);
+
+// Callers must check term_input_trace_enabled() before computing arguments
+// and calling term_input_trace().
+extern bool g_term_input_trace;
+inline bool term_input_trace_enabled() { return g_term_input_trace; }
+void term_input_trace(const char* event, int32_t value, size_t count);
 
 // The rules for whether typed input joins the undo entry of the preceding
 // typed input (the caller has already verified that the preceding typed input

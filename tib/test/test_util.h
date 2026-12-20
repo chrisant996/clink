@@ -14,7 +14,7 @@ public:
                         test_terminal_in(tib::pushed_input& pushed);
 
     int32_t             read() noexcept override;
-    bool                avail(uint32_t timeout=0) noexcept override;
+    bool                available(uint32_t timeout=0) noexcept override;
 
 private:
     friend class test_input_stream;
@@ -22,9 +22,11 @@ private:
     void                set_input(const char* input, size_t len);
     void                clear() noexcept;
     bool                empty() const noexcept { return m_index >= m_input.length(); }
+    bool                queue_next() noexcept;
     static test_terminal_in* get() noexcept;
 
     static test_terminal_in* s_instance;
+    tib::pushed_input&  m_pushed;
     tib::cstring        m_input;
     size_t              m_index = 0;
 };
@@ -58,6 +60,10 @@ public:
 
     bool                empty() const noexcept;
 
+    // Appends live input to the queue, the way a terminal_in queues what it
+    // translates from OS input.
+    bool                queue_live_input(const char* input);
+
 private:
     test_terminal_in*   m_terminal = nullptr;
 };
@@ -77,7 +83,22 @@ private:
     test_terminal_out*  m_terminal = nullptr;
 };
 
+class test_terminal_host : public tib::terminal_host
+{
+public:
+    typedef void (*log_read_key_func_t)(int32_t key, const char* src);
+
+    tib::terminal_in*   new_terminal_in(tib::pushed_input& pushed) override;
+    tib::terminal_out*  new_terminal_out() override;
+    bool                wants_read_key_log() const noexcept override { return !!m_log_read_key; }
+    void                on_read_key(int32_t key, const char* src) noexcept override;
+
+    // Takes effect at the next outermost term_begin().
+    log_read_key_func_t m_log_read_key = nullptr;
+};
+
 void install_test_terminal();
+test_terminal_host& get_test_terminal_host();
 
 class dispatcher_tester : public tib::dispatcher_target
 {

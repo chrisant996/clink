@@ -7,22 +7,37 @@
 #include "tib_context.h"
 #include "tib_terminal.h"
 #include "test_util.h"
+#include "tib_private.h"
 #include <assert.h>
 
-static tib::terminal_in* new_test_terminal_in(tib::pushed_input& pushed)
+tib::terminal_in* test_terminal_host::new_terminal_in(tib::pushed_input& pushed)
 {
     return new test_terminal_in(pushed);
 }
 
-static tib::terminal_out* new_test_terminal_out()
+tib::terminal_out* test_terminal_host::new_terminal_out()
 {
     return new test_terminal_out;
+}
+
+void test_terminal_host::on_read_key(int32_t key, const char* src) noexcept
+{
+    if (m_log_read_key)
+        m_log_read_key(key, src);
+}
+
+static test_terminal_host s_test_terminal_host;
+
+test_terminal_host& get_test_terminal_host()
+{
+    return s_test_terminal_host;
 }
 
 test_terminal_in* test_terminal_in::s_instance = nullptr;
 test_terminal_out* test_terminal_out::s_instance = nullptr;
 
 test_terminal_in::test_terminal_in(tib::pushed_input& pushed)
+: m_pushed(pushed)
 {
     assert(!s_instance);
     s_instance = this;
@@ -34,16 +49,26 @@ test_terminal_in::~test_terminal_in()
     s_instance = nullptr;
 }
 
-int32_t test_terminal_in::read() noexcept
+// Moves the next mocked input byte into the queue, the way basic_terminal_in
+// queues what it reads from the input handle.
+bool test_terminal_in::queue_next() noexcept
 {
     if (empty())
-        return -1;
-    return uint8_t(m_input.c_str()[m_index++]);
+        return false;
+    return m_pushed.push(int16_t(uint8_t(m_input.c_str()[m_index++])));
 }
 
-bool test_terminal_in::avail(uint32_t timeout) noexcept
+int32_t test_terminal_in::read() noexcept
 {
-    return !empty();
+    const int32_t c = queue_next() ? m_pushed.read() : -1;
+    if (tib::g_term_log_read_key)
+        tib::term_log_read_key(c, "direct");
+    return c;
+}
+
+bool test_terminal_in::available(uint32_t timeout) noexcept
+{
+    return queue_next();
 }
 
 void test_terminal_in::set_input(const char* input, size_t len)
@@ -77,9 +102,16 @@ test_input_stream::~test_input_stream()
     m_terminal->clear();
 }
 
+bool test_input_stream::queue_live_input(const char* input)
+{
+    assert(m_terminal->m_pushed.empty());
+    return m_terminal->m_pushed.push(input);
+}
+
 bool test_input_stream::empty() const noexcept
 {
-    return m_terminal->empty();
+    // available() can move mocked input into the queue before it is read.
+    return m_terminal->empty() && m_terminal->m_pushed.empty();
 }
 
 test_terminal_out::test_terminal_out()
@@ -133,10 +165,7 @@ uint32_t test_output_stream::get_ding_count() const noexcept
 
 void install_test_terminal()
 {
-    assert(!tib::hook_new_terminal_in);
-    assert(!tib::hook_new_terminal_out);
-    tib::hook_new_terminal_in = new_test_terminal_in;
-    tib::hook_new_terminal_out = new_test_terminal_out;
+    tib::set_terminal_host(&s_test_terminal_host);
 }
 
 bool add_binding(tib::key_table& table, const char* sequence, const char* name)

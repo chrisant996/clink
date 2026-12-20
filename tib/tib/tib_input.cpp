@@ -8,6 +8,7 @@
 #include "tib_base.h"
 #include "tib_terminal.h"
 #include "tib_termcap.h"
+#include "tib_private.h"
 #include <memory>
 #include <conio.h>
 #include <assert.h>
@@ -32,10 +33,11 @@ public:
                         basic_terminal_in(pushed_input& pushed);
 
     int32_t             read() noexcept override;
-    bool                avail(uint32_t timeout=0) noexcept override;
+    bool                available(uint32_t timeout=0) noexcept override;
     bool                enable_mouse_input(mouse_input_mode mode, bool sgr_encoding) noexcept override;
 
 protected:
+    int32_t             read_input() noexcept;
 #ifdef _WIN32
     int32_t             read_redirected() noexcept;
 #endif
@@ -286,11 +288,33 @@ int32_t basic_terminal_in::read_redirected() noexcept
 
 int32_t basic_terminal_in::read() noexcept
 {
+    const int32_t c = read_input();
+    if (g_term_log_read_key)
+        term_log_read_key(c, "direct");
+    return c;
+}
+
+inline int32_t basic_terminal_in::read_input() noexcept
+{
 #ifdef _WIN32
     // Read redirected stdin as UTF8 bytes.  FUTURE: let the host control
     // stdin decoding (i.e. ACP or UTF8).
     if (!m_is_console)
-        return read_redirected();
+    {
+        // Input must go through the queue, even a single byte.  Reading the
+        // queue is what discards exhausted playback blocks, which ends macro
+        // nesting and the end-of-playback boundary when live input is read.
+        // Returning the byte directly would skip that.  A non-byte result is
+        // c_input_eof, a status rather than input, so it does not end
+        // playback and is returned directly.  See terminal_in in
+        // tib_terminal.h.
+        const int32_t c = read_redirected();
+        if (!is_input_byte(c))
+            return c;
+        if (!m_pushed.push(int16_t(c)))
+            return c_input_error;
+        return m_pushed.read();
+    }
 #endif
 
     const coord term_size = get_terminal_size();
@@ -368,7 +392,7 @@ again:
 #endif
 }
 
-bool basic_terminal_in::avail(const uint32_t _timeout) noexcept
+bool basic_terminal_in::available(const uint32_t _timeout) noexcept
 {
 #ifdef _WIN32
     if (!m_is_console)

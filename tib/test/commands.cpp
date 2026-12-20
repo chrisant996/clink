@@ -1015,7 +1015,7 @@ static void dispatch_recorded_input(tib::binding_resolver& resolver, const char*
 
 static void dispatch_recorded_playback(tib::binding_resolver& resolver)
 {
-    while (tib::term_in_avail(0))
+    while (tib::term_in_available(0))
     {
         const auto key = tib::term_in();
         REQUIRE(tib::is_input_byte(key));
@@ -2027,7 +2027,7 @@ TEST_CASE("Screen line cursor column continuation")
     tib::binding_resolver resolver;
     resolver.add_target(context);
 
-    while (tib::term_in_avail())
+    while (tib::term_in_available())
     {
         context->display();
         const int32_t c = tib::term_in();

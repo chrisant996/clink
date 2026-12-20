@@ -93,7 +93,7 @@ coord get_terminal_size()
     if (GetConsoleScreenBufferInfo(hout, &csbi))
     {
         size.x = csbi.dwSize.X;
-        size.y = csbi.dwSize.Y;
+        size.y = (csbi.srWindow.Bottom - csbi.srWindow.Top) + 1;
     }
     return size;
 }

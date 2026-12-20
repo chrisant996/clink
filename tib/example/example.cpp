@@ -910,7 +910,7 @@ no_border:
 
         // An ambiguous sequence contains a complete fallback, but can still
         // become a longer binding.  The host owns this timeout policy.
-        if (resolved.ambiguous() && !tib::term_in_avail(500))
+        if (resolved.ambiguous() && !tib::term_in_available(500))
             resolved = resolver.resolve_pending();
 
         resolved.dispatch();                                // Required.

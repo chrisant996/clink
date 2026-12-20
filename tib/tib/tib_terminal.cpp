@@ -20,25 +20,15 @@ bool g_coalesce_output = true;
 bool g_bracketed_paste = false;
 #endif
 
-hook_new_terminal_in_func_t hook_new_terminal_in = nullptr;
-hook_new_terminal_out_func_t hook_new_terminal_out = nullptr;
-hook_input_trace_func_t hook_input_trace = nullptr;
-hook_log_read_key_func_t hook_log_read_key = nullptr;
+static terminal_host s_default_host;
+static terminal_host* s_host = &s_default_host;
+bool g_term_log_read_key = false;
+bool g_term_input_trace = false;
 
-// All queued input is in s_pushed, and reading always takes from its front.
-// Playback text (macro text, and replay text that is pushed back after being
-// read) is pushed at the front.  The terminal_in appends what it translates
-// from OS input, which only happens when the queue is empty.  Live input is
-// only read when the queue is empty.
-//
-// Each element of s_macro_frames is the queue size beneath a pushed macro
-// text, i.e. how many queued values follow it.  A frame ends when a read
-// finds that the queue size no longer exceeds it, or when live input enters
-// the queue.  A macro pushed by the last key sequence of another macro is
-// nested within it, so tail recursion still accumulates frames.
+// All queued input is in s_pushed:  macro text in playback blocks, and what
+// the terminal_in translates from OS input in the live block.  See
+// pushed_input for how the blocks are ordered and freed.
 static pushed_input s_pushed;
-static size_t s_macro_frames[c_max_playback_depth];
-static int32_t s_macro_depth = 0;
 
 static terminal_in* s_terminal_in = nullptr;
 static terminal_out* s_terminal_out = nullptr;
@@ -69,18 +59,44 @@ static void str_to_int16_memcpy(int16_t* dst, const char* src, size_t len)
         *(dst++) = uint8_t(*(src++));
 }
 
-pushed_input::~pushed_input() noexcept
+pushed_input::block::~block() noexcept
 {
     tib_free(m_data);
 }
 
-bool pushed_input::push(int16_t c) noexcept
+pushed_input::block::block(block&& other) noexcept
+: m_data(other.m_data)
+, m_size(other.m_size)
+, m_head(other.m_head)
+, m_count(other.m_count)
+, m_playback(other.m_playback)
 {
-    assert(is_input_byte(c) || is_input_event(c));
+    other.m_data = nullptr;
+    other.m_size = 0;
+    other.m_head = 0;
+    other.m_count = 0;
+}
 
-    if (m_high_surrogate && !push_invalid())
-        return false;
+pushed_input::block& pushed_input::block::operator=(block&& other) noexcept
+{
+    if (this != &other)
+    {
+        tib_free(m_data);
+        m_data = other.m_data;
+        m_size = other.m_size;
+        m_head = other.m_head;
+        m_count = other.m_count;
+        m_playback = other.m_playback;
+        other.m_data = nullptr;
+        other.m_size = 0;
+        other.m_head = 0;
+        other.m_count = 0;
+    }
+    return *this;
+}
 
+bool pushed_input::block::append(int16_t c) noexcept
+{
     if (!ensure_capacity(1))
         return false;
 
@@ -89,11 +105,8 @@ bool pushed_input::push(int16_t c) noexcept
     return true;
 }
 
-bool pushed_input::push(const char* text, size_t len) noexcept
+bool pushed_input::block::append(const char* text, size_t len) noexcept
 {
-    len = resolve_auto_length(len, text);
-    if (!len)
-        return true;
     if (!ensure_capacity(len))
         return false;
 
@@ -106,10 +119,8 @@ bool pushed_input::push(const char* text, size_t len) noexcept
     return true;
 }
 
-bool pushed_input::push_front(int16_t c) noexcept
+bool pushed_input::block::prepend(int16_t c) noexcept
 {
-    assert(is_input_byte(c) || is_input_event(c));
-
     if (!ensure_capacity(1))
         return false;
 
@@ -119,10 +130,8 @@ bool pushed_input::push_front(int16_t c) noexcept
     return true;
 }
 
-bool pushed_input::push_front(const char* text, size_t len) noexcept
+bool pushed_input::block::prepend(const char* text, size_t len) noexcept
 {
-    if (!len)
-        return true;
     if (!ensure_capacity(len))
         return false;
 
@@ -132,6 +141,155 @@ bool pushed_input::push_front(const char* text, size_t len) noexcept
     str_to_int16_memcpy(m_data + m_head, text, first);
     if (len > first)
         str_to_int16_memcpy(m_data, text + first, len - first);
+    m_count += len;
+    return true;
+}
+
+bool pushed_input::block::ensure_capacity(size_t num) noexcept
+{
+    if (m_size - m_count >= num)
+        return true;
+
+    if (num > size_t(-1) - m_count)
+        return false;
+    const size_t required = m_count + num;
+
+#ifdef DEBUG
+    constexpr size_t min_size = 1;
+#else
+    constexpr size_t min_size = 128;
+#endif
+
+    size_t new_size = m_size;
+    if (m_size <= size_t(-1) - m_size / 2)
+        new_size += m_size / 2;
+    if (new_size < min_size)
+        new_size = min_size;
+    if (new_size < required)
+        new_size = required;
+
+    int16_t* const data = static_cast<int16_t*>(tib_malloc(new_size * sizeof(*m_data)));
+    if (!data)
+        return false;
+
+    const size_t first = min(m_count, m_size - m_head);
+    if (first)
+        memcpy(data, m_data + m_head, first * sizeof(*m_data));
+    if (m_count > first)
+        memcpy(data + first, m_data, (m_count - first) * sizeof(*m_data));
+
+    tib_free(m_data);
+    m_data = data;
+    m_size = new_size;
+    m_head = 0;
+    return true;
+}
+
+int32_t pushed_input::block::peek() const noexcept
+{
+    assert(m_count);
+    return m_data[m_head];
+}
+
+int32_t pushed_input::block::at(size_t index) const noexcept
+{
+    assert(index < m_count);
+    return m_data[(m_head + index) % m_size];
+}
+
+int32_t pushed_input::block::read() noexcept
+{
+    assert(m_count);
+    const int16_t c = m_data[m_head];
+    ++m_head;
+    --m_count;
+    m_head %= m_size;
+    return c;
+}
+
+void pushed_input::block::truncate(size_t count) noexcept
+{
+    if (count < m_count)
+        m_count = count;
+}
+
+pushed_input::block* pushed_input::live_block() noexcept
+{
+    // The live block is always the last block.
+    if (m_blocks.empty() || m_blocks.back().is_playback())
+        m_blocks.emplace_back(false/*playback*/);
+    return &m_blocks.back();
+}
+
+const pushed_input::block* pushed_input::first_unread_block() const noexcept
+{
+    for (const auto& b : m_blocks)
+    {
+        if (b.size())
+            return &b;
+    }
+    return nullptr;
+}
+
+bool pushed_input::push(int16_t c) noexcept
+{
+    assert(is_input_byte(c) || is_input_event(c) || c == c_input_error);
+
+    if (m_high_surrogate && !push_invalid())
+        return false;
+
+    if (!live_block()->append(c))
+        return false;
+    ++m_count;
+    return true;
+}
+
+bool pushed_input::push(const char* text, size_t len) noexcept
+{
+    len = resolve_auto_length(len, text);
+    if (!len)
+        return true;
+    if (!live_block()->append(text, len))
+        return false;
+    m_count += len;
+    return true;
+}
+
+bool pushed_input::push_front(int16_t c) noexcept
+{
+    assert(is_input_byte(c) || is_input_event(c));
+
+    // Values pushed back were read from the front block.  With no blocks,
+    // they were read directly from the terminal_in.
+    if (m_blocks.empty())
+        m_blocks.emplace_back(false/*playback*/);
+    if (!m_blocks.front().prepend(c))
+        return false;
+    ++m_count;
+    return true;
+}
+
+bool pushed_input::push_front(const char* text, size_t len) noexcept
+{
+    if (!len)
+        return true;
+    if (m_blocks.empty())
+        m_blocks.emplace_back(false/*playback*/);
+    if (!m_blocks.front().prepend(text, len))
+        return false;
+    m_count += len;
+    return true;
+}
+
+bool pushed_input::push_playback(const char* text, size_t len) noexcept
+{
+    if (!len)
+        return true;
+
+    block b(true/*playback*/);
+    if (!b.append(text, len))
+        return false;
+    m_blocks.insert(m_blocks.begin(), std::move(b));
     m_count += len;
     return true;
 }
@@ -160,7 +318,7 @@ convert_c:
                 return false;
 
 push_utf8:
-            if (!ensure_capacity(m_tmp_utf8.length()))
+            if (!live_block()->ensure_capacity(m_tmp_utf8.length()))
                 return false;
             for (size_t i = 0; i < m_tmp_utf8.length(); ++i)
                 push(uint8_t(m_tmp_utf8.c_str()[i]));
@@ -206,67 +364,123 @@ bool pushed_input::push_invalid() noexcept
 
 int32_t pushed_input::peek() const noexcept
 {
-    assert(!empty());
-    return m_data[m_head];
+    const block* const b = first_unread_block();
+    assert(b);
+    return b->peek();
+}
+
+int32_t pushed_input::at(size_t index) const noexcept
+{
+    for (const auto& b : m_blocks)
+    {
+        if (index < b.size())
+            return b.at(index);
+        index -= b.size();
+    }
+    assert(false);
+    return c_input_error;
 }
 
 int32_t pushed_input::read() noexcept
 {
-    assert(!empty());
-    const int16_t c = m_data[m_head];
-    ++m_head;
+#ifdef DEBUG
+    size_t count = 0;
+    for (const auto& b : m_blocks)
+        count += b.size();
+    assert(count == m_count);
+#endif
+
+    discard_exhausted_playback();
+    assert(!m_blocks.empty() && m_blocks.front().size());
     --m_count;
-    m_head %= m_size;
-    return c;
+    return m_blocks.front().read();
+}
+
+void pushed_input::truncate(size_t count) noexcept
+{
+    if (count >= m_count)
+        return;
+    m_count = count;
+    for (auto& b : m_blocks)
+    {
+        const size_t keep = min(count, b.size());
+        b.truncate(keep);
+        count -= keep;
+    }
+}
+
+void pushed_input::swap(pushed_input& other) noexcept
+{
+    std::swap(m_blocks, other.m_blocks);
+    std::swap(m_count, other.m_count);
+#ifdef _WIN32
+    std::swap(m_high_surrogate, other.m_high_surrogate);
+    std::swap(m_tmp_utf8, other.m_tmp_utf8);
+#endif
 }
 
 void pushed_input::clear() noexcept
 {
-    m_head = 0;
+    m_blocks.clear();
     m_count = 0;
 #ifdef _WIN32
     m_high_surrogate = 0;
 #endif
 }
 
-bool pushed_input::ensure_capacity(size_t num) noexcept
+bool pushed_input::next_is_playback() const noexcept
 {
-    if (m_size - m_count >= num)
-        return true;
+    const block* const b = first_unread_block();
+    return b && b->is_playback();
+}
 
-    if (num > size_t(-1) - m_count)
-        return false;
-    const size_t required = m_count + num;
+bool pushed_input::at_end_of_playback() const noexcept
+{
+    return !m_blocks.empty() && m_blocks.front().is_playback() && !m_blocks.front().size();
+}
 
-#ifdef DEBUG
-    constexpr size_t min_size = 1;
-#else
-    constexpr size_t min_size = 128;
-#endif
+size_t pushed_input::playback_depth() const noexcept
+{
+    size_t depth = 0;
+    for (const auto& b : m_blocks)
+        depth += b.is_playback();
+    return depth;
+}
 
-    size_t new_size = m_size;
-    if (m_size <= size_t(-1) - m_size / 2)
-        new_size += m_size / 2;
-    if (new_size < min_size)
-        new_size = min_size;
-    if (new_size < required)
-        new_size = required;
+void pushed_input::discard_exhausted_playback() noexcept
+{
+    size_t n = 0;
+    while (n < m_blocks.size() && m_blocks[n].is_playback() && !m_blocks[n].size())
+        ++n;
+    m_blocks.erase(m_blocks.begin(), m_blocks.begin() + n);
+}
 
-    int16_t* const data = static_cast<int16_t*>(tib_malloc(new_size * sizeof(*m_data)));
-    if (!data)
-        return false;
+terminal_in* terminal_host::new_terminal_in(pushed_input& pushed)
+{
+    return new_basic_terminal_in(pushed);
+}
 
-    const size_t first = min(m_count, m_size - m_head);
-    if (first)
-        memcpy(data, m_data + m_head, first * sizeof(*m_data));
-    if (m_count > first)
-        memcpy(data + first, m_data, (m_count - first) * sizeof(*m_data));
+terminal_out* terminal_host::new_terminal_out()
+{
+    return new_basic_terminal_out();
+}
 
-    tib_free(m_data);
-    m_data = data;
-    m_size = new_size;
-    m_head = 0;
-    return true;
+void set_terminal_host(terminal_host* host)
+{
+    assert(!s_term_began);
+    s_host = host ? host : &s_default_host;
+}
+
+void term_input_trace(const char* event, int32_t value, size_t count)
+{
+    assert(g_term_input_trace);
+    s_host->on_input_trace(event, value, count);
+}
+
+void term_log_read_key(int32_t key, const char* src)
+{
+    assert(g_term_log_read_key);
+    s_host->on_read_key(key, src);
 }
 
 void term_begin()
@@ -299,8 +513,10 @@ void term_begin()
         assert(!s_terminal_in);
         assert(!s_terminal_out);
         assert(!s_terminal_old_out);
-        s_terminal_in = hook_new_terminal_in ? hook_new_terminal_in(s_pushed) : new_basic_terminal_in(s_pushed);
-        s_terminal_out = hook_new_terminal_out ? hook_new_terminal_out() : new_basic_terminal_out();
+        s_terminal_in = s_host->new_terminal_in(s_pushed);
+        s_terminal_out = s_host->new_terminal_out();
+        g_term_log_read_key = s_host->wants_read_key_log();
+        g_term_input_trace = s_host->wants_input_trace();
     }
 
     ++s_term_began;
@@ -325,33 +541,46 @@ void term_end()
 #endif
 #endif
 
+    // It's nonsensical to call term_end while a display_accumulator is
+    // active, and it can potentially lead to a crash.
+    assert(!display_accumulator::active());
+
     assert(s_term_began > 0);
     if (s_term_began <= 0)
         return;
 
     if (s_term_began == 1)
     {
-        display_accumulator coalesce;
+        {
+            display_accumulator coalesce;
 
 #ifdef INCLUDE_BRACKETED_PASTE
-        if (s_bracketed_paste)
-        {
-            s_bracketed_paste = false;
-            term_out("\x1b[?2004l", 8);
-        }
+            if (s_bracketed_paste)
+            {
+                s_bracketed_paste = false;
+                term_out("\x1b[?2004l", 8);
+            }
 #endif
 
-        term_out(c_show_cursor);
-        // FUTURE: cursor shape.
-        term_out("\x1b[m");
+            term_out(c_show_cursor);
+            // FUTURE: cursor shape.
+            term_out("\x1b[m");
 
-        enable_mouse_input(mouse_input_mode::none, false);
+            enable_mouse_input(mouse_input_mode::none, false);
 
-        // Flush before nulling the globals.
-        coalesce.flush();
+            // Flush before nulling the globals.
+            coalesce.flush();
+        }
 
+        // The display_accumulator scope (above) ends before the host is
+        // notified, so the host's on_terminal_end() can write directly to
+        // the terminal.
         if (s_terminal_old_out)
             term_redirect(nullptr);
+
+        s_host->on_terminal_end();
+        g_term_log_read_key = false;
+        g_term_input_trace = false;
 
         delete s_terminal_in;
         s_terminal_in = nullptr;
@@ -403,18 +632,6 @@ bool is_term_sigclose()
 }
 #endif
 
-static void pop_finished_macro_frames()
-{
-    const size_t size = s_pushed.size();
-    while (s_macro_depth > 0 && size <= s_macro_frames[s_macro_depth - 1])
-        --s_macro_depth;
-}
-
-static bool is_macro_input_queued()
-{
-    return s_macro_depth > 0 && s_pushed.size() > s_macro_frames[0];
-}
-
 int32_t term_in()
 {
 #ifdef _WIN32
@@ -429,24 +646,19 @@ int32_t term_in()
 
     if (!s_pushed.empty())
     {
-        pop_finished_macro_frames();
-        const bool macro = is_macro_input_queued();
+        const bool macro = s_pushed.next_is_playback();
         const int32_t c = s_pushed.read();
-        if (hook_input_trace)
-            hook_input_trace(macro ? "read macro" : "read queued", c, s_pushed.size());
-        if (hook_log_read_key)
-            hook_log_read_key(c, macro ? "macro" : "queued");
+        if (g_term_input_trace)
+            term_input_trace(macro ? "read macro" : "read queued", c, s_pushed.size());
+        if (g_term_log_read_key)
+            term_log_read_key(c, macro ? "macro" : "queued");
         return c;
     }
 
-    s_macro_depth = 0;
-
     const int32_t c = s_terminal_in->read();
     assert(c < 0 || is_input_byte(c) || is_input_event(c));
-    if (hook_input_trace)
-        hook_input_trace("direct", c, 0);
-    if (hook_log_read_key)
-        hook_log_read_key(c, "direct");
+    if (g_term_input_trace)
+        term_input_trace("direct", c, 0);
     return c;
 }
 
@@ -465,53 +677,30 @@ int32_t term_in_peek()
     if (!s_pushed.empty())
     {
         const int32_t c = s_pushed.peek();
-        if (hook_input_trace)
-            hook_input_trace(is_macro_input_queued() ? "peek macro" : "peek queued", c, s_pushed.size());
+        if (g_term_input_trace)
+            term_input_trace(s_pushed.next_is_playback() ? "peek macro" : "peek queued", c, s_pushed.size());
         return c;
     }
 
-    if (!term_in_avail())
+    if (!s_terminal_in->available())
         return c_input_error;
 
-    // term_in_avail() can queue multiple UTF8 bytes for one UTF16 input
-    // character.  Return the head in place; reading and pushing it back would
-    // rotate the queued bytes.
+    // available() may queue the input it reads.
     if (!s_pushed.empty())
     {
         const int32_t c = s_pushed.peek();
-        if (hook_input_trace)
-            hook_input_trace("peek queued after avail", c, s_pushed.size());
+        if (g_term_input_trace)
+            term_input_trace("peek queued after available", c, s_pushed.size());
         return c;
     }
 
-    // Suppress logging; this is not a consuming read, it only fetches in
-    // order to facilitate a peek.  A later read will consume it, and that's
-    // when to log it.
-    int32_t c;
-    if (hook_log_read_key)
-    {
-        const auto old_log_hook = hook_log_read_key;
-        hook_log_read_key = nullptr;
-        c = term_in();
-        hook_log_read_key = old_log_hook;
-    }
-    else
-    {
-        c = term_in();
-    }
-    if (c < 0)
-        return c;
-    assert(is_input_byte(c) || is_input_event(c));
-
-    // Put the value back at the front:  the read may have queued the rest of
-    // a sequence behind it.
-    s_pushed.push_front(int16_t(c));
-    if (hook_input_trace)
-        hook_input_trace("peek fallback push", c, 1);
+    const int32_t c = s_terminal_in->peek();
+    if (g_term_input_trace)
+        term_input_trace("peek terminal", c, 0);
     return c;
 }
 
-bool term_in_avail(const DWORD _timeout)
+bool term_in_available(const DWORD _timeout)
 {
 #ifdef _WIN32
 #ifdef DEBUG
@@ -525,23 +714,25 @@ bool term_in_avail(const DWORD _timeout)
 
     if (!s_pushed.empty())
     {
-        if (hook_input_trace)
-            hook_input_trace(is_macro_input_queued() ? "avail macro" : "avail queued", 1, s_pushed.size());
+        if (g_term_input_trace)
+            term_input_trace(s_pushed.next_is_playback() ? "available macro" : "available queued", 1, s_pushed.size());
         return true;
     }
 
-    const bool avail = s_terminal_in->avail(_timeout);
-    if (!s_pushed.empty())
-        s_macro_depth = 0;
-    return avail;
+    return s_terminal_in->available(_timeout);
 }
 
 bool term_has_macro_input()
 {
-    return is_macro_input_queued();
+    return s_pushed.next_is_playback();
 }
 
-int32_t term_push_playback(bool is_macro, const char* text, size_t len)
+bool term_at_end_of_playback()
+{
+    return s_pushed.at_end_of_playback();
+}
+
+int32_t term_push_macro(const char* text, size_t len)
 {
 #ifdef _WIN32
 #ifdef DEBUG
@@ -549,7 +740,7 @@ int32_t term_push_playback(bool is_macro, const char* text, size_t len)
 #endif
 #endif
 
-    if (is_macro && s_macro_depth >= c_max_playback_depth)
+    if (s_pushed.playback_depth() >= size_t(c_max_playback_depth))
     {
         term_clear_playback();
         return -1;
@@ -559,25 +750,51 @@ int32_t term_push_playback(bool is_macro, const char* text, size_t len)
     if (!len)
         return true;
 
-    const size_t beneath = s_pushed.size();
+    if (!s_pushed.push_playback(text, len))
+    {
+        term_clear_playback();
+        return false;
+    }
+
+    if (g_term_input_trace)
+        term_input_trace("push macro", uint8_t(text[0]), len);
+    return true;
+}
+
+int32_t term_unread(const char* text, size_t len)
+{
+#ifdef _WIN32
+#ifdef DEBUG
+    assert(GetMainThreadId() == GetCurrentThreadId());
+#endif
+#endif
+
+    len = resolve_auto_length(len, text);
+    if (!len)
+        return true;
+
     if (!s_pushed.push_front(text, len))
     {
         term_clear_playback();
         return false;
     }
 
-    if (is_macro)
-        s_macro_frames[s_macro_depth++] = beneath;
-    if (hook_input_trace)
-        hook_input_trace(is_macro ? "push macro" : "push replay", uint8_t(text[0]), len);
+    if (g_term_input_trace)
+        term_input_trace("unread", uint8_t(text[0]), len);
+    if (g_term_log_read_key)
+    {
+        for (size_t i = 0; i < len; ++i)
+            term_log_read_key(uint8_t(text[i]), "unread");
+    }
     return true;
 }
 
 void term_clear_playback()
 {
-    if (is_macro_input_queued())
+    if (s_pushed.next_is_playback())
         s_pushed.clear();
-    s_macro_depth = 0;
+    else
+        s_pushed.discard_exhausted_playback();
 }
 
 bool enable_mouse_input(mouse_input_mode mode, bool sgr_encoding)

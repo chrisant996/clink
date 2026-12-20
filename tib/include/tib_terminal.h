@@ -26,12 +26,20 @@ enum class mouse_input_mode { none, VT200, DRAG, ANY };
 
 class pushed_input;
 
+// A terminal_in reads OS input and delivers it through the pushed_input queue
+// it was given:  read() queues the input it reads and returns the result of
+// reading the queue.  Only statuses (such as c_input_error, c_input_eof, or
+// c_input_resize) may be returned without going through the queue.
 class terminal_in
 {
 public:
     virtual             ~terminal_in() = default;
     virtual int32_t     read() noexcept = 0;
-    virtual bool        avail(uint32_t timeout=0) noexcept = 0;
+    virtual bool        available(uint32_t timeout=0) noexcept = 0;
+    // Returns the next input value without consuming it, or c_input_error if
+    // none is available.  Must not wait.  A terminal_in whose available()
+    // queues the input it reads does not need to override this.
+    virtual int32_t     peek() noexcept { return c_input_error; }
     virtual bool        enable_mouse_input(mouse_input_mode mode, bool sgr_encoding) noexcept { return false; }
 };
 
@@ -43,15 +51,38 @@ public:
     virtual void        ding() noexcept = 0;
 };
 
-typedef terminal_in* (*hook_new_terminal_in_func_t)(pushed_input& pushed);
-typedef terminal_out* (*hook_new_terminal_out_func_t)();
-typedef void (*hook_input_trace_func_t)(const char* event, int32_t value, size_t count);
-// Called for consumed input, not for peeks.
-typedef void (*hook_log_read_key_func_t)(int32_t key, const char* src);
-extern hook_new_terminal_in_func_t hook_new_terminal_in;
-extern hook_new_terminal_out_func_t hook_new_terminal_out;
-extern hook_input_trace_func_t hook_input_trace;
-extern hook_log_read_key_func_t hook_log_read_key;
+// A host can supply a terminal_host to customize the terminal.  The default
+// implementations provide tib's stock behavior.
+//
+// The outermost term_begin() calls new_terminal_in() and new_terminal_out(),
+// and tib owns the returned objects.  The outermost term_end() (including a
+// forced end via term_sigint()) calls on_terminal_end() and then deletes the
+// objects.  A host that keeps pointers to the objects it created must let go
+// of them in on_terminal_end().
+class terminal_host
+{
+public:
+    virtual             ~terminal_host() = default;
+    virtual terminal_in* new_terminal_in(pushed_input& pushed);
+    virtual terminal_out* new_terminal_out();
+    virtual void        on_terminal_end() noexcept {}
+    // Queried once at the outermost term_begin(); the answers apply until the
+    // matching term_end().  on_read_key() and on_input_trace() are called
+    // only while the corresponding answer is true.
+    virtual bool        wants_read_key_log() const noexcept { return false; }
+    virtual bool        wants_input_trace() const noexcept { return false; }
+    // Called for consumed input and for input pushed back to be read again,
+    // not for peeks.  Tib's term_in() reports what it reads from the queue,
+    // tib's terminal_in reports what its read() returns, and term_unread()
+    // reports each value it pushes back, with src "unread".
+    virtual void        on_read_key(int32_t key, const char* src) noexcept {}
+    virtual void        on_input_trace(const char* event, int32_t value, size_t count) noexcept {}
+};
+
+// The host owns the terminal_host object, which must outlive any terminal
+// created through it.  Pass nullptr to restore the default.  Must not be
+// called while a terminal is active.
+void set_terminal_host(terminal_host* host);
 
 void term_begin();
 void term_end();
@@ -64,8 +95,9 @@ bool is_term_sigclose();
 
 int32_t term_in();
 int32_t term_in_peek();
-bool term_in_avail(DWORD timeout=0);
-bool term_has_macro_input();
+bool term_in_available(DWORD timeout=0);
+bool term_has_macro_input();       // The next input comes from macro text.
+bool term_at_end_of_playback();    // The last input read ended macro text.
 bool enable_mouse_input(mouse_input_mode mode, bool sgr_encoding=true);
 
 void term_out(const char* s, size_t len=c_auto_length);
@@ -76,35 +108,80 @@ size_t fits_in_wcwidth(const char* s, const size_t len, const uint16_t truncate_
 bool ensure_term_caps();
 coord get_terminal_size();
 
+// Queued input is a sequence of blocks, read from the front.  Each block is
+// either playback text or live input.  Each playback text is its own block,
+// pushed at the front.  Live input is appended to the live block at the back.
+// Values pushed back after being read go back into the front block.
+//
+// A playback block is freed by the first read that finds it exhausted, not by
+// reading its last value.  So until the next read, the exhausted block marks
+// the end of its playback text, and playback pushed by its last key sequence
+// is nested within it.
 class pushed_input
 {
 public:
-                        ~pushed_input() noexcept;
+                        ~pushed_input() noexcept = default;
                         pushed_input() = default;
                         pushed_input(const pushed_input&) = delete;
     pushed_input&       operator=(const pushed_input&) = delete;
     bool                empty() const noexcept { return !m_count; }
-    size_t              size() const noexcept { return m_count; }
-    bool                push(int16_t c) noexcept;
+    size_t              size() const noexcept { return m_count; } // Unread values.
+    bool                push(int16_t c) noexcept;           // Appends live input.
     bool                push(const char* text, size_t len=c_auto_length) noexcept;
-    bool                push_front(int16_t c) noexcept;
+    bool                push_front(int16_t c) noexcept;     // Pushes back read values.
     bool                push_front(const char* text, size_t len) noexcept;
+    bool                push_playback(const char* text, size_t len) noexcept;
 #ifdef _WIN32
     int32_t             push_utf16(WCHAR c) noexcept;
     int32_t             push_key_event(const KEY_EVENT_RECORD& record) noexcept;
 #endif
     bool                push_invalid() noexcept;
     int32_t             peek() const noexcept;
+    int32_t             at(size_t index) const noexcept;    // Index from the front.
     int32_t             read() noexcept;
+    void                truncate(size_t count) noexcept;    // Keeps the first count values.
+    void                swap(pushed_input& other) noexcept;
     void                clear() noexcept;
 
-private:
-    bool                ensure_capacity(size_t num) noexcept;
+    bool                next_is_playback() const noexcept;
+    bool                at_end_of_playback() const noexcept;
+    size_t              playback_depth() const noexcept;    // Includes exhausted blocks.
+    void                discard_exhausted_playback() noexcept;
 
-    int16_t*            m_data = nullptr;
-    size_t              m_size = 0;
-    size_t              m_head = 0;
-    size_t              m_count = 0;
+private:
+    class block
+    {
+    public:
+                        ~block() noexcept;
+                        block(bool playback) noexcept : m_playback(playback) {}
+                        block(block&& other) noexcept;
+        block&          operator=(block&& other) noexcept;
+                        block(const block&) = delete;
+        block&          operator=(const block&) = delete;
+        bool            is_playback() const noexcept { return m_playback; }
+        size_t          size() const noexcept { return m_count; }
+        bool            append(int16_t c) noexcept;
+        bool            append(const char* text, size_t len) noexcept;
+        bool            prepend(int16_t c) noexcept;
+        bool            prepend(const char* text, size_t len) noexcept;
+        bool            ensure_capacity(size_t num) noexcept;
+        int32_t         peek() const noexcept;
+        int32_t         at(size_t index) const noexcept;
+        int32_t         read() noexcept;
+        void            truncate(size_t count) noexcept;
+    private:
+        int16_t*        m_data = nullptr;
+        size_t          m_size = 0;
+        size_t          m_head = 0;
+        size_t          m_count = 0;
+        bool            m_playback;
+    };
+
+    block*              live_block() noexcept;
+    const block*        first_unread_block() const noexcept;
+
+    std::vector<block>  m_blocks;   // m_blocks[0] is the front.
+    size_t              m_count = 0; // Unread values in all blocks.
 
 #ifdef _WIN32
     WCHAR               m_high_surrogate = 0;

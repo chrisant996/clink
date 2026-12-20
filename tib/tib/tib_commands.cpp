@@ -474,7 +474,14 @@ ding:
             binding_prober probe(resolved);
             cstring input(sequence, sequence_length);
             cstring pending;
-            int32_t peek = term_in_peek();
+
+            // The end of macro text ends the lookahead, so a batch never
+            // continues from macro text into live input.
+            const auto peek_next = []() {
+                return term_at_end_of_playback() ? int32_t(c_input_error) : term_in_peek();
+            };
+
+            int32_t peek = peek_next();
             while (is_self_insertable(peek) &&
                    std::chrono::steady_clock::now() < batch_deadline)
             {
@@ -486,7 +493,7 @@ ding:
                     suppress_unused_var(cin);
                     const char byte = char(peek);
                     pending.append(&byte, 1);
-                    peek = term_in_peek();
+                    peek = peek_next();
                     continue;
                 }
 
@@ -505,20 +512,20 @@ ding:
 
                 input.append(next.sequence.c_str(), next.sequence.length());
                 pending.clear();
-                peek = term_in_peek();
+                peek = peek_next();
             }
 
             // If lookahead did not finish as self-insert, restore the bytes
             // already read so the normal resolver can handle them.
-            if (pending.length() && term_push_playback(false/*is_macro*/, pending.c_str(), pending.length()) <= 0)
+            if (pending.length() && term_unread(pending.c_str(), pending.length()) <= 0)
                 ding();
 
             if (input.length() > sequence_length)
             {
-                if (hook_input_trace)
+                if (term_input_trace_enabled())
                 {
                     for (size_t i = 0; i < input.length(); ++i)
-                        hook_input_trace("insert batch byte", uint8_t(input.c_str()[i]), i);
+                        term_input_trace("insert batch byte", uint8_t(input.c_str()[i]), i);
                 }
 
                 ctx.insert_typed_text(input.c_str(), input.length(), ctx.get_overwrite_mode());
@@ -547,10 +554,10 @@ ding:
                 ctx.begin_undo_group();
             while (n-- > 0)
             {
-                if (hook_input_trace)
+                if (term_input_trace_enabled())
                 {
                     for (size_t i = 0; i < sequence_length; ++i)
-                        hook_input_trace("insert char", uint8_t(sequence[i]), n);
+                        term_input_trace("insert char", uint8_t(sequence[i]), n);
                 }
                 ctx.insert_typed_text(sequence, sequence_length, ctx.get_overwrite_mode());
             }
@@ -825,7 +832,7 @@ int32_t prefix_meta(editor_context& ctx, int32_t key, const char* name, const re
 {
     ctx.exclude_from_last_command();
     static const char prefix = 0x1b;
-    if (term_push_playback(false/*is_macro*/, &prefix, 1) <= 0)
+    if (term_unread(&prefix, 1) <= 0)
         ding();
     return 0;
 }

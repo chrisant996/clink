@@ -1745,7 +1745,7 @@ TEST_CASE("Standalone input-unit patterns")
         auto table = make_self_insert_key_table();
         std::shared_ptr<dispatcher_tester> tester;
         auto resolver = make_pattern_resolver(table, tester);
-        const char* const chars[] = { " ", "\x7f", "\xc2\xa2", "\xe2\x82\xac", "\xf0\x9f\x98\x80" };
+        const char* const chars[] = { " ", "~", "\xc2\xa2", "\xe2\x82\xac", "\xf0\x9f\x98\x80" };
         for (const char* character : chars)
         {
             const size_t length = strlen(character);
@@ -1767,7 +1767,7 @@ TEST_CASE("Standalone input-unit patterns")
                 }
             }
         }
-        for (uint8_t invalid : { 0x00, 0x1f, 0x80, 0xc1, 0xf5, 0xff })
+        for (uint8_t invalid : { 0x00, 0x1f, 0x7f, 0x80, 0xc1, 0xf5, 0xff })
             REQUIRE(resolver.step(invalid).outcome == tib::dispatch_outcome::miss);
     }
 
