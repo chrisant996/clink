@@ -17,6 +17,16 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 ## TIB
 
 - [ ] Strip down remaining Readline code.
+  - bind; probably worth keeping this.
+  - complete; might be worth trimming this, but probably not worth replacing it.
+  - histexpand; worth keeping this.
+  - mbutil; other things depend on this.
+  - [ ] readline; can simplify this, and consolidate other things here, maybe.
+  - savestring; other things depend on this.
+  - shell; probably worth keeping this.
+  - [ ] terminal; can probably trim this further, and maybe replace it.
+  - tilde; may as well keep this, not much benefit in replacing it.
+  - util/xfree/xmalloc; other things depend on these.
 - [ ] Need to swap `\x08` and `\x7f` again, oops.
 - [ ] Bracketed paste:  ON: `\x1b[?2004h`, OFF: `\x1b[?2004l`, BEGIN: `\x1b[200~`, END: `\x1b[201~`.  Supporting this everywhere correctly is non-trivial.
 - [ ] Self-insert count (numeric argument) could apply to graphemes.  Will require the ambiguous input timeout.  Could be constrained to apply only when count > 1, but everything else requires stateful inspection of _future_ input (e.g. A followed by a diacritic, or a codepoint followed by a ZWJ, or etc).
