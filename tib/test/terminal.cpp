@@ -281,7 +281,7 @@ TEST_CASE("End display")
         REQUIRE(strstr(output.c_str(), "abc") != nullptr);
     }
 
-    SECTION("renders pending input changes")
+    SECTION("does not render pending input changes")
     {
         tib::cstring output;
         test_output_stream stream(output);
@@ -296,8 +296,7 @@ TEST_CASE("End display")
             box.insert_text("def");
             output.clear();
             box.end_display_lf();
-            REQUIRE(strstr(output.c_str(), "def") != nullptr);
-            REQUIRE(count_crlf(output) == 1);
+            REQUIRE(strstr(output.c_str(), "def") == nullptr);
             REQUIRE(ends_with_lf(output));
             REQUIRE(box.get_text() == "abcdef");
             REQUIRE(box.get_selection_state().get_caret() == 6);
@@ -402,8 +401,52 @@ TEST_CASE("End display")
         box.insert_text("d");
         output.clear();
         box.end_display_lf();
-        REQUIRE(strstr(output.c_str(), "d") != nullptr);
+        // The pending "d" is not displayed, so neither is its phantom row.
+        REQUIRE(strstr(output.c_str(), "d") == nullptr);
         REQUIRE(strstr(output.c_str(), "\x1b[44m    ") == nullptr);
+        REQUIRE(count_crlf(output) == 1);
+        REQUIRE(ends_with_lf(output));
+    }
+
+    SECTION("does not draw left text set after the last display")
+    {
+        tib::cstring output;
+        test_output_stream stream(output);
+        tib::input_box box;
+        box.set_left_text("old> ");
+        box.initialize("abc");
+        box.display();
+        box.set_left_text("new> ");
+        output.clear();
+        box.end_display_lf();
+        REQUIRE(strstr(output.c_str(), "new> ") == nullptr);
+        REQUIRE(strstr(output.c_str(), "abc") == nullptr);
+        REQUIRE(count_crlf(output) == 1);
+        REQUIRE(ends_with_lf(output));
+    }
+
+    SECTION("erases additional rows the host did not clear")
+    {
+        tib::cstring output;
+        test_output_stream stream(output);
+        tib::input_box box;
+        box.set_max_width(8);
+        box.initialize("abc");
+        tib::additional_display_line line;
+        line.text.set("hint");
+        line.width = 4;
+        box.set_additional_lines({ line });
+        box.display();
+        REQUIRE(box.get_extent().y == 2);
+        output.clear();
+        box.end_display_lf();
+        REQUIRE(strstr(output.c_str(), "hint") == nullptr);
+        // Erase the additional row with the default color, then return to
+        // the input row for the LF.
+        const char* const reset = strstr(output.c_str(), "\x1b[m");
+        REQUIRE(reset != nullptr);
+        REQUIRE(strstr(reset, "        ") != nullptr);
+        REQUIRE(strstr(output.c_str(), "\x1b[A") != nullptr);
         REQUIRE(count_crlf(output) == 1);
         REQUIRE(ends_with_lf(output));
     }
@@ -431,9 +474,10 @@ TEST_CASE("End display")
         box.clear_additional_lines();
         box.end_display_lf();
         REQUIRE(strstr(output.c_str(), "\x1b[K") != nullptr);
-        REQUIRE(strstr(output.c_str(), "\x1b[2;1H") != nullptr);
-        // Redisplay restores the caret on row 2 before finishing the box.
-        REQUIRE(count_crlf(output) >= 1);
+        // Erase both additional rows, then return to the bottom border row
+        // for the LF.
+        REQUIRE(strstr(output.c_str(), "\x1b[3;1H") != nullptr);
+        REQUIRE(count_crlf(output) == 1);
         REQUIRE(strstr(output.c_str(), "abc") == nullptr);
         box.begin_display();
         box.set_origin(1, 8);
@@ -457,7 +501,7 @@ TEST_CASE("End display")
         REQUIRE(strstr(output.c_str(), "abc") == nullptr);
     }
 
-    SECTION("preserves host additional lines")
+    SECTION("keeps host additional lines for the next display")
     {
         tib::cstring output;
         test_output_stream stream(output);
@@ -468,7 +512,7 @@ TEST_CASE("End display")
         line.width = 6;
         box.set_additional_lines({ line });
         box.end_display_lf();
-        REQUIRE(strstr(output.c_str(), "status") != nullptr);
+        REQUIRE(strstr(output.c_str(), "status") == nullptr);
         box.begin_display();
         output.clear();
         box.display();

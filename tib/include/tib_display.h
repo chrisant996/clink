@@ -311,6 +311,7 @@ public:
 private:
     void                move_to_row(coord& cursor, int16_t y, uint16_t inner_offset);
     void                move_to_column(coord& cursor, int16_t x, uint16_t inner_offset, bool force=false);
+    void                erase_displayed_rows(coord& cursor, int32_t first_row);
     void                print_text_with_faces(coord& cursor, const char* text, const char* faces, size_t len);
     const char*         get_face_hyperlink(char face) const;
     const char*         get_face_def(char face) const;
@@ -351,7 +352,6 @@ private:
     display_lines       m_displayed;
     input_presentation  m_presentation;
     bool                m_display_ended = false;
-    bool                m_final_display = false;
     bool                m_border_dirty = false;
     bool                m_invalidated = false;
     bool                m_force_redisplay = false;

@@ -1893,24 +1893,7 @@ bool display_manager::display_internal(display_lines& lines)
     if (lines.m_extent.y < m_displayed.m_extent.y)
     {
         any_updates = true;
-        output_color("");
-        for (uint16_t i = lines.m_extent.y; i < m_displayed.m_extent.y; ++i)
-        {
-            move_to_row(cursor, i, 0);
-            const bool unbounded = i >= displayed_additional_begin &&
-                !m_displayed.m_additional_lines[i - displayed_additional_begin].bounded;
-            if (unbounded)
-            {
-                output(term_col(1));
-                cursor.x = 1 - m_origin.x;
-                output(term_erase_to_eol());
-            }
-            else
-            {
-                move_to_column(cursor, 0, 0);
-                erase_row(displayed_input_extent.x);
-            }
-        }
+        erase_displayed_rows(cursor, lines.m_extent.y);
     }
 
     // Position cursor at the caret position.
@@ -1943,6 +1926,46 @@ bool display_manager::display_internal(display_lines& lines)
     return any_updates;
 }
 
+// Erases the rows of m_displayed from first_row through the end of the
+// display, using the default color.
+void display_manager::erase_displayed_rows(coord& cursor, int32_t first_row)
+{
+    if (first_row >= m_displayed.m_extent.y)
+        return;
+
+    const int32_t displayed_additional_begin = m_displayed.m_extent.y - int32_t(m_displayed.m_additional_lines.size());
+    const int16_t width = m_displayed.m_extent.x;
+
+    output_color("");
+    for (int32_t i = first_row; i < m_displayed.m_extent.y; ++i)
+    {
+        move_to_row(cursor, int16_t(i), 0);
+        const bool unbounded = i >= displayed_additional_begin &&
+            !m_displayed.m_additional_lines[i - displayed_additional_begin].bounded;
+        if (unbounded)
+        {
+            output(term_col(1));
+            cursor.x = 1 - m_origin.x;
+            output(term_erase_to_eol());
+        }
+        else
+        {
+            move_to_column(cursor, 0, 0);
+            if (width <= 0)
+                continue;
+            if (m_origin.x + cursor.x + width - 1 >= m_term_size.x)
+            {
+                clr_to_eol(m_term_size.x - (m_origin.x + cursor.x) + 1);
+            }
+            else
+            {
+                output_spaces(width);
+                cursor.x += width;
+            }
+        }
+    }
+}
+
 void display_manager::erase_display()
 {
     if (m_displayed.m_extent.y > 0)
@@ -1960,12 +1983,28 @@ void display_manager::end_display_lf()
     if (m_display_ended)
         return;
 
-    m_final_display = true;     // This removes any phantom row.
-    invalidate();
-    display();                  // Update the display one last time.
-    m_final_display = false;
+    // Finish what is already displayed; don't display anything new.
+    if (is_displayed())
+    {
+        init_horizpos_workaround();
+        preserve_window_horiz_scroll_position preserve(m_horizpos_workaround);
+        display_accumulator coalesce;
 
-    move_to_end_of_display(true);
+        // The input ends before the additional lines.  A phantom row exists
+        // only for the caret to land in, so the input ends before it, too.
+        int32_t end_row = m_displayed.m_extent.y - int32_t(m_displayed.m_additional_lines.size());
+        if (m_displayed.m_phantom_last_row)
+            --end_row;
+
+        // Erase the additional lines, and the phantom row since its
+        // background color may have been painted.
+        erase_displayed_rows(m_relative_cursor, end_row);
+
+        // Move to the start of the last row of the input.
+        if (end_row > 0)
+            move_to_row(m_relative_cursor, int16_t(end_row - 1), 0);
+        move_to_column(m_relative_cursor, (0 - m_origin.x), 0);
+    }
 
     m_displayed.clear();
     m_relative_cursor = { -1, 0 };
@@ -2806,18 +2845,6 @@ again:
     tmp.m_extent.y += y_extent;
     tmp.m_additional_lines = m_presentation.m_additional_lines;
     tmp.m_extent.y += int32_t(tmp.m_additional_lines.size());
-
-    if (m_final_display && tmp.m_phantom_last_row)
-    {
-        // The final draw excludes the caret-only row.  The diff clears
-        // its previously painted background using the default color.
-        tmp.m_lines.pop_back();
-        tmp.m_rows.pop_back();
-        --tmp.m_extent.y;
-        --tmp.m_cursor.y;
-        tmp.m_cursor.x = 0;
-        tmp.m_phantom_last_row = false;
-    }
 
     assert(tmp.m_cursor.y >= 0);
     assert(size_t(tmp.m_cursor.y) < tmp.m_lines.size());
