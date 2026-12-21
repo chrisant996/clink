@@ -231,6 +231,23 @@ static size_t count_crlf(const tib::cstring& output)
     return count;
 }
 
+// Counts the rows that CRLF and CUD move down.
+static size_t count_rows_down(const tib::cstring& output)
+{
+    size_t count = count_crlf(output);
+    for (const char* p = output.c_str(); (p = strstr(p, "\x1b[")) != nullptr;)
+    {
+        p += 2;
+        size_t n = 0;
+        bool digits = false;
+        for (; *p >= '0' && *p <= '9'; ++p, digits = true)
+            n = n * 10 + (*p - '0');
+        if (*p == 'B')
+            count += digits ? n : 1;
+    }
+    return count;
+}
+
 static bool ends_with_lf(const tib::cstring& output)
 {
     return output.length() && output.c_str()[output.length() - 1] == '\n';
@@ -363,7 +380,7 @@ TEST_CASE("End display")
                 REQUIRE(strstr(output.c_str(), "\x1b[A") != nullptr);
                 REQUIRE(count_crlf(output) == 1);
             }
-            REQUIRE(count_crlf(output) == size_t(line_breaks));
+            REQUIRE(count_rows_down(output) == size_t(line_breaks));
             REQUIRE(ends_with_lf(output));
         }
     }
@@ -476,11 +493,6 @@ TEST_CASE("Reflowed cursor row")
         return text;
     };
 
-    auto ceil_div = [](int32_t a, int32_t b)
-    {
-        return (a + b - 1) / b;
-    };
-
     // Border whose right edge is a space, or not.
     tib::border_definition space_edge;
     space_edge.top_left = "+";
@@ -526,12 +538,13 @@ TEST_CASE("Reflowed cursor row")
         box.display();
         REQUIRE(box.get_relative_cursor().y == 2);
         REQUIRE(box.get_relative_cursor().x == 3);
-        // The rows don't rejoin when wider.
-        REQUIRE(box.get_reflowed_cursor_row(w * 2) == 2);
-        REQUIRE(box.get_reflowed_cursor_row(w * 3) == 2);
-        // Each row splits when narrower.
-        REQUIRE(box.get_reflowed_cursor_row(h) == ceil_div(w, h) * 2 + 3 / h);
-        REQUIRE(box.get_reflowed_cursor_row(2) == ceil_div(w, 2) * 2 + 1);
+        // The full width rows are soft wrapped, so all three rows are one
+        // logical line, which rejoins when wider.
+        REQUIRE(box.get_reflowed_cursor_row(w * 2) == 1);
+        REQUIRE(box.get_reflowed_cursor_row(w * 3) == 0);
+        // The logical line splits when narrower.
+        REQUIRE(box.get_reflowed_cursor_row(h) == (w * 2 + 3) / h);
+        REQUIRE(box.get_reflowed_cursor_row(2) == (w * 2 + 3) / 2);
     }
 
     SECTION("caret within full width rows")
@@ -544,8 +557,8 @@ TEST_CASE("Reflowed cursor row")
         box.set_origin(1);
         box.display();
         REQUIRE(box.get_relative_cursor().y == 1);
-        REQUIRE(box.get_reflowed_cursor_row(w * 2) == 1);
-        REQUIRE(box.get_reflowed_cursor_row(h) == ceil_div(w, h) + 5 / h);
+        REQUIRE(box.get_reflowed_cursor_row(w * 2) == 0);
+        REQUIRE(box.get_reflowed_cursor_row(h) == (w + 5) / h);
     }
 
     SECTION("line breaks")
@@ -590,8 +603,9 @@ TEST_CASE("Reflowed cursor row")
         box.display();
         REQUIRE(box.get_relative_cursor().y == 1);
         REQUIRE(box.get_relative_cursor().x == 7);
-        REQUIRE(box.get_reflowed_cursor_row(w * 2) == 1);
-        REQUIRE(box.get_reflowed_cursor_row(h) == ceil_div(w, h) + 7 / h);
+        // The left text's first row is full width, so it is soft wrapped.
+        REQUIRE(box.get_reflowed_cursor_row(w * 2) == 0);
+        REQUIRE(box.get_reflowed_cursor_row(h) == (w + 7) / h);
     }
 
     SECTION("full width border")
@@ -607,8 +621,9 @@ TEST_CASE("Reflowed cursor row")
         REQUIRE(box.get_extent().x == w);
         REQUIRE(box.get_relative_cursor().y == 1);
         REQUIRE(box.get_relative_cursor().x == 4);
-        REQUIRE(box.get_reflowed_cursor_row(w * 2) == 1);
-        REQUIRE(box.get_reflowed_cursor_row(h) == ceil_div(w, h) + 4 / h);
+        // The top border is full width, so it is soft wrapped.
+        REQUIRE(box.get_reflowed_cursor_row(w * 2) == 0);
+        REQUIRE(box.get_reflowed_cursor_row(h) == (w + 4) / h);
     }
 
     SECTION("narrower border")
@@ -643,15 +658,16 @@ TEST_CASE("Reflowed cursor row")
             REQUIRE(box.get_extent().x == w);
             REQUIRE(box.get_relative_cursor().y == 3);
             REQUIRE(box.get_relative_cursor().x == 2);
-            // The top border and two input rows are above the cursor.  With
-            // a space at the right edge, they fit in w - 1 columns.
-            const int32_t rows_each = solid ? 2 : 1;
-            REQUIRE(box.get_reflowed_cursor_row(w - 1) == rows_each * 3);
+            // The top border and two input rows are above the cursor.  Each
+            // reaches the right edge (a space at the edge is printed, too), so
+            // they are soft wrapped into one logical line with the cursor's
+            // row.
+            REQUIRE(box.get_reflowed_cursor_row(w - 1) == (w * 3 + 2) / (w - 1));
         }
     }
 }
 
-TEST_CASE("Hard line breaks at the right edge")
+TEST_CASE("Soft wraps at the right edge")
 {
     tib::cstring output;
     test_output_stream stream(output);
@@ -671,29 +687,57 @@ TEST_CASE("Hard line breaks at the right edge")
         box.set_origin(1);
         output.clear();
         box.display();
-        // A CR clears the pending wrap, then CRLF moves to the next row.
-        REQUIRE(strstr(output.c_str(), "\r\r\n") != nullptr);
+        // Re-printing the next row's first character finishes the pending
+        // wrap, so no CRLF is needed to move to the next row.
+        REQUIRE(strstr(output.c_str(), "\r\n") == nullptr);
         REQUIRE(box.get_relative_cursor().y == 1);
     }
 
-    SECTION("full width border")
+    SECTION("moving down keeps soft wraps")
     {
+        tib::cstring long_text;
+        for (int32_t i = 0; i < w * 2 + 3; ++i)
+            long_text.append_char(char('a' + i % 26), 1);
         tib::input_box box;
-        box.set_max_width(w);
         box.set_max_height(5);
         box.set_variable_height(true);
-        box.set_border(&tib::c_light_border);
+        box.initialize(long_text.c_str());
+        box.set_caret(0);
+        box.set_origin(1);
+        box.display();
+        REQUIRE(box.get_relative_cursor().y == 0);
+        // An LF would clear the soft wraps of the rows it leaves, so moving
+        // down through rows that exist already uses CUD.
+        box.set_caret(w * 2 + 3);
+        output.clear();
+        box.display();
+        REQUIRE(box.get_relative_cursor().y == 2);
+        REQUIRE(strstr(output.c_str(), "\n") == nullptr);
+        REQUIRE(strstr(output.c_str(), "\x1b[2B") != nullptr);
+    }
+
+    SECTION("full width last row")
+    {
+        // An unbounded additional line as wide as the terminal is the last
+        // row, and it reaches the right edge.
+        tib::input_box box;
+        box.set_max_height(5);
+        box.set_variable_height(true);
         box.initialize("abc");
+        tib::additional_display_line line;
+        line.text.set(tib::cstring(text.c_str(), w).c_str());
+        line.width = w;
+        line.bounded = false;
+        box.set_additional_lines({ line });
         box.set_origin(1);
         output.clear();
         box.display();
-        REQUIRE(box.get_extent().x == w);
-        // Each border row ends with a CR followed by CRLF.
-        size_t count = 0;
-        for (const char* p = output.c_str(); (p = strstr(p, "\r\r\n")) != nullptr; p += 3)
-            ++count;
-        REQUIRE(count == 2);
-        REQUIRE(box.get_relative_cursor().y == 1);
+        REQUIRE(box.get_extent().y == 2);
+        // Finishing the last row's pending wrap would print a placeholder
+        // below the display, which could scroll the terminal, so a CR clears
+        // it instead.
+        REQUIRE(strstr(output.c_str(), "\x1b[m \x08") == nullptr);
+        REQUIRE(box.get_relative_cursor().y == 0);
     }
 }
 

@@ -19,6 +19,7 @@ public:
                         basic_terminal_out() noexcept;
     void                write(const char* s, size_t len) noexcept override;
     void                ding() noexcept override;
+    bool                wraps_immediately() const noexcept override;
 
 private:
 #ifdef _WIN32
@@ -64,6 +65,17 @@ void basic_terminal_out::write(const char* s, size_t len) noexcept
 void basic_terminal_out::ding() noexcept
 {
     write("\007", 1);
+}
+
+bool basic_terminal_out::wraps_immediately() const noexcept
+{
+#ifdef _WIN32
+    // The console defers wrapping only while it processes VT sequences.
+    DWORD mode;
+    if (m_is_console && GetConsoleMode(m_hout, &mode))
+        return !(mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+#endif
+    return false;
 }
 
 size_t fits_in_wcwidth(const char* s, const size_t len, const uint16_t truncate_width, uint16_t* truncated_width)

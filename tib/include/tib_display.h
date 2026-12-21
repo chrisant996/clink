@@ -277,11 +277,12 @@ public:
     coord               get_term_size() const { return m_term_size; }
 
     // Returns the cursor's row (relative to the origin row) after the
-    // terminal reflows the displayed rows to new_width.  Every displayed row
-    // ends with a hard line break (unless the autowrap bug is present), so
-    // reflow can split a row but never joins rows.  Each row above the
-    // cursor takes as many rows as its cells through its last non-blank cell
-    // need at new_width.  The origin row is assumed to start a new line.
+    // terminal reflows the displayed rows to new_width.  A row above the
+    // cursor whose cells reach the terminal's right edge is soft wrapped (see
+    // finish_pending_wrap()), so reflow joins it with the next row into one
+    // logical line.  Each logical line takes as many rows as its cells
+    // through its last non-blank cell need at new_width.  The origin row is
+    // assumed to start a new line.
     int32_t             get_reflowed_cursor_row(int16_t new_width) const;
 
     textpos_t           get_left() const { return m_presentation.m_left; }
@@ -360,11 +361,13 @@ private:
     textpos_t           m_hwheel_exclusion_caret = 0;
     uint32_t            m_hwheel_exclusion_change_counter = 0;
     coord               m_relative_cursor = { -1, -1 };
+    int32_t             m_deepest_row = 0;      // Relative to the origin.
 
 #ifdef _WIN32
     HANDLE              m_horizpos_workaround = 0;
-    const bool          m_autowrap_bug;
+    bool                m_wraps_immediately = false;
     bool                m_pending_wrap = false;
+    bool                m_pending_wrap_cr = false;
     const display_lines* m_pending_wrap_display = nullptr;
 #endif
 
@@ -375,9 +378,5 @@ private:
 };
 
 void show_display_manager_statistics(bool show);
-
-#ifdef _WIN32
-bool is_autowrap_bug_present();
-#endif
 
 } // namespace tib

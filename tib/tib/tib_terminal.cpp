@@ -860,6 +860,11 @@ void ding()
         s_terminal_out->ding();
 }
 
+bool term_wraps_immediately()
+{
+    return s_terminal_out && s_terminal_out->wraps_immediately();
+}
+
 int32_t display_accumulator::s_nested = 0;
 bool display_accumulator::s_can_synchronize_output = false;
 bool display_accumulator::s_active = false;

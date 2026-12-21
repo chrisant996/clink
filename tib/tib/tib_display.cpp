@@ -182,19 +182,6 @@ static void display_statistics()
 
 #define DISPLAY_STATISTICS() do { if (s_show_statistics) display_statistics(); } while (false)
 
-#ifdef _WIN32
-bool is_autowrap_bug_present()
-{
-#pragma warning(push)
-#pragma warning(disable:4996)
-    OSVERSIONINFO ver = {sizeof(ver)};
-    if (GetVersionEx(&ver))
-        return ver.dwMajorVersion < 10;
-    return false;
-#pragma warning(pop)
-}
-#endif // _WIN32
-
 static textpos_t back_up_by_amount(textpos_t pos, const char* s, size_t len, size_t backup)
 {
     while (pos > 0 && backup)
@@ -447,9 +434,6 @@ void display_lines::apply_scroll_markers(int16_t x_extent, int32_t y_extent, int
 }
 
 display_manager::display_manager()
-#ifdef _WIN32
-: m_autowrap_bug(is_autowrap_bug_present())
-#endif
 {
     m_term_size = get_terminal_size();
 }
@@ -489,6 +473,7 @@ void display_manager::set_origin(int32_t x, int32_t y)
     assert(y != 0);
     m_origin.x = (x == uint32_t(-1)) ? 1 : x;
     m_origin.y = y;
+    m_deepest_row = 0;
     m_displayed.clear();
     invalidate();
     invalidate_border();
@@ -642,10 +627,10 @@ nope:
     // top rows can't be reached anymore.  Keep at least one input row.
     int32_t term_height = m_term_size.y;
 #ifdef _WIN32
-    // When the autowrap bug is present, writing the last column of the last
-    // row immediately scrolls the terminal.  Leave a spare row so that such a
-    // scroll doesn't push the top of the display off the screen.
-    if (m_autowrap_bug && term_height > 1)
+    // When the terminal wraps immediately, writing the last column of the
+    // last row scrolls the terminal.  Leave a spare row so that such a scroll
+    // doesn't push the top of the display off the screen.
+    if (term_wraps_immediately() && term_height > 1)
         --term_height;
 #endif
     const int32_t addl_height = int32_t(m_presentation.m_additional_lines.size());
@@ -718,12 +703,17 @@ int32_t display_manager::get_reflowed_cursor_row(int16_t new_width) const
     const int32_t input_end = input_begin + int32_t(m_displayed.m_lines.size());
     const int32_t addl_begin = m_displayed.m_extent.y - int32_t(m_displayed.m_additional_lines.size());
 
+    // A logical line is a row plus any rows it soft wraps into.  Rows are
+    // measured in columns from the start of their logical line.
     int32_t rows = 0;
+    int32_t line_start = 0;             // Columns before the current row.
+    int32_t line_used = 0;              // Columns through the last non-blank cell.
     for (int32_t y = 0; y < m_relative_cursor.y; ++y)
     {
-        // The row's columns through its last non-blank cell, counted from the
-        // terminal's first column.
+        // The row's columns through its last non-blank cell, and through its
+        // last printed cell, counted from the terminal's first column.
         int32_t used = 0;
+        int32_t reach = 0;
         int32_t column = 0;
         auto put = [&](const char* s, size_t len, int32_t width)
         {
@@ -739,6 +729,7 @@ int32_t display_manager::get_reflowed_cursor_row(int16_t new_width) const
                         used = max<int32_t>(used, x + iter.width());
                     x += iter.width();
                 }
+                reach = max<int32_t>(reach, x);
             }
             column += width;
         };
@@ -808,11 +799,26 @@ int32_t display_manager::get_reflowed_cursor_row(int16_t new_width) const
                 put(line.text.c_str(), line.text.length(), line.width);
         }
 
-        rows += max<int32_t>(1, (used + new_width - 1) / new_width);
+        if (used)
+            line_used = line_start + used;
+
+        // A row that reaches the right edge is soft wrapped into the next
+        // row, so the logical line continues.  Rows above the cursor are
+        // never the display's last row, so none of them ends with a CR
+        // instead of a soft wrap (see detect_pending_wrap()).
+        if (reach >= old_width)
+        {
+            line_start += old_width;
+            continue;
+        }
+
+        rows += max<int32_t>(1, (line_used + new_width - 1) / new_width);
+        line_start = 0;
+        line_used = 0;
     }
 
-    // The cursor's row.
-    const int32_t offset = origin_columns + m_relative_cursor.x;
+    // The cursor's row, within its logical line.
+    const int32_t offset = line_start + origin_columns + m_relative_cursor.x;
     rows += max<int32_t>(offset, 0) / new_width;
     return rows;
 }
@@ -1261,6 +1267,7 @@ void display_manager::begin_display()
     memset(&s_display, 0, sizeof(s_display));
     m_displayed.clear();
     m_relative_cursor = { -1, 0 };
+    m_deepest_row = 0;
     m_display_ended = false;
     force_redisplay();
     invalidate_border();
@@ -1296,6 +1303,7 @@ bool display_manager::display()
         m_origin.x = 1;
         m_origin.y = -1;
         m_relative_cursor = { -1, 0 };   // Cursor is relative to origin.
+        m_deepest_row = 0;
     }
 
     // Update awareness of the terminal size.
@@ -1522,7 +1530,9 @@ bool display_manager::display_internal(display_lines& lines)
     display_accumulator coalesce;
 
 #ifdef _WIN32
+    m_wraps_immediately = term_wraps_immediately();
     m_pending_wrap = false;
+    m_pending_wrap_cr = false;
     m_pending_wrap_display = &lines;
     // FUTURE: force_wrap: if prompt text above the display_lines ends with a
     // pending wrap, then m_pending_wrap needs to be forced true here.
@@ -1534,6 +1544,15 @@ bool display_manager::display_internal(display_lines& lines)
 
     if (cursor.x < 0 && cursor.y < 0)
         cursor = { -1, 0 };             // -1 forces move_to_column.
+
+#ifdef _WIN32
+    // If the display grows, its previous last row may have ended with a CR
+    // instead of a soft wrap (see detect_pending_wrap()).  Redraw that row
+    // completely, so that if it reaches the right edge it is soft wrapped
+    // like the other rows.
+    const int32_t redraw_row = (!m_wraps_immediately && lines.m_extent.y > m_displayed.m_extent.y) ?
+                               m_displayed.m_extent.y - 1 - lines.m_inner_offset.y : -1;
+#endif
 
     auto erase_row = [&](int16_t width)
     {
@@ -1593,7 +1612,12 @@ bool display_manager::display_internal(display_lines& lines)
         bool reuse_right_text = false;
         int16_t right_gap_dirty_width = int16_max;
         int16_t rest_dirty_width = int16_max;
-        if (!m_force_redisplay && can_optimize && i < m_displayed.m_lines.size())
+#ifdef _WIN32
+        const bool redraw = (int32_t(i) == redraw_row);
+#else
+        const bool redraw = false;
+#endif
+        if (!m_force_redisplay && !redraw && can_optimize && i < m_displayed.m_lines.size())
         {
             const auto& displayed = m_displayed.m_lines[i];
             const bool has_right_text = int32_t(i) == lines.m_right_text_row && lines.m_right_text.length();
@@ -1945,10 +1969,12 @@ void display_manager::end_display_lf()
 
     m_displayed.clear();
     m_relative_cursor = { -1, 0 };
+    m_deepest_row = 0;
     m_origin = { -1, -1 };
     m_hwheel_exclusion = false;
 #ifdef _WIN32
     m_pending_wrap = false;
+    m_pending_wrap_cr = false;
     m_pending_wrap_display = nullptr;
 #endif
 
@@ -1996,6 +2022,8 @@ void display_manager::move_to_row(coord& cursor, int16_t y, uint16_t inner_offse
 
     y += inner_offset;
 
+    m_deepest_row = max<int32_t>(m_deepest_row, cursor.y);
+
     if (y == cursor.y)
         return;
 
@@ -2017,7 +2045,16 @@ void display_manager::move_to_row(coord& cursor, int16_t y, uint16_t inner_offse
     }
     else if (y > cursor.y)
     {
-        for (uint16_t n = y - cursor.y; n--;)
+        // An LF clears the soft wrap of the row it leaves, so CUD moves down
+        // through rows that exist already.  Past the deepest row reached so
+        // far, LF moves down, so that the terminal scrolls if needed.
+        const int32_t existing = min<int32_t>(y, m_deepest_row) - cursor.y;
+        if (existing > 0)
+        {
+            output("\r", 1);
+            output(term_move_down(existing));
+        }
+        for (int32_t n = y - max<int32_t>(cursor.y, m_deepest_row); n > 0; --n)
             output("\r\n", 2);
         cursor.x = 1 - m_origin.x;
         // REVIEW: AI thinks making m_origin.y go negative is appropriate
@@ -2030,6 +2067,7 @@ void display_manager::move_to_row(coord& cursor, int16_t y, uint16_t inner_offse
     }
 
     cursor.y = y;
+    m_deepest_row = max<int32_t>(m_deepest_row, cursor.y);
 }
 
 void display_manager::move_to_column(coord& cursor, int16_t x, uint16_t inner_offset, bool force)
@@ -2811,16 +2849,20 @@ void display_manager::append_border(coord extent)
     assert(extent.x == max_size.x + extra_border_width);
     assert(max_size.y >= extent.y - extra_border_height);
 
-    // When the right border ends at the terminal's right edge, a CR clears
-    // the pending wrap, so each border row ends with a hard line break.  When
-    // the autowrap bug is present, the terminal has already wrapped, and
-    // finishing the pending wrap is still needed.
+    // When the right border ends at the terminal's right edge, finishing the
+    // pending wrap soft wraps each border row into the next row.  The last
+    // border row ends the border, and the cursor moves up from it
+    // afterwards.  Finishing its pending wrap could scroll the terminal (when
+    // the border ends at the bottom of the terminal), so instead a CR clears
+    // the pending wrap.  When the terminal wraps immediately, it has already
+    // wrapped, and finishing the pending wrap is still needed.
+    const int32_t last_row = extent.y - 1;
     auto finish_border_wrap = [&](int32_t row)
     {
 #ifdef _WIN32
         if (b_right_width && m_origin.x + extent.x - 1 == m_term_size.x)
         {
-            if (!m_autowrap_bug)
+            if (row == last_row && !m_wraps_immediately)
             {
                 output("\r");
                 return false;
@@ -2907,6 +2949,7 @@ void display_manager::append_border(coord extent)
         wrapped = finish_border_wrap(row);
     }
 
+    m_deepest_row = max<int32_t>(m_deepest_row, row + wrapped);
     if (extent.y - 1 + wrapped > 0)
         output(term_move_up(extent.y - 1 + wrapped));
 }
@@ -3001,17 +3044,22 @@ void display_manager::detect_pending_wrap(coord& cursor)
     // past the terminal width after the rightmost cell has been printed.
     if (m_origin.x + cursor.x > m_term_size.x)
     {
-        // When the autowrap bug is present, the terminal has already wrapped
-        // to the next row.  Otherwise finish_pending_wrap() clears the pending
-        // wrap with a CR, which leaves the cursor at the start of the row.
+        // Finishing the pending wrap on the display's last row could scroll
+        // the terminal (when the display ends at the bottom of the terminal),
+        // so instead finish_pending_wrap() clears the pending wrap with a CR,
+        // which leaves the cursor at the start of the row.  When the terminal
+        // wraps immediately, it has already wrapped to the next row.
         cursor.x = 1 - m_origin.x;
-        if (m_autowrap_bug)
+        m_pending_wrap_cr = (!m_wraps_immediately &&
+                             cursor.y + 1 >= m_pending_wrap_display->m_extent.y);
+        if (!m_pending_wrap_cr)
             ++cursor.y;
         m_pending_wrap = true;
     }
     else
     {
         m_pending_wrap = false;
+        m_pending_wrap_cr = false;
     }
 }
 
@@ -3020,7 +3068,7 @@ void display_manager::finish_pending_wrap(coord& cursor)
     assert(is_initialized());
 
     // This finishes a pending wrap using a technique that works equally well
-    // on both Win 8.1 and Win 10.
+    // whether the terminal wraps immediately or defers the wrap.
     assert(m_pending_wrap);
     assert(m_pending_wrap_display);
     assert(cursor.x == 1 - m_origin.x);
@@ -3032,10 +3080,11 @@ void display_manager::finish_pending_wrap(coord& cursor)
     // so m_pending_wrap must be cleared before proceeding.
     m_pending_wrap = false;
 
-    // A CR clears the pending wrap without wrapping, so the row ends with a
-    // hard line break.
-    if (!m_autowrap_bug)
+    // A CR clears the pending wrap without wrapping; see
+    // detect_pending_wrap().
+    if (m_pending_wrap_cr)
     {
+        m_pending_wrap_cr = false;
         output("\r", 1);
         return;
     }
@@ -3106,7 +3155,7 @@ void display_manager::finish_pending_wrap(coord& cursor)
                 }
                 coord dummy = { 0, 0 };
                 print_text_with_faces(dummy, d.m_text.c_str(), d.m_faces.c_str(), bytes);
-                if (m_autowrap_bug && dummy.x >= m_term_size.x)
+                if (m_wraps_immediately && dummy.x >= m_term_size.x)
                     output(term_move_up(1));
                 output("\r", 1);
             }
@@ -3115,7 +3164,7 @@ void display_manager::finish_pending_wrap(coord& cursor)
 
     if (!bytes)
     {
-        if (m_autowrap_bug)
+        if (m_wraps_immediately)
         {
             output("\r");
         }

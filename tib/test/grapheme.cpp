@@ -547,11 +547,8 @@ TEST_CASE("Display hyperlinks")
         REQUIRE(runs[1].text == "opqrstu");
     }
 
-    SECTION("Clearing a pending wrap doesn't repaint linked faces")
+    SECTION("Finishing a physical terminal wrap repaints complete linked faces")
     {
-        // When the autowrap bug is present, finishing the pending wrap
-        // repaints the next row's complete linked face run.
-        const size_t expected_runs = tib::is_autowrap_bug_present() ? 2 : 1;
         for (int full_row = 0; full_row < 2; ++full_row)
         {
             display_test_fixture fixture(tib::int16_max, false, 3, true);
@@ -566,7 +563,7 @@ TEST_CASE("Display hyperlinks")
             fixture.set_text(text.c_str(), tib::textpos_t(text.length()));
             REQUIRE(fixture.m_display.display());
             const auto runs = printed_hyperlinks();
-            REQUIRE(runs.size() == expected_runs);
+            REQUIRE(runs.size() == 2);
             for (const auto& run : runs)
             {
                 REQUIRE(run.text.length() == size_t(length));
@@ -1163,9 +1160,9 @@ TEST_CASE("Display pending wrap")
 {
     SECTION("Full-width pending wrap")
     {
-        const char* const pending_wrap_suffix = "\r";
+        const char* const pending_wrap_suffix = "\x1b[m \x08";
 
-        SECTION("Clears pending wrap after a final text cell")
+        SECTION("Finishes pending wrap after a final text cell")
         {
             display_test_fixture fixture(tib::int16_max, false, 3, true);
             tib::cstring text;
@@ -1180,7 +1177,7 @@ TEST_CASE("Display pending wrap")
             REQUIRE(fixture.m_display.get_relative_cursor() == expected);
         }
 
-        SECTION("Clears pending wrap after a final space cell")
+        SECTION("Finishes pending wrap after a final space cell")
         {
             display_test_fixture fixture(tib::int16_max, false, 3, true);
             tib::cstring text;
@@ -1262,9 +1259,9 @@ TEST_CASE("Display pending wrap")
         border.left = "||";
         border.right = "||";
         border.right_2 = "!!";
-        const char* const suffix = "\r";
+        const char* const suffix = "\x1b[m \x08";
 
-        SECTION("Clears pending wraps at the terminal edge with an offset origin")
+        SECTION("Finishes wraps at the terminal edge with an offset origin")
         {
             display_test_fixture fixture(tib::int16_max, false, 2, false, &border, 5);
             fixture.set_text("abc", 3);
@@ -1278,21 +1275,17 @@ TEST_CASE("Display pending wrap")
             expected.set("-");
             expected.append(suffix);
             REQUIRE(strstr(s_display_output.c_str(), expected.c_str()) != nullptr);
+            // The bottom border's pending wrap is cleared with CR instead of
+            // being finished.
             expected.set("=\r");
             REQUIRE(strstr(s_display_output.c_str(), expected.c_str()) != nullptr);
-            const char* const border_end = strstr(s_display_output.c_str(), tib::is_autowrap_bug_present() ? "\x1b[4A" : "\x1b[3A");
+            const char* const border_end = strstr(s_display_output.c_str(), "\x1b[3A");
             REQUIRE(border_end != nullptr);
-            // A CR clears each row's pending wrap, and CRLF moves to the next
-            // row.  When the autowrap bug is present, the terminal has already
-            // wrapped, so no CRLF is needed.
             const char* const newline = strstr(s_display_output.c_str(), "\r\n");
-            if (tib::is_autowrap_bug_present())
-                REQUIRE((!newline || newline > border_end));
-            else
-                REQUIRE((newline && newline < border_end));
+            REQUIRE((!newline || newline > border_end));
         }
 
-        SECTION("Clears the pending wrap when input with a left border reaches the terminal edge")
+        SECTION("Re-prints the left border when input wraps at the terminal edge")
         {
             tib::border_definition left_border;
             left_border.left = "||";
@@ -1304,16 +1297,11 @@ TEST_CASE("Display pending wrap")
                 text.append("x");
             fixture.set_text(text.c_str(), int32_t(text.length()));
             REQUIRE(fixture.m_display.display() == true);
-            // When the autowrap bug is present, finishing the pending wrap
-            // re-prints the next row's left border.
-            const bool reprinted = (strstr(s_display_output.c_str(), "!!\x1b[m\r") != nullptr);
-            REQUIRE(reprinted == tib::is_autowrap_bug_present());
-            if (!tib::is_autowrap_bug_present())
-                REQUIRE(strstr(s_display_output.c_str(), "x\r\r\n") != nullptr);
+            REQUIRE(strstr(s_display_output.c_str(), "!!\x1b[m\r") != nullptr);
             REQUIRE(strstr(s_display_output.c_str(), "\x1b[m \x08") == nullptr);
         }
 
-        SECTION("Clears the pending wrap when input above a bottom border reaches the terminal edge")
+        SECTION("Re-prints the bottom border when input wraps at the terminal edge")
         {
             tib::border_definition no_right_border;
             no_right_border.top = "-";
@@ -1326,12 +1314,7 @@ TEST_CASE("Display pending wrap")
                 text.append("x");
             fixture.set_text(text.c_str(), 0);
             REQUIRE(fixture.m_display.display() == true);
-            // When the autowrap bug is present, finishing the pending wrap
-            // re-prints the bottom border.
-            const bool reprinted = (strstr(s_display_output.c_str(), "=\x1b[m\r") != nullptr);
-            REQUIRE(reprinted == tib::is_autowrap_bug_present());
-            if (!tib::is_autowrap_bug_present())
-                REQUIRE(strstr(s_display_output.c_str(), "x\r") != nullptr);
+            REQUIRE(strstr(s_display_output.c_str(), "=\x1b[m\r") != nullptr);
             REQUIRE(strstr(s_display_output.c_str(), "\x1b[m \x08") == nullptr);
         }
 
@@ -1345,15 +1328,12 @@ TEST_CASE("Display pending wrap")
             text.append_char('x', term_size.x * (term_size.y + 4));
             fixture.set_text(text.c_str(), tib::textpos_t(text.length()));
             REQUIRE(fixture.m_display.display() == true);
-            REQUIRE(fixture.m_display.get_extent().y == term_size.y - (tib::is_autowrap_bug_present() ? 1 : 0));
+            REQUIRE(fixture.m_display.get_extent().y == term_size.y);
 
-            if (!tib::is_autowrap_bug_present())
-            {
-                tib::cstring expected("\xe2\x94\x98\r");   // U+2518 is the bottom right corner.
-                expected.append(tib::term_move_up(term_size.y - 1));
-                REQUIRE(strstr(s_display_output.c_str(), expected.c_str()) != nullptr);
-                REQUIRE(strstr(s_display_output.c_str(), "\xe2\x94\x98\x1b[m \x08") == nullptr);
-            }
+            tib::cstring expected("\xe2\x94\x98\r");   // U+2518 is the bottom right corner.
+            expected.append(tib::term_move_up(term_size.y - 1));
+            REQUIRE(strstr(s_display_output.c_str(), expected.c_str()) != nullptr);
+            REQUIRE(strstr(s_display_output.c_str(), "\xe2\x94\x98\x1b[m \x08") == nullptr);
         }
 
         SECTION("Leaves borders short of the terminal edge unchanged")
@@ -1553,10 +1533,10 @@ TEST_CASE("Display vertical scrolling")
                 ++p;
             }
 
-            // The first row fills the width, so a CR clears its pending wrap
-            // before moving to the next row.
+            // The first row fills the width, so its pending wrap is finished
+            // by re-printing the next row's first character and a CR.
             tib::cstring expected;
-            expected.append("\r\r\n");
+            expected.append("\r");
             expected.append_char('x', term_width - 1 - tib::c_horz_scroll_indicator_chars);
             expected.append_char('>', tib::c_horz_scroll_indicator_chars);
             REQUIRE(strstr(plain.c_str(), expected.c_str()) != nullptr);
@@ -1632,7 +1612,7 @@ TEST_CASE("Display vertical scrolling")
             fixture.m_display.set_additional_lines({ line });
             fixture.set_text(text.c_str(), tib::textpos_t(text.length()));
             REQUIRE(fixture.m_display.display() == true);
-            REQUIRE(fixture.m_display.get_extent().y == term_size.y - (tib::is_autowrap_bug_present() ? 1 : 0));
+            REQUIRE(fixture.m_display.get_extent().y == term_size.y);
         }
 
         SECTION("Without a border")
@@ -1641,7 +1621,7 @@ TEST_CASE("Display vertical scrolling")
             fixture.m_display.set_additional_lines({ line });
             fixture.set_text(text.c_str(), tib::textpos_t(text.length()));
             REQUIRE(fixture.m_display.display() == true);
-            REQUIRE(fixture.m_display.get_extent().y == term_size.y - (tib::is_autowrap_bug_present() ? 1 : 0));
+            REQUIRE(fixture.m_display.get_extent().y == term_size.y);
         }
     }
 

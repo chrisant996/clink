@@ -57,6 +57,11 @@ public:
     virtual             ~terminal_out() = default;
     virtual void        write(const char* s, size_t len) noexcept = 0;
     virtual void        ding() noexcept = 0;
+    // Returns true if printing in the terminal's last column moves the cursor
+    // to the next row immediately (scrolling the terminal when the cursor is
+    // on the last row), instead of deferring the wrap until the next
+    // printable character.
+    virtual bool        wraps_immediately() const noexcept { return false; }
 };
 
 // A host can supply a terminal_host to customize the terminal.  The default
@@ -112,6 +117,7 @@ bool term_at_end_of_playback();    // The last input read ended macro text.
 
 void term_out(const char* s, size_t len=c_auto_length);
 void ding();
+bool term_wraps_immediately();
 
 size_t fits_in_wcwidth(const char* s, const size_t len, const uint16_t truncate_width, uint16_t* truncated_width);
 
