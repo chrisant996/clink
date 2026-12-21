@@ -19,6 +19,7 @@
 #include "console_test_util.h"
 
 #include <core/base.h>
+#include <core/os.h>
 #include <core/str.h>
 #include <lib/rl_integration.h>
 #include <lib/display_readline.h>
@@ -271,18 +272,27 @@ bool console::open()
     if (!m_out)
         return false;
 
-    DWORD mode;
-    if (GetConsoleMode(m_out, &mode))
-        SetConsoleMode(m_out, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    // Leave the console mode alone, so that the line editor sees the mode the
+    // console started with.  write() enables VT processing for its own output.
     return true;
 }
 
 //------------------------------------------------------------------------------
 void console::write(const std::string& s)
 {
+    // The console mode belongs to the screen buffer, so the line editor's
+    // terminal emulation may have turned off VT processing.
+    DWORD mode;
+    const bool restore = !!GetConsoleMode(m_out, &mode);
+    if (restore)
+        SetConsoleMode(m_out, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+
     const std::wstring w = to_utf16(s.c_str());
     DWORD written;
     WriteConsoleW(m_out, w.c_str(), DWORD(w.length()), &written, nullptr);
+
+    if (restore)
+        SetConsoleMode(m_out, mode);
 }
 
 //------------------------------------------------------------------------------
@@ -1149,6 +1159,7 @@ int32 reflow_test(int32 argc, char** argv)
         { "case",       required_argument,  nullptr, 'k' },
         { "schedule",   required_argument,  nullptr, 's' },
         { "width",      required_argument,  nullptr, 'w' },
+        { "emulation",  required_argument,  nullptr, 'e' },
         { "out",        required_argument,  nullptr, 'o' },
         { "list",       no_argument,        nullptr, 'l' },
         { "help",       no_argument,        nullptr, 'h' },
@@ -1156,13 +1167,14 @@ int32 reflow_test(int32 argc, char** argv)
     };
 
     static const char* const help[] = {
-        "-p, --conpty",             "Host a pseudoconsole and run the probes inside it.",
         "-d, --dynamic",            "Run the line editor and resize it, instead of the static probes.",
+        "-e, --emulation <mode>",   "With --dynamic, the terminal emulation mode (native, emulate, auto).",
         "-k, --case <text>",        "Run only cases whose names contain <text>.  Dynamic case names are prompt/border/input.",
+        "-l, --list",               "List the cases and schedules.",
+        "-o, --out <file>",         "Write the report to <file>.  With --conpty, the VT report goes to <file>.vt.txt.",
+        "-p, --conpty",             "Host a pseudoconsole and run the probes inside it.",
         "-s, --schedule <text>",    "Run only schedules whose names contain <text>.",
         "-w, --width <cols>",       "Width at the start of each case (default 40).",
-        "-o, --out <file>",         "Write the report to <file>.  With --conpty, the VT report goes to <file>.vt.txt.",
-        "-l, --list",               "List the cases and schedules.",
         "-h, --help",               "Shows this help text.",
         nullptr
     };
@@ -1174,6 +1186,7 @@ int32 reflow_test(int32 argc, char** argv)
     const char* case_filter = nullptr;
     const char* schedule_filter = nullptr;
     const char* out_path = nullptr;
+    const char* emulation = nullptr;
     int32 width = 40;
 
     // The --conpty host passes its own arguments through to the child.
@@ -1181,7 +1194,7 @@ int32 reflow_test(int32 argc, char** argv)
     char** const orig_argv = argv;
 
     int32 i;
-    while ((i = getopt_long(argc, argv, "?hpdlc:k:s:w:o:", options, nullptr)) != -1)
+    while ((i = getopt_long(argc, argv, "?hpdlc:k:s:w:o:e:", options, nullptr)) != -1)
     {
         switch (i)
         {
@@ -1193,6 +1206,10 @@ int32 reflow_test(int32 argc, char** argv)
         case 's':   schedule_filter = optarg; break;
         case 'w':   width = atoi(optarg); break;
         case 'o':   out_path = optarg; break;
+        case 'e':
+            emulation = optarg;
+            os::set_env("CLINK_ANSI_HOST", nullptr); // Let the -e flag win.
+            break;
 
         case '?':
         case 'h':
@@ -1243,6 +1260,14 @@ int32 reflow_test(int32 argc, char** argv)
 
     width = max<int32>(width, 20);
     const int32 height = 30;
+
+    if (emulation)
+    {
+        // Clear =clink.id so that a parent process's =clink.ansihost can't
+        // override the --emulation mode.
+        os::set_env("=clink.id", nullptr);
+        settings::find("terminal.emulation")->set(emulation);
+    }
 
     if (dynamic)
     {

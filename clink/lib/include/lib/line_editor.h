@@ -60,6 +60,10 @@ public:
 #ifdef DEBUG
     virtual bool        is_line_overridden() = 0;
 #endif
+
+    // After a terminal resize, the line editor waits until no resize has
+    // happened for this many milliseconds before handling it.
+    static constexpr unsigned int c_resize_redisplay_delay = 200;
 };
 
 

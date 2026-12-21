@@ -4,6 +4,7 @@
 #include "pch.h"
 #include "utils/usage.h"
 
+#include <core/os.h>
 #include <core/str_iter.h>
 #include <core/settings.h>
 #include <lib/line_editor.h>
@@ -32,8 +33,17 @@ extern "C" {
 #define CSI(x) "\x1b[" #x
 static const char SPC_msg[] = CSI(0;7m) "SPC" CSI(0m) "=continue, ";
 static const char RET_msg[] = CSI(0;7m) "RET" CSI(0m) "=stop";
+static const char done_msg[] = CSI(0m) "\nAll done.  " CSI(0;7m) "RET" CSI(0m) "=exit";
 #undef CSI
 
+
+
+//------------------------------------------------------------------------------
+struct terminal_scope
+{
+    terminal_scope() { init_terminal(); terminal_begin(); }
+    ~terminal_scope() { terminal_end(); uninit_terminal(); }
+};
 
 
 //------------------------------------------------------------------------------
@@ -105,7 +115,8 @@ public:
     void            reset();
     bool            paused();
     bool            done();
-    bool            step();
+    // A negative timeout_ms uses the stepper's own timeout.
+    bool            step(int32 timeout_ms=-1);
 
 private:
     enum state
@@ -213,12 +224,12 @@ bool stepper::done()
 }
 
 //------------------------------------------------------------------------------
-bool stepper::step()
+bool stepper::step(int32 timeout_ms)
 {
     switch (m_state)
     {
     case state_paused:  while (m_state == state_paused) Sleep(10); break;
-    case state_running: Sleep(m_timeout_ms); break;
+    case state_running: Sleep((timeout_ms < 0) ? m_timeout_ms : timeout_ms); break;
     }
 
     if (m_state == state_step)
@@ -237,10 +248,11 @@ public:
     void                go(bool pause=false);
 
 private:
-    bool                step();
+    bool                step(int32 timeout_ms=-1);
     bool                ecma48_test();
     bool                line_test();
     bool                line_test_drive(test_editor& editor);
+    void                wait_for_exit();
     test_console        m_console;
     stepper             m_stepper;
 };
@@ -266,23 +278,44 @@ void runner::go(bool pause)
 
     if (!line_test())
         return;
+
+    wait_for_exit();
 }
 
 //------------------------------------------------------------------------------
-bool runner::step()
+void runner::wait_for_exit()
 {
-    return m_stepper.step();
+    {
+        terminal_scope scope;
+        get_active_terminal_out()->write(done_msg);
+    }
+
+    HANDLE stdin_handle = GetStdHandle(STD_INPUT_HANDLE);
+    while (true)
+    {
+        DWORD count;
+        INPUT_RECORD record;
+        if (!ReadConsoleInputW(stdin_handle, &record, 1, &count))
+            break;
+
+        if (record.EventType == KEY_EVENT &&
+            record.Event.KeyEvent.bKeyDown &&
+            record.Event.KeyEvent.wVirtualKeyCode == VK_RETURN)
+            break;
+    }
+}
+
+//------------------------------------------------------------------------------
+bool runner::step(int32 timeout_ms)
+{
+    return m_stepper.step(timeout_ms);
 }
 
 //------------------------------------------------------------------------------
 bool runner::ecma48_test()
 {
 #define CSI(x) "\x1b[" #x
-    struct terminal_scope
-    {
-        terminal_scope() { init_terminal(); terminal_begin(); }
-        ~terminal_scope() { terminal_end(); uninit_terminal(); }
-    } scope;
+    terminal_scope scope;
     terminal_out& output = *get_active_terminal_out();
 
     if (m_stepper.paused())
@@ -293,12 +326,12 @@ bool runner::ecma48_test()
         return false;
 
     // Clear screen after
-    output.write(CSI(3;3H) "CSI J -> " CSI(97;41m) "X" CSI(J));
+    output.write(CSI(3;4H) "CSI J -> " CSI(97;41m) "X!!\b\b" CSI(J));
     if (!step())
         return false;
 
     // Clear screen before
-    output.write(CSI(97;42m) CSI(5;3H) "X\b\b" CSI(1J) CSI(2C) " <- CSI 1J");
+    output.write(CSI(97;42m) CSI(5;4H) "\b\b!!X\b\b" CSI(1J) CSI(2C) " <- CSI 1J");
     if (!step())
         return false;
 
@@ -308,17 +341,17 @@ bool runner::ecma48_test()
         return false;
 
     // Clear line after
-    output.write(CSI(4;4H) "CSI K -> " CSI(97;44m) "X" CSI(K));
+    output.write(CSI(4;4H) "CSI K -> " CSI(97;44m) "X!!\b\b" CSI(K));
     if (!step())
         return false;
 
     // Clear line before
-    output.write(CSI(97;45m) CSI(5;4H) "X\b\b" CSI(1K) CSI(2C) " <- CSI 1K");
+    output.write(CSI(97;45m) CSI(5;4H) "\b\b!!X\b\b" CSI(1K) CSI(2C) " <- CSI 1K");
     if (!step())
         return false;
 
     // All line
-    output.write(CSI(0m) "\n\n" CSI(30;43m) CSI(4G) "CSI 2K (next line)\n" CSI(30;46m) CSI(2K));
+    output.write(CSI(0m) "\n\n" CSI(30;43m) "\n!!" CSI(A) CSI(4G) "CSI 2K (next line)\n" CSI(30;46m) CSI(2K));
     if (!step())
         return false;
 
@@ -386,14 +419,27 @@ bool runner::line_test_drive(test_editor& editor)
         i += sizeof(word) - j;
     }
 
+    // Resize steps alternate between waiting a little less than the editor's
+    // resize redisplay delay four times, and waiting a little longer than it
+    // the fifth time.  So most resizes pile up before the editor handles them,
+    // and every fifth resize is handled on its own.
+    const int32 short_ms = int32(line_editor::c_resize_redisplay_delay) * 3 / 4;
+    const int32 long_ms = int32(line_editor::c_resize_redisplay_delay) * 3 / 2;
+    int32 count = 0;
+    auto resize_step = [&] () {
+        return step((++count % 5) ? short_ms : long_ms);
+    };
+
     int32 columns = m_console.get_columns();
-    for (; columns > 16 && !editor.done() && step(); --columns)
+    for (; columns > 16 && !editor.done() && resize_step(); --columns)
         m_console.resize(columns);
 
-    for (; columns < 60 && !editor.done() && step(); ++columns)
+    for (; columns < 60 && !editor.done() && resize_step(); ++columns)
         m_console.resize(columns);
 
-    return !editor.done() && step();
+    // Wait longer than the resize redisplay delay, so the editor handles the
+    // last resize before the line is accepted.
+    return !editor.done() && step(long_ms);
 }
 
 
@@ -413,10 +459,10 @@ int32 draw_test(int32 argc, char** argv)
     };
 
     static const char* const help[] = {
+        "-e, --emulation <mode>",   "Emulation mode (native, emulate, auto).",
         "-p, --pause",              "Pause before starting.",
         "-s, --speed <ms>",         "Step speed in milliseconds.",
         "-w, --width <cols>",       "Initial width for the terminal.",
-        "-e, --emulation <mode>",   "Emulation mode (native, emulate, auto).",
         "-h, --help",               "Shows this help text.",
         nullptr
     };
@@ -446,6 +492,7 @@ int32 draw_test(int32 argc, char** argv)
 
         case 'e':
             emulation = optarg;
+            os::set_env("CLINK_ANSI_HOST", nullptr); // Let the -e flag win.
             break;
 
         case '?':
@@ -472,7 +519,10 @@ int32 draw_test(int32 argc, char** argv)
     settings::load(settings_file.c_str(), default_settings_file.c_str());
 #endif
 
-    settings::find("terminal.emulation")->set("auto");
+    // Clear =clink.id so that a parent process's =clink.ansihost can't
+    // override the --emulation mode.
+    os::set_env("=clink.id", nullptr);
+
     settings::find("terminal.emulation")->set(emulation.c_str());
 
     runner(width, timeout_ms).go(pause);

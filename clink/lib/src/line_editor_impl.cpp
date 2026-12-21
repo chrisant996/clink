@@ -1811,17 +1811,12 @@ void line_editor_impl::select(input_idle* idle)
 }
 
 //------------------------------------------------------------------------------
-// After a terminal resize, wait until no resize has happened for this many
-// milliseconds before handling it.
-static const DWORD c_terminal_resize_redisplay_delay = 200;
-
-//------------------------------------------------------------------------------
 DWORD line_editor_impl::get_resize_pending_timeout() const
 {
     if (!m_resize_pending)
         return INFINITE;
     const DWORD elapsed = GetTickCount() - m_resize_tick;
-    return (elapsed < c_terminal_resize_redisplay_delay) ? c_terminal_resize_redisplay_delay - elapsed : 0;
+    return (elapsed < c_resize_redisplay_delay) ? c_resize_redisplay_delay - elapsed : 0;
 }
 
 //------------------------------------------------------------------------------
