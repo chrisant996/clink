@@ -171,7 +171,7 @@ static int32 editline()
     lua_state lua;
     lua_match_generator lua_generator(lua);
 
-    extern void initialise_readline(bool no_user=false);
+    extern void initialise_readline(bool no_user=false, bool preserve_editing_mode=true);
     initialise_readline();
 
     line_editor::desc desc = { nullptr };

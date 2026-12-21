@@ -3186,8 +3186,8 @@ nope:
 //------------------------------------------------------------------------------
 int32_t re_read_init_file(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    extern void initialise_readline(bool no_user=false);
-    initialise_readline();
+    extern void initialise_readline(bool no_user=false, bool preserve_editing_mode=true);
+    initialise_readline(false/*no_user*/, false/*preserve_editing_mode*/);
     return 0;
 }
 

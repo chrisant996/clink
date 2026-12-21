@@ -2432,7 +2432,7 @@ static void bind_clink_keys(int32 default_bindings, const char* bindableEsc)
 }
 
 //------------------------------------------------------------------------------
-void initialise_readline(bool no_user)
+void initialise_readline(bool no_user, bool preserve_editing_mode)
 {
     // Can't give a more specific scope like "Readline initialization", because
     // realloc of some things will use "Readline" and assert on label change.
@@ -2497,6 +2497,7 @@ void initialise_readline(bool no_user)
 
     // Save/restore the original config variable values so that reloading the
     // inputrc doesn't have lingering or config variables values.
+    const auto editing_mode = rl_editing_mode;
     save_restore_initial_state(initialized);
 
     // The default key tables plus Clink's own bindings depend only on these
@@ -2552,6 +2553,9 @@ void initialise_readline(bool no_user)
             clink_bind("}", "insert-close", table);
         }
     }
+
+    if (preserve_editing_mode)
+        rl_editing_mode = editing_mode;
 
     // Override the effect of any 'set keymap' assignments in the inputrc file.
     select_editing_key_table(true/*force*/);
@@ -2943,21 +2947,6 @@ void rl_module::on_begin_line(const context& context)
     if (!s_message_color)
         s_message_color = "\x1b[m";
 
-    init_display_readline();
-
-    lock_cursor(true); // Suppress cursor flicker.
-#ifdef TIB_TODO
-    auto handler = [] (char* line) { rl_module::get()->done(line); };
-    rl_set_rprompt(m_rl_rprompt.length() ? m_rl_rprompt.c_str() : nullptr);
-    rl_callback_handler_install(m_rl_prompt.c_str(), handler);
-#else
-    s_suppress_mode_string = false;
-    init_prompt(m_rl_prompt, m_rl_rprompt);
-    force_redisplay_readline();
-    display_readline();
-#endif
-    lock_cursor(false);
-
 #ifdef TIB_TODO
     // Apply the remembered history position from the previous command, if any.
     restore_sticky_search_position();
@@ -3010,10 +2999,19 @@ void rl_module::on_begin_line(const context& context)
 
     restore_saved_history(*g_tib); // Finish operate-and-get-next.
 
-    // The prompt has already been displayed, and resetting assumes the cursor
-    // is at the origin, so first move to the origin.
-    g_tib->move_to_origin(true);
-    reset_display_readline();
+    init_display_readline();
+    lock_cursor(true); // Suppress cursor flicker.
+#ifdef TIB_TODO
+    auto handler = [] (char* line) { rl_module::get()->done(line); };
+    rl_set_rprompt(m_rl_rprompt.length() ? m_rl_rprompt.c_str() : nullptr);
+    rl_callback_handler_install(m_rl_prompt.c_str(), handler);
+#else
+    s_suppress_mode_string = false;
+    init_prompt(m_rl_prompt, m_rl_rprompt);
+    force_redisplay_readline();
+    display_readline();
+#endif
+    lock_cursor(false);
 
     m_active = true;
 #endif

@@ -86,8 +86,8 @@ inline void test_editor::create(const char* prompt, const char* banner, bool ini
 
     if (init_readline)
     {
-        extern void initialise_readline(bool no_user);
-        initialise_readline(true/*no_user*/);
+        extern void initialise_readline(bool no_user, bool preserve_editing_mode);
+        initialise_readline(true/*no_user*/, false/*preserve_editing_mode*/);
     }
 
     line_editor::desc desc(nullptr);

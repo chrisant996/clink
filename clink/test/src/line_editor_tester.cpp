@@ -173,9 +173,9 @@ void line_editor_tester::create_line_editor(const line_editor::desc* desc)
     terminal_begin();
     assert(term_active());
 
-    extern void initialise_readline(bool no_user=false);
+    extern void initialise_readline(bool no_user=false, bool preserve_editing_mode=true);
     g_tib = nullptr; // Force creating a fresh instance (for test stability).
-    initialise_readline(); // Creates a fresh g_tib because nullptr.
+    initialise_readline(false/*no_user*/, false/*preserve_editing_mode*/); // Creates a fresh g_tib because nullptr.
 
     m_editor = line_editor_create(inner_desc);
     REQUIRE(m_editor != nullptr);

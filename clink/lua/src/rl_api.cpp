@@ -1551,8 +1551,8 @@ static int32 get_inputrc_file_name(lua_State* state)
         // the default_inputrc (if any) is still loaded.
         const bool no_user = (lua_isboolean(state, 1) && lua_toboolean(state, 1) == false);
 
-        extern void initialise_readline(bool no_user);
-        initialise_readline(no_user);
+        extern void initialise_readline(bool no_user, bool preserve_editing_mode);
+        initialise_readline(no_user, false/*preserve_editing_mode*/);
     }
 
     // May return nullptr, which turns into nil, which is intended.

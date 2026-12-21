@@ -906,7 +906,7 @@ force_reload_lua:
         // Load inputrc before loading scripts.  Config settings in inputrc
         // can affect Lua scripts (e.g. completion-case-map affects '-' and
         // '_' in command names in argmatchers).
-        extern void initialise_readline(bool no_user=false);
+        extern void initialise_readline(bool no_user=false, bool preserve_editing_mode=true);
         initialise_readline();
         initialise_lua(lua);
         lua.load_scripts();
