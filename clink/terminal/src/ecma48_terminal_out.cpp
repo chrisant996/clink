@@ -600,6 +600,12 @@ void ecma48_terminal_out::reset_pending()
 #endif
 
 //------------------------------------------------------------------------------
+bool ecma48_terminal_out::wraps_immediately() const noexcept
+{
+    return !m_redirected && m_screen.wraps_immediately();
+}
+
+//------------------------------------------------------------------------------
 void ecma48_terminal_out::init_redirection()
 {
     DWORD dw;

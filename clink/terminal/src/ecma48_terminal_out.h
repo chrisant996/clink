@@ -19,6 +19,7 @@ public:
     virtual void        end() override;
     virtual void        override_handle() override;
     virtual void        write(const char* chars, size_t length) noexcept override;
+    virtual bool        wraps_immediately() const noexcept override;
     virtual int32       get_columns() const override;
     virtual int32       get_rows() const override;
     virtual int32       get_top() const override;

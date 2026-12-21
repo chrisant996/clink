@@ -23,6 +23,7 @@ public:
     virtual bool    get_cursor_pos(int16& x, int16& y) const override;
     virtual bool    get_line_text(int32 line, str_base& out) const override;
     virtual bool    has_native_vt_processing() const override;
+    virtual bool    wraps_immediately() const override;
     virtual void    clear(clear_type type) override;
     virtual void    clear_line(clear_type type) override;
     virtual void    set_horiz_cursor(int32 column) override;

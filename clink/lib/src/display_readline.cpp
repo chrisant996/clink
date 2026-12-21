@@ -681,7 +681,6 @@ private:
 
 //------------------------------------------------------------------------------
 static display_manager s_display_manager;
-static const bool s_autowrap_bug = tib::is_autowrap_bug_present();
 
 //------------------------------------------------------------------------------
 void display_manager::begin_display()
@@ -1221,6 +1220,7 @@ int32 display_manager::write_with_clear(const char* text, int32 length)
     const char* const orig_text = text;
     int32 remaining = length;
     int32 lines = 0;
+    int32 wraps_immediately = -1;
     while (remaining > 0)
     {
         bool erase_in_line = true;
@@ -1244,12 +1244,17 @@ int32 display_manager::write_with_clear(const char* text, int32 length)
             text += length;
             remaining -= length;
 
-            // Windows 8.1 autowrap issue:  if a line in a multiline prompt
-            // reaches the right edge of the terminal and is followed by a CR
-            // or LF then the cursor ends on the wrong line.  Compensate by
-            // first moving the cursor up a line.
-            if (eol && s_autowrap_bug && mc.has_autowrap_at_end())
-                clink_write(tib::term_move_up(1));
+            // When the terminal wraps immediately, if a line in a multiline
+            // prompt reaches the right edge of the terminal and is followed
+            // by a CR or LF then the cursor ends on the wrong line.
+            // Compensate by first moving the cursor up a line.
+            if (eol && mc.has_autowrap_at_end())
+            {
+                if (wraps_immediately < 0)
+                    wraps_immediately = tib::term_wraps_immediately();
+                if (wraps_immediately)
+                    clink_write(tib::term_move_up(1));
+            }
         }
 
         if (eol)

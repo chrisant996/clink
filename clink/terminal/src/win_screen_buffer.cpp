@@ -697,8 +697,14 @@ void win_screen_buffer::begin()
                   forced_ansi_host ? FOUND_BY_ENV :
                   FOUND_BY_AUTO);
 
+    // Native output needs VT processing.  Emulated output turns it off, so
+    // the console behaves the same regardless of the mode it started with;
+    // e.g. it wraps immediately when the last column is written.  The mode is
+    // restored in end().
     if (m_native_vt)
         SetConsoleMode(m_handle, m_prev_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    else if (m_prev_mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING)
+        SetConsoleMode(m_handle, m_prev_mode & ~ENABLE_VIRTUAL_TERMINAL_PROCESSING);
 }
 
 //------------------------------------------------------------------------------
@@ -826,6 +832,15 @@ bool win_screen_buffer::get_line_text(int32 line, str_base& out) const
 bool win_screen_buffer::has_native_vt_processing() const
 {
     return m_native_vt > 0;
+}
+
+//------------------------------------------------------------------------------
+bool win_screen_buffer::wraps_immediately() const
+{
+    // The console defers wrapping only while it processes VT sequences.
+    DWORD mode;
+    const HANDLE h = m_handle ? m_handle : GetStdHandle(STD_OUTPUT_HANDLE);
+    return GetConsoleMode(h, &mode) && !(mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING);
 }
 
 //------------------------------------------------------------------------------
