@@ -16,8 +16,6 @@
 
 namespace tib {
 
-bool g_show_hide_cursor = true;
-
 #ifdef DEBUG
 bool g_can_optimize_display_lines = true;
 #endif
@@ -1552,9 +1550,6 @@ bool display_manager::display_internal(display_lines& lines)
         }
     };
 
-    if (g_show_hide_cursor)
-        output(c_hide_cursor);
-
 #ifdef DEBUG
     {
         tib::cstring v;
@@ -1906,9 +1901,6 @@ bool display_manager::display_internal(display_lines& lines)
     // logging spew if a host logging all output.
     if (m_any_output)
         output_color("");
-
-    if (g_show_hide_cursor)
-        output(c_show_cursor);
 
 #ifdef _WIN32
     assert(!m_pending_wrap);

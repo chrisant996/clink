@@ -442,6 +442,10 @@ bool basic_terminal_in::available(const uint32_t _timeout) noexcept
         return true;
     }
 
+    const bool manipulate_cursor = (_timeout > 0 && g_show_hide_cursor);
+    if (manipulate_cursor)
+        show_cursor(true);
+
 #ifdef _WIN32
     bool ret = !m_pushed.empty();
     bool sleep_on_error = false;
@@ -520,6 +524,10 @@ bool basic_terminal_in::available(const uint32_t _timeout) noexcept
     // TODO-LINUX: Alternative Linux implementation.
     ret = false;
 #endif
+
+    if (manipulate_cursor)
+        show_cursor(false);
+
     return ret;
 }
 

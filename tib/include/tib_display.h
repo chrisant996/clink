@@ -20,8 +20,6 @@ class wcwidth_iter;
 
 namespace tib {
 
-extern bool g_show_hide_cursor;
-
 #ifdef DEBUG
 extern bool g_can_optimize_display_lines;
 #else

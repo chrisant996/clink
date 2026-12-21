@@ -488,7 +488,11 @@ void editor_context::set_overwrite_mode(bool overwrite) noexcept
 {
     clear_overwrite_input();
     m_edit->m_overwrite_mode = overwrite;
-    set_cursor_emphasis(overwrite);
+
+    bool emphasis = overwrite;
+    if (m_callbacks)
+        m_callbacks->on_cursor_emphasis(*this, emphasis);
+    term_set_cursor_emphasis(emphasis);
 }
 
 void editor_context::set_border(const border_definition* border)
@@ -2255,20 +2259,6 @@ void editor_context::transfer_text(cstring& out)
     cancel_modes();
     out = std::move(m_buffer.m_text);
     initialize();
-}
-
-void editor_context::set_cursor_emphasis(bool emphasize)
-{
-    // Host may test for pointer equality as an optimization to intercept
-    // these and handle them specially, so avoid coalescing.
-    assert(!display_accumulator::active());
-
-    // Give the host a chance to control the cursor.
-    if (m_callbacks)
-        m_callbacks->on_cursor_emphasis(emphasize);
-
-    const char* s = emphasize ? c_strong_cursor : c_normal_cursor;
-    term_out(s, strlen(s));
 }
 
 const char* editor_context::get_error_message(int32_t index) const

@@ -10,6 +10,7 @@
 namespace tib {
 
 extern bool g_coalesce_output;
+extern bool g_show_hide_cursor;
 
 #ifdef INCLUDE_BRACKETED_PASTE
 extern bool g_bracketed_paste;
@@ -28,8 +29,8 @@ class pushed_input;
 
 // A terminal_in reads OS input and delivers it through the pushed_input queue
 // it was given:  read() queues the input it reads and returns the result of
-// reading the queue.  Only statuses (such as c_input_error, c_input_eof, or
-// c_input_resize) may be returned without going through the queue.
+// reading the queue.  Only status codes (such as c_input_error, c_input_eof,
+// or c_input_resize) may be returned without going through the queue.
 class terminal_in
 {
 public:
@@ -40,7 +41,14 @@ public:
     // none is available.  Must not wait.  A terminal_in whose available()
     // queues the input it reads does not need to override this.
     virtual int32_t     peek() noexcept { return c_input_error; }
+    virtual void        set_cursor_emphasis(bool emphasis) noexcept { m_cursor_emphasis = emphasis; }
     virtual bool        enable_mouse_input(mouse_input_mode mode, bool sgr_encoding) noexcept { return false; }
+
+protected:
+    virtual void        show_cursor(bool show) noexcept;
+
+protected:
+    bool                m_cursor_emphasis = false;
 };
 
 class terminal_out
@@ -96,9 +104,11 @@ bool is_term_sigclose();
 int32_t term_in();
 int32_t term_in_peek();
 bool term_in_available(DWORD timeout=0);
+void term_set_cursor_emphasis(bool emphasis);
+bool term_enable_mouse_input(mouse_input_mode mode, bool sgr_encoding=true);
+
 bool term_has_macro_input();       // The next input comes from macro text.
 bool term_at_end_of_playback();    // The last input read ended macro text.
-bool enable_mouse_input(mouse_input_mode mode, bool sgr_encoding=true);
 
 void term_out(const char* s, size_t len=c_auto_length);
 void ding();

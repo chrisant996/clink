@@ -705,7 +705,7 @@ no_border:
 
     if (set_mouse_input_mode)
     {
-        tib::enable_mouse_input(mode, sgr_encoding);
+        tib::term_enable_mouse_input(mode, sgr_encoding);
         // tib::term_out("\x1b[?1000h");   // VT200 Protocol for mouse input.
         // tib::term_out("\x1b[?1000l");
         // tib::term_out("\x1b[?1006h");   // SGR Encoding for mouse input.

@@ -15,6 +15,7 @@
 namespace tib {
 
 bool g_coalesce_output = true;
+bool g_show_hide_cursor = true;
 
 #ifdef INCLUDE_BRACKETED_PASTE
 bool g_bracketed_paste = false;
@@ -49,6 +50,18 @@ DWORD GetMainThreadId()
 }
 #endif
 #endif
+
+void terminal_in::show_cursor(bool show) noexcept
+{
+    const char* s;
+    if (!show)
+        s = c_hide_cursor;
+    else if (m_cursor_emphasis)
+        s = c_strong_cursor;
+    else
+        s = c_normal_cursor;
+    term_out(s, strlen(s));
+}
 
 terminal_in* new_basic_terminal_in(pushed_input& pushed);
 terminal_out* new_basic_terminal_out();
@@ -551,30 +564,23 @@ void term_end()
 
     if (s_term_began == 1)
     {
-        {
-            display_accumulator coalesce;
-
 #ifdef INCLUDE_BRACKETED_PASTE
-            if (s_bracketed_paste)
-            {
-                s_bracketed_paste = false;
-                term_out("\x1b[?2004l", 8);
-            }
+        if (s_bracketed_paste)
+        {
+            s_bracketed_paste = false;
+            term_out("\x1b[?2004l", 8);
+        }
 #endif
 
+        if (g_show_hide_cursor)
+        {
             term_out(c_show_cursor);
             // FUTURE: cursor shape.
-            term_out("\x1b[m");
-
-            enable_mouse_input(mouse_input_mode::none, false);
-
-            // Flush before nulling the globals.
-            coalesce.flush();
         }
+        term_out("\x1b[m");
 
-        // The display_accumulator scope (above) ends before the host is
-        // notified, so the host's on_terminal_end() can write directly to
-        // the terminal.
+        term_enable_mouse_input(mouse_input_mode::none, false);
+
         if (s_terminal_old_out)
             term_redirect(nullptr);
 
@@ -646,6 +652,7 @@ int32_t term_in()
 
     if (!s_pushed.empty())
     {
+has_pushed:
         const bool macro = s_pushed.next_is_playback();
         const int32_t c = s_pushed.read();
         if (g_term_input_trace)
@@ -653,6 +660,13 @@ int32_t term_in()
         if (g_term_log_read_key)
             term_log_read_key(c, macro ? "macro" : "queued");
         return c;
+    }
+
+    if (g_show_hide_cursor)
+    {
+        s_terminal_in->available(-1);
+        if (!s_pushed.empty())
+            goto has_pushed;
     }
 
     const int32_t c = s_terminal_in->read();
@@ -720,6 +734,36 @@ bool term_in_available(const DWORD _timeout)
     }
 
     return s_terminal_in->available(_timeout);
+}
+
+void term_set_cursor_emphasis(bool emphasis)
+{
+#ifdef _WIN32
+#ifdef DEBUG
+    assert(GetMainThreadId() == GetCurrentThreadId());
+#endif
+#endif
+
+    assert(s_term_began);
+    if (!s_term_began || !s_terminal_in)
+        return;
+
+    s_terminal_in->set_cursor_emphasis(emphasis);
+}
+
+bool term_enable_mouse_input(mouse_input_mode mode, bool sgr_encoding)
+{
+#ifdef _WIN32
+#ifdef DEBUG
+    assert(GetMainThreadId() == GetCurrentThreadId());
+#endif
+#endif
+
+    assert(s_term_began);
+    if (!s_term_began || !s_terminal_in)
+        return false;
+
+    return s_terminal_in->enable_mouse_input(mode, sgr_encoding);
 }
 
 bool term_has_macro_input()
@@ -795,21 +839,6 @@ void term_clear_playback()
         s_pushed.clear();
     else
         s_pushed.discard_exhausted_playback();
-}
-
-bool enable_mouse_input(mouse_input_mode mode, bool sgr_encoding)
-{
-#ifdef _WIN32
-#ifdef DEBUG
-    assert(GetMainThreadId() == GetCurrentThreadId());
-#endif
-#endif
-
-    assert(s_term_began);
-    if (!s_term_began || !s_terminal_in)
-        return false;
-
-    return s_terminal_in->enable_mouse_input(mode, sgr_encoding);
 }
 
 void term_out(const char* s, size_t len)

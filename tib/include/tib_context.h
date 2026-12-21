@@ -433,9 +433,6 @@ public:
     bool                get_allow_optimized_self_insert() const { return m_allow_optimized_self_insert; }
     void                set_allow_optimized_self_insert(bool allow) { m_allow_optimized_self_insert = allow; }
 
-    // Cursor style.
-    void                set_cursor_emphasis(bool emphasize);
-
     // Error reporting.
     const char*         get_error_message(int32_t index) const;
     int32_t             count_error_messages() const { return int32_t(m_error_messages.size()); }
@@ -549,7 +546,7 @@ struct editor_callbacks
     virtual bool        on_dispatch(editor_context& ctx, const char* name) { return false; }
     virtual void        on_dispatched(editor_context& ctx, const char* name) {}
     virtual void        on_binding_fallback(editor_context& ctx, const binding_handle& handle_crossed) {}
-    virtual void        on_cursor_emphasis(bool& emphasis) {}
+    virtual void        on_cursor_emphasis(editor_context& ctx, bool& emphasis) {}
 };
 
 } // namespace tib
