@@ -119,16 +119,17 @@ void clink_terminal_host::on_terminal_end() noexcept
 {
     terminal_in* const in = get_active_terminal_in();
     terminal_out* const out = get_active_terminal_out();
+    assert(in);
+    assert(out);
 
     // End any nesting levels still active, e.g. when the session is ended by
-    // tib::term_sigint().
+    // tib::term_sigint().  Input ends before output, because ending input can
+    // show the cursor, which writes output.
     while (s_began > 0)
     {
         const bool show_cursor = (s_began > 1 || s_end_show_cursor);
-        if (out)
-            out->end();
-        if (in)
-            in->end(show_cursor);
+        in->end(show_cursor);
+        out->end();
         --s_began;
     }
     s_end_show_cursor = true;
@@ -209,10 +210,15 @@ void terminal_begin(bool can_hide_cursor)
     tib::term_begin();
     ++s_began;
 
-    if (terminal_in* in = get_active_terminal_in())
-        in->begin(can_hide_cursor);
-    if (terminal_out* out = get_active_terminal_out())
-        out->begin();
+    terminal_in* const in = get_active_terminal_in();
+    terminal_out* const out = get_active_terminal_out();
+    assert(in);
+    assert(out);
+
+    // Output begins before input, because beginning input can hide the
+    // cursor, which writes output.
+    out->begin();
+    in->begin(can_hide_cursor);
 }
 
 //------------------------------------------------------------------------------
@@ -232,10 +238,14 @@ void terminal_end(bool can_show_cursor)
         return;
     }
 
-    if (terminal_out* out = get_active_terminal_out())
-        out->end();
-    if (terminal_in* in = get_active_terminal_in())
-        in->end(can_show_cursor);
+    terminal_in* const in = get_active_terminal_in();
+    terminal_out* const out = get_active_terminal_out();
+    assert(in);
+    assert(out);
+
+    // Input ends before output; see on_terminal_end().
+    in->end(can_show_cursor);
+    out->end();
     --s_began;
     tib::term_end();
 }
