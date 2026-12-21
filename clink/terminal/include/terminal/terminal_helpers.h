@@ -15,6 +15,7 @@ class wstr_base;
 extern "C" int32 is_locked_cursor();
 extern "C" int32 lock_cursor(int32 lock);
 extern "C" int32 show_cursor(int32 visible);
+extern bool is_enhanced_cursor();
 extern "C" int32 cursor_style(HANDLE handle, int32 style, int32 visible);
 extern "C" const char* get_popup_colors();
 extern "C" const char* get_popup_desc_colors();

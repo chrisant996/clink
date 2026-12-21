@@ -140,6 +140,12 @@ extern "C" int32 lock_cursor(int32 lock)
 }
 
 //------------------------------------------------------------------------------
+bool is_enhanced_cursor()
+{
+    return g_enhanced_cursor;
+}
+
+//------------------------------------------------------------------------------
 extern "C" int32 cursor_style(HANDLE handle, int32 style, int32 visible)
 {
     if (!handle)

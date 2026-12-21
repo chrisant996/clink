@@ -110,7 +110,7 @@ public:
     virtual void        do_display(tib::editor_context& ctx) override;
     virtual bool        on_dispatch(tib::editor_context& ctx, const char* name) override;
     virtual void        on_dispatched(tib::editor_context& ctx, const char* name) override;
-    virtual void        on_cursor_emphasis(bool& emphasize) override;
+    virtual void        on_cursor_emphasis(tib::editor_context& ctx, bool& emphasize) override;
 
     // key_tester
     virtual bool        is_bound(const char* seq, int32 len) override;

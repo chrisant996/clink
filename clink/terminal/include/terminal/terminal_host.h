@@ -116,6 +116,6 @@ key_tester*         term_set_key_tester(key_tester* keys);
 class terminal_context
 {
 public:
-                    terminal_context() { terminal_begin(); }
-                    ~terminal_context() { terminal_end(); }
+                    terminal_context() { terminal_begin(false); }
+                    ~terminal_context() { terminal_end(false); }
 };

@@ -78,31 +78,6 @@ inline char get_closing_quote(const char* quote_pair)
     return quote_pair[1] ? quote_pair[1] : quote_pair[0];
 }
 
-//------------------------------------------------------------------------------
-#ifdef TIB_TODO
-static bool rl_vi_insert_mode_esc_special_case(int32 key)
-{
-    // This mirrors the conditions in the #if defined (VI_MODE) block in
-    // _rl_dispatch_subseq() in readline.c.  This is so when `terminal.raw_esc`
-    // is set the timeout hack can work for ESC in vi insertion mode.
-
-    if (rl_editing_mode == vi_mode &&
-        key == ESC &&
-        _rl_keymap == vi_insertion_keymap &&
-        _rl_keymap[key].type == ISKMAP &&
-        (FUNCTION_TO_KEYMAP(_rl_keymap, key))[ANYOTHERKEY].type == ISFUNC &&
-        (!RL_ISSTATE(RL_STATE_INPUTPENDING)) &&
-        (!RL_ISSTATE(RL_STATE_MACROINPUT) || !_rl_peek_macro_key()) &&
-        _rl_pushed_input_available() == 0 &&
-        _rl_input_queued(0) == 0)
-    {
-        return true;
-    }
-
-    return false;
-}
-#endif
-
 
 
 //------------------------------------------------------------------------------
@@ -1141,12 +1116,14 @@ void line_editor_impl::on_dispatched(tib::editor_context& ctx, const char* name)
 }
 
 //------------------------------------------------------------------------------
-void line_editor_impl::on_cursor_emphasis(bool& emphasize)
+void line_editor_impl::on_cursor_emphasis(tib::editor_context& ctx, bool& emphasis)
 {
-    // tib doesn't know about VI mode (at least not yet), so override its
-    // emphasis decision per VI mode.
-    emphasize = (g_tib->get_overwrite_mode() ||
-                 (is_vi_editing_mode() && (get_vi_keymap() == vi_keymap::command)));
+    if (&ctx == g_tib.get())
+    {
+        // tib doesn't know about VI mode (at least not yet), so override its
+        // emphasis decision per VI mode.
+        emphasis |= (is_vi_editing_mode() && (get_vi_keymap() == vi_keymap::command));
+    }
 }
 
 //------------------------------------------------------------------------------

@@ -15,6 +15,18 @@ namespace tib { class pushed_input; }
 class win_terminal_in
     : public terminal_in
 {
+    typedef terminal_in base;
+
+    struct cursor_scope
+    {
+        cursor_scope(win_terminal_in* in) : m_in(in) { if (m_in) m_in->show_cursor(true); }
+        ~cursor_scope() { if (m_in) m_in->show_cursor(false); }
+    private:
+        win_terminal_in* const m_in;
+    };
+
+    friend struct cursor_scope;
+
 public:
                     // When queue is nullptr, input is queued in a queue owned by
                     // win_terminal_in (for use without a tib terminal session).
@@ -53,5 +65,6 @@ private:
     uint32          m_dimensions = 0;
     unsigned long   m_prev_mode = 0;
     DWORD           m_prev_mouse_button_state = 0;
+    bool            m_hid_cursor = false;
     const bool      m_cursor_visibility = true;
 };

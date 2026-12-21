@@ -641,8 +641,11 @@ int32 win_terminal_in::begin(bool can_hide_cursor)
             m_prev_mouse_button_state |= RIGHTMOST_BUTTON_PRESSED;
     }
 
-    if (m_cursor_visibility && can_hide_cursor)
+    if (m_cursor_visibility && can_hide_cursor && !m_hid_cursor)
+    {
         show_cursor(false);
+        m_hid_cursor = true;
+    }
 
     if (!m_began)
         debug_show_console_mode(nullptr, "termbegin");
@@ -662,11 +665,15 @@ int32 win_terminal_in::end(bool can_show_cursor)
     assert(m_began > 0);
     --m_began;
 
-    if (m_cursor_visibility && can_show_cursor)
+    if (m_cursor_visibility && can_show_cursor && m_hid_cursor)
+    {
         show_cursor(true);
+        m_hid_cursor = false;
+    }
 
     if (!m_began)
     {
+        assert(!m_hid_cursor && "cursor got stuck hidden!");
         if (SetConsoleMode(m_stdin, m_prev_mode))
             debug_show_console_mode(nullptr, "termend");
         m_stdin = nullptr;
@@ -1260,13 +1267,8 @@ void win_terminal_in::read_console(input_idle* callback, DWORD _timeout, bool pe
 
     // Hide the cursor unless we're accepting input so we don't have to see it
     // jump around as the screen's drawn.
-    const bool cursor_visibility = (m_cursor_visibility && !peek);
-    struct cursor_scope {
-        cursor_scope(bool doit) : m_doit(doit) { if (m_doit) show_cursor(true); }
-        ~cursor_scope() { if (m_doit) show_cursor(false); }
-    private:
-        const bool m_doit;
-    } _cs(cursor_visibility);
+    const bool cursor_visibility = (m_cursor_visibility && !peek && _timeout > 0 && !is_locked_cursor());
+    cursor_scope _cs(cursor_visibility ? this : nullptr);
 
     // Conhost restarts the cursor blink when writing to the console.  It
     // restarts hidden which means that if you type faster than the blink the

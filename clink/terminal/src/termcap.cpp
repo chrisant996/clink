@@ -12,6 +12,9 @@
 #include <core/settings.h>
 #include <core/os.h>
 
+#include <core/log.h>
+#include <core/callstack.h>
+
 #include <tib_display.h>
 #include <tib_termcap.h>
 
@@ -42,6 +45,7 @@ static bool is_cursor_blink_code(const wchar_t* chars)
 extern "C" int32 show_cursor(int32 visible)
 {
     assert(!tib::display_accumulator::active());
+    assert(!is_locked_cursor());
 
     HANDLE h = get_std_handle(STD_OUTPUT_HANDLE);
     wstr<16> tmp;
@@ -197,7 +201,15 @@ bool ecma48_terminal_out::do_termcap_intercept(const char* chars)
     //              Note:  Windows Terminal redefined Ps = 0 as follows:
     //              Ps = 0  -> default cursor shape configured by the user.
 
-    if (chars == tib::c_normal_cursor)
+    if (chars == tib::c_hide_cursor)
+    {
+        show_cursor(false);
+    }
+    else if (chars == tib::c_show_cursor)
+    {
+        show_cursor(true);
+    }
+    else if (chars == tib::c_normal_cursor)
     {
         g_enhanced_cursor = false;
         show_cursor(true);

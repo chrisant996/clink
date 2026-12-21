@@ -889,7 +889,7 @@ force_reload_lua:
         void begin()
         {
             m_began = true;
-            terminal_begin();
+            terminal_begin(false);
         }
     private:
         bool m_began = false;

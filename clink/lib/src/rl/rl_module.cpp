@@ -2736,12 +2736,13 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool redispl
         return;
 
     // Erase the existing prompt.
-    bool nested_coalesce = tib::display_accumulator::active();
     int32 was_visible = false;
     int32 clear_lines = 0;
     if (redisplay)
     {
-        was_visible = !nested_coalesce && show_cursor(false);
+        was_visible = !tib::display_accumulator::active() && cursor_style(0, -1, -1);
+        if (was_visible)
+            show_cursor(false);
         lock_cursor(true);
 
         // Erase comment row if present and transient prompt.
@@ -2797,7 +2798,7 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool redispl
         }
 
         lock_cursor(false);
-        if (!nested_coalesce && was_visible)
+        if (was_visible)
             show_cursor(true);
     }
 }
@@ -3049,8 +3050,14 @@ void rl_module::on_end_line()
 
     uninit_display_readline();
 
-    // Restore cursor.
-    tib::term_out(tib::c_normal_cursor, strlen(tib::c_normal_cursor));
+    // Restore cursor shape, if necessary.
+    if (is_enhanced_cursor())
+    {
+        const bool was_visible = !!cursor_style(0, -1, -1);
+        tib::term_out(tib::c_normal_cursor, strlen(tib::c_normal_cursor));
+        if (was_visible)
+            tib::term_out(tib::c_hide_cursor, strlen(tib::c_hide_cursor));
+    }
 
 // TODO-TIB: ?
     m_active = false;
