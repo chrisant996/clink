@@ -289,11 +289,10 @@ void host_filter_prompt()
 // WARNING:  This calls Lua using the MAIN coroutine.
 extern "C" void host_filter_transient_prompt(int32 crlf)
 {
+    // Without callbacks there's no transient prompt to filter.  Don't reset
+    // the display here; end_prompt() still needs it, and resets it itself.
     if (!s_callbacks)
-    {
-        reset_display_readline();
         return;
-    }
 
     s_callbacks->filter_transient_prompt(crlf < 0/*final*/);
 }
