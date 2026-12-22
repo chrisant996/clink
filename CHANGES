@@ -2,11 +2,15 @@
 
 ### INTERNAL DEVELOPMENT (v1.99.*)
 
-#### Features
+#### Added
 
 - Added [clink.setborder()](#clink.setborder) and [clink.getborder()](#clink.getborder) to set or clear a border around the input line.
 
-#### Fixes
+#### Changed
+
+- Removed the `terminal.east_asian_ambiguous` setting; replaced with automatic detection and measurement using an alternate console buffer.  This is far more reliable and accurate.  If you encounter a garbled display, [open an issue in the Clink repo](https://github.com/chrisant996/clink/issues).  If Clink detects width measurement problems, it will fall back to ASCII characters for popup list borders.
+
+#### Fixed
 
 - Refreshing the prompt caused the suggestion list header to flicker (e.g. animated prompts such as for progress updates).
 - Resizing the terminal quickly could cause the prompt and input line display to drift up or down the screen, and leave garbled fragments on the screen.
@@ -27,6 +31,7 @@
   - `y%` wasn't inclusive.
   - Backward `d%`/`c%`/`y%` (cursor on the closing paren) left out the starting paren.
 - High resolution mouse wheels could scroll down by mistake when moving the wheel only slightly up.
+- Fixed `re-read-init-file` to start a new prompt line, in case it needs to print any error messages.
 - Under rare timing conditions, it was possible for keyboard input to be handled out of order, or for a Unicode codepoint to get garbled.
 - Under rare timing conditions, it was possible for a mouse click to get accidentally discarded.
 - Under rare timing conditions, it was possible for a <kbd>Ctrl</kbd>-<kbd>Break</kbd> event to get accidentally discarded.
