@@ -38,6 +38,7 @@
 #include <terminal/terminal_out.h>
 #include <terminal/terminal_helpers.h>
 #include <terminal/terminal_host.h>
+#include <terminal/wcwidth.h>
 #include <utils/app_context.h>
 
 #include <list>
@@ -908,6 +909,7 @@ force_reload_lua:
         // '_' in command names in argmatchers).
         extern void initialise_readline(bool no_user=false, bool preserve_editing_mode=true);
         initialise_readline();
+        reset_measured_wcwidths();
         initialise_lua(lua);
         lua.load_scripts();
     }

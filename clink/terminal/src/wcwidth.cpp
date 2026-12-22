@@ -84,6 +84,20 @@ extern "C" {
 
 static int32 resolve_ambiguous_wcwidth(char32_t ucs);
 
+/* the wcwidth functions must only be called on one thread (the main thread) */
+#ifdef DEBUG
+static void assert_wcwidth_thread()
+{
+  static DWORD s_thread = 0;
+  const DWORD thread = GetCurrentThreadId();
+  if (!s_thread)
+    s_thread = thread;
+  assert(thread == s_thread);
+}
+#else
+#define assert_wcwidth_thread() do {} while (false)
+#endif
+
 struct interval {
   char32_t first;
   char32_t last;
@@ -207,6 +221,8 @@ static const struct interval combining[] = {
 
 static int32 mk_wcwidth(char32_t ucs)
 {
+  assert_wcwidth_thread();
+
   /* test for 8-bit control characters */
   if (ucs == 0)
     return 0;
@@ -255,6 +271,8 @@ static int32 mk_wcwidth(char32_t ucs)
 
 static int32 mk_wcwidth_ucs2(char32_t ucs)
 {
+  assert_wcwidth_thread();
+
   static const struct interval ucs2_fullwidth_emoji[] = {
     { 0x231A, 0x231B },     // Watch, hourglass.
     { 0x23E9, 0x23EC },     // Media controls.
@@ -420,6 +438,8 @@ static const struct interval ambiguous[] = {
  */
 static int32 mk_wcwidth_cjk(char32_t ucs)
 {
+  assert_wcwidth_thread();
+
   /* binary search in table of ambiguous width chars in CJK codepages */
   if (bisearch(ucs, ambiguous, _countof(ambiguous) - 1))
     return resolve_ambiguous_wcwidth(ucs);
@@ -429,6 +449,8 @@ static int32 mk_wcwidth_cjk(char32_t ucs)
 
 static int32 mk_wcwidth_cjk_ucs2(char32_t ucs)
 {
+  assert_wcwidth_thread();
+
   /* binary search in table of ambiguous width chars in CJK codepages */
   if (bisearch(ucs, ambiguous, _countof(ambiguous) - 1))
     return resolve_ambiguous_wcwidth(ucs);
@@ -564,9 +586,11 @@ static setting_enum g_terminal_east_asian_ambiguous(
   "Setting this to 'font' measures the East Asian Ambiguous character widths\n"
   "using the current font.  Setting it to 'one' uses 1 as the width, or 'two'\n"
   "uses 2 as the width.  When this is 'auto' (the default) and the current code\n"
-  "page is 932, 936, 949, or 950 then it tries to automatically measure the width\n"
-  "based on which terminal host and font are used, or for any other code pages\n"
-  "(including UTF8) it uses 1 as the width.\n"
+  "page is 932, 936, 949, or 950, then on Windows 8.1 and lower it measures how\n"
+  "many columns the console uses for each non-ASCII character, the first time\n"
+  "the character is used.  On newer versions of Windows it tries to\n"
+  "automatically measure the width based on which terminal host and font are\n"
+  "used.  For any other code pages (including UTF8) it uses 1 as the width.\n"
   "\n"
   "The %CLINK_EAST_ASIAN_AMBIGUOUS% environment variable overrides this setting.",
   "font,one,two,auto",
@@ -578,6 +602,14 @@ static std::map<char32_t, int32> s_map_ambiguous;
 static int32 s_cell = 0;
 static int32 s_cell_rounding = 0;
 static int32 s_resolve = EAA_auto;
+static bool s_resolve_from_env = false;
+
+// Measured character widths (see mk_wcwidth_measured).
+static std::map<char32_t, int32> s_map_measured;
+static wcwidth_t* s_measure_fallback = nullptr;
+static HANDLE s_measure_buffer = NULL;
+static bool s_measure_failed = false;
+static UINT s_measure_cp = 0;
 
 #if defined(__cplusplus)
 extern "C" {
@@ -766,13 +798,11 @@ int32 is_CJK_codepage(UINT cp)
     return (cp == 932 || cp == 936 || cp == 949 || cp == 950);
 }
 
-void reset_wcwidths()
+static int32 get_eaa_mode(bool* from_env)
 {
-    int32 use_cjk = true;
-
-    detect_ucs2_limitation();
-
-    s_resolve = g_terminal_east_asian_ambiguous.get();
+    int32 mode = g_terminal_east_asian_ambiguous.get();
+    if (from_env)
+        *from_env = false;
 
     str<> env;
     if (os::get_env("CLINK_EAST_ASIAN_AMBIGUOUS", env))
@@ -789,17 +819,161 @@ void reset_wcwidths()
             else if (env.iequals("auto"))   value = EAA_auto;
         }
         if (value >= 0 && value < EAA_MAX)
-            s_resolve = value;
+        {
+            mode = value;
+            if (from_env)
+                *from_env = true;
+        }
+    }
+
+    return mode;
+}
+
+/*
+ * Measures how many columns the console uses for ucs, by writing it to an
+ * inactive console screen buffer (which is never shown) and reading how far
+ * the cursor moved.  Returns -1 if it can't be measured.
+ */
+static int32 measure_wcwidth(char32_t ucs)
+{
+    if (s_measure_failed)
+        return -1;
+
+    if (!s_measure_buffer)
+    {
+        HANDLE h = CreateConsoleScreenBuffer(GENERIC_READ|GENERIC_WRITE, FILE_SHARE_READ|FILE_SHARE_WRITE, nullptr, CONSOLE_TEXTMODE_BUFFER, nullptr);
+        if (h == INVALID_HANDLE_VALUE)
+        {
+            ERR("unable to create a console screen buffer for measuring character widths");
+            s_measure_failed = true;
+            return -1;
+        }
+
+        // Hide the inactive buffer's cursor; otherwise the legacy console
+        // shows it flashing at the top left while measuring.
+        CONSOLE_CURSOR_INFO info;
+        if (GetConsoleCursorInfo(h, &info))
+        {
+            info.bVisible = FALSE;
+            SetConsoleCursorInfo(h, &info);
+        }
+
+        s_measure_buffer = h;
+    }
+
+    wchar_t text[2];
+    DWORD len;
+    if (ucs < 0x10000)
+    {
+        text[0] = wchar_t(ucs);
+        len = 1;
+    }
+    else
+    {
+        const char32_t x = ucs - 0x10000;
+        text[0] = wchar_t(0xD800 + (x >> 10));
+        text[1] = wchar_t(0xDC00 + (x & 0x3FF));
+        len = 2;
+    }
+
+    const COORD origin = { 0, 0 };
+    DWORD written;
+    CONSOLE_SCREEN_BUFFER_INFO csbi;
+    if (!SetConsoleCursorPosition(s_measure_buffer, origin) ||
+        !WriteConsoleW(s_measure_buffer, text, len, &written, nullptr) ||
+        !GetConsoleScreenBufferInfo(s_measure_buffer, &csbi) ||
+        csbi.dwCursorPosition.Y != 0)
+        return -1;
+
+    // Clear the cells that were written.
+    SetConsoleCursorPosition(s_measure_buffer, origin);
+    WriteConsoleW(s_measure_buffer, L"    ", 4, &written, nullptr);
+
+    return csbi.dwCursorPosition.X;
+}
+
+/*
+ * On Windows 8.1 and lower in CJK codepages, the console's column widths for
+ * non-ASCII characters often don't match what the tables predict.  So this
+ * measures each non-ASCII character the first time it's used, and remembers
+ * the result.
+ *
+ * Multi-codepoint graphemes (such as emoji sequences) need no special
+ * handling here; wcwidth_iter recognizes them and computes their widths.
+ *
+ * FUTURE:  If measuring turns out not to be enough, a way for users to
+ * override the widths of specific characters could be added; for example a
+ * UTF8 text file with lines such as "U+03BB 2", consulted before measuring.
+ */
+static int32 mk_wcwidth_measured(char32_t ucs)
+{
+  assert_wcwidth_thread();
+
+  /* ASCII, C0 and C1 controls use the tables */
+  if (ucs < 0xa0)
+    return s_measure_fallback(ucs);
+
+  auto i = s_map_measured.find(ucs);
+  if (i != s_map_measured.end())
+    return i->second;
+
+  int32 width = measure_wcwidth(ucs);
+  if (width < 0)
+    width = s_measure_fallback(ucs);
+  else
+    LOG("measured width %d for U+%04X", width, uint32(ucs));
+
+  dbg_ignore_scope(snapshot, "Measured character width map");
+  s_map_measured[ucs] = width;
+  return width;
+}
+
+void reset_measured_wcwidths()
+{
+    if (!s_map_measured.empty())
+        LOG("resetting %zu measured character widths", s_map_measured.size());
+
+    s_map_measured.clear();
+    if (s_measure_buffer)
+    {
+        CloseHandle(s_measure_buffer);
+        s_measure_buffer = NULL;
+    }
+    s_measure_failed = false;
+}
+
+void reset_wcwidths()
+{
+    int32 use_cjk = true;
+    bool measure = false;
+
+    detect_ucs2_limitation();
+
+    s_resolve = get_eaa_mode(&s_resolve_from_env);
+
+    static UINT s_cp = 0; // Static so that it's visible in heap dumps.
+    s_cp = GetConsoleOutputCP();
+
+    // Measured widths only apply to the codepage they were measured in.
+    if (s_cp != s_measure_cp)
+    {
+        reset_measured_wcwidths();
+        s_measure_cp = s_cp;
     }
 
     if (s_resolve == EAA_auto)
     {
-        static UINT s_cp = 0; // Static so that it's visible in heap dumps.
-        s_cp = GetConsoleOutputCP();
         use_cjk = is_CJK_codepage(s_cp);
+        measure = (use_cjk && !s_win10);
     }
 
-    if (use_cjk)
+    if (measure)
+    {
+        s_measure_fallback = s_only_ucs2 ? mk_wcwidth_cjk_ucs2 : mk_wcwidth_cjk;
+        wcwidth = mk_wcwidth_measured;
+        init_cached_font();
+    }
+    else if (use_cjk)
     {
         wcwidth = s_only_ucs2 ? mk_wcwidth_cjk_ucs2 : mk_wcwidth_cjk;
         init_cached_font();
@@ -826,5 +1000,19 @@ int32 test_ambiguous_width_char(char32_t ucs, str_iter* iter)
 #if defined(__cplusplus)
 } // extern "C"
 #endif
+
+bool is_measuring_wcwidths()
+{
+    return wcwidth == mk_wcwidth_measured;
+}
+
+bool get_measured_wcwidth(char32_t ucs, int32& width)
+{
+    auto i = s_map_measured.find(ucs);
+    if (i == s_map_measured.end())
+        return false;
+    width = i->second;
+    return true;
+}
 
 // vim: ts=2 expandtab sw=2
