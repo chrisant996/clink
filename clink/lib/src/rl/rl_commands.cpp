@@ -3851,20 +3851,58 @@ static void analyze_char_widths(const char* s, std::vector<alert_char>& cjk)
             ignoring = false;
         else if (!ignoring)
         {
-            const int32 kind = test_ambiguous_width_char(c, &iter);
+            const int32 kind = test_ambiguous_width_char(c);
             if (kind)
             {
                 alert_char ac = {};
                 ac.ucs = c;
-                if (kind == 4)
-                    ac.ucs2 = iter.next();
                 ac.text = text;
                 ac.len = uint32(iter.get_pointer() - text);
+                cjk.push_back(ac);
+            }
+        }
+    }
+}
 
-                switch (kind)
-                {
-                case 1: cjk.push_back(ac); break;
-                }
+//------------------------------------------------------------------------------
+// Collects non-ASCII characters in s that were measured as 2 or more columns
+// wide, except ones already in wide.
+static void analyze_measured_widths(const char* s, std::vector<alert_char>& wide)
+{
+    if (!s)
+        return;
+
+    auto contains = [](const std::vector<alert_char>& chars, char32_t c)
+    {
+        for (const alert_char& ac : chars)
+            if (ac.ucs == c)
+                return true;
+        return false;
+    };
+
+    bool ignoring = false;
+    str_iter iter(s);
+    while (true)
+    {
+        const char* const text = iter.get_pointer();
+        const int32 c = iter.next();
+        if (!c)
+            break;
+
+        if (c == RL_PROMPT_START_IGNORE && !ignoring)
+            ignoring = true;
+        else if (c == RL_PROMPT_END_IGNORE && ignoring)
+            ignoring = false;
+        else if (!ignoring && c >= 0x80)
+        {
+            int32 width;
+            if (get_measured_wcwidth(c, width) && width >= 2 && !contains(wide, c))
+            {
+                alert_char ac = {};
+                ac.ucs = c;
+                ac.text = text;
+                ac.len = uint32(iter.get_pointer() - text);
+                wide.push_back(ac);
             }
         }
     }
@@ -4050,20 +4088,39 @@ static void do_clink_diagnostics(bool include_settings=false)
 
     {
         std::vector<alert_char> cjk;
+        std::vector<alert_char> wide;
+        if (is_measuring_wcwidths())
+        {
+            analyze_measured_widths(display_prompt.c_str(), wide);
+            analyze_measured_widths(g_rprompt.c_str(), wide);
+        }
+        else
+        {
+            analyze_char_widths(display_prompt.c_str(), cjk);
+            analyze_char_widths(g_rprompt.c_str(), cjk);
+        }
 
-        analyze_char_widths(display_prompt.c_str(), cjk);
-        analyze_char_widths(g_rprompt.c_str(), cjk);
-
-        if (cjk.size())
+        if (cjk.size() || wide.size() || (has_explicit_nonzero_arg && is_CJK_codepage(GetConsoleOutputCP())))
         {
             print_heading("ambiguous width characters in prompt");
 
+            str<> measure, width;
+            get_east_asian_ambiguous_diagnostics(measure, width);
+            print_value("measure", measure.c_str());
+            print_value("assumed width", width.c_str());
+
             if (cjk.size())
-            {
                 list_ambiguous_codepoints("CJK ambiguous characters", cjk);
+            if (wide.size())
+                list_ambiguous_codepoints("characters that measured as wide", wide);
+            if (cjk.size() || wide.size())
+            {
                 tib::term_out(
-                    "    Running 'chcp 65001' can often fix width problems with these characters.\n"
-                    "    Or you can use a different character.\n");
+                    "    The terminal may display some characters differently than the width\n"
+                    "    reported by the OS, which can garble the prompt.  You may be able to\n"
+                    "    improve the width problems by running 'chcp 65001', or by using other\n"
+                    "    characters.  If neither of those work, please open an issue at\n"
+                    "    https://github.com/chrisant996/clink/issues\n");
             }
         }
     }

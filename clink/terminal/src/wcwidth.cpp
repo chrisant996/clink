@@ -573,37 +573,6 @@ bool is_only_ucs2()
 #include <core/settings.h>
 #include <map>
 
-enum { EAA_font, EAA_one, EAA_two, EAA_auto, EAA_MAX };
-
-static setting_enum g_terminal_east_asian_ambiguous(
-  "terminal.east_asian_ambiguous",
-  "East Asian Ambiguous character widths",
-  "There is a group of East Asian characters whose widths are ambiguous in the\n"
-  "Unicode standard.  This setting controls how to resolve the ambiguous widths.\n"
-  "By default this is set to 'auto', but some terminal hosts may require setting\n"
-  "this to a different value to work around limitations in the terminal hosts.\n"
-  "\n"
-  "Setting this to 'font' measures the East Asian Ambiguous character widths\n"
-  "using the current font.  Setting it to 'one' uses 1 as the width, or 'two'\n"
-  "uses 2 as the width.  When this is 'auto' (the default) and the current code\n"
-  "page is 932, 936, 949, or 950, then on Windows 8.1 and lower it measures how\n"
-  "many columns the console uses for each non-ASCII character, the first time\n"
-  "the character is used.  On newer versions of Windows it tries to\n"
-  "automatically measure the width based on which terminal host and font are\n"
-  "used.  For any other code pages (including UTF8) it uses 1 as the width.\n"
-  "\n"
-  "The %CLINK_EAST_ASIAN_AMBIGUOUS% environment variable overrides this setting.",
-  "font,one,two,auto",
-  EAA_auto);
-
-static HDC s_hdc = NULL;
-static HFONT s_hfont = NULL;
-static std::map<char32_t, int32> s_map_ambiguous;
-static int32 s_cell = 0;
-static int32 s_cell_rounding = 0;
-static int32 s_resolve = EAA_auto;
-static bool s_resolve_from_env = false;
-
 // Measured character widths (see mk_wcwidth_measured).
 static std::map<char32_t, int32> s_map_measured;
 static wcwidth_t* s_measure_fallback = nullptr;
@@ -615,218 +584,14 @@ static UINT s_measure_cp = 0;
 extern "C" {
 #endif
 
-static int32 get_wcwidth_from_font(const char32_t ucs)
-{
-  if (s_hdc && s_hfont && s_cell)
-  {
-    if (ucs < 0x10000)
-    {
-      ABC abc;
-      if (GetCharABCWidthsW(s_hdc, ucs, ucs, &abc))
-      {
-        LOG("ABC:  0x%X => A %d, B %d, C %d, cell %d", (uint32)ucs, abc.abcA, abc.abcB, abc.abcC, s_cell);
-        int32 width = (abc.abcA + abc.abcB + abc.abcC);
-        if (width > 0)
-        {
-          width = (width + s_cell_rounding) / s_cell;
-          return width ? width : 1;
-        }
-      }
-
-      INT width;
-      if (GetCharWidth32W(s_hdc, ucs, ucs, &width))
-      {
-        LOG("Char:  0x%X => width %d, cell %d", (uint32)ucs, width, s_cell);
-        return width / s_cell;
-      }
-    }
-
-    wchar_t tmp[3];
-    wchar_t *p = tmp;
-    const char32_t orig_ucs = ucs;
-
-    if (ucs < 0x10000)
-    {
-      *(p++) = (ucs & 0xffff);
-    }
-    else
-    {
-      const UINT x = ucs - 0x10000;
-      *(p++) = ((x << 12) >> 22) + 0xD800;
-      *(p++) = ((x << 22) >> 22) + 0xDC00;
-    }
-    *p = '\0';
-
-    SIZE size;
-    if (GetTextExtentPoint32W(s_hdc, tmp, int32(p - tmp), &size))
-    {
-      LOG("Extent:  0x%X => cx %d, cell %d", (uint32)ucs, size.cx, s_cell);
-      return size.cx / s_cell;
-    }
-  }
-
-  LOG("ambiguous width resolution failed for 0x%X\n", (uint32)ucs);
-  return -1;
-}
-
 static int32 resolve_ambiguous_wcwidth(char32_t ucs)
 {
-  switch (s_resolve)
-  {
-  case EAA_font:
-    {
-use_font:
-      auto i = s_map_ambiguous.find(ucs);
-      if (i != s_map_ambiguous.end())
-        return i->second;
-
-      int32 width = get_wcwidth_from_font(ucs);
-      if (width < 0)
-        width = 2;
-
-      dbg_ignore_scope(snapshot, "East Asian Ambiguous width map");
-      s_map_ambiguous[ucs] = width;
-      return width;
-    }
-
-  case EAA_one:
-    return 1;
-
-  case EAA_two:
-    return 2;
-
-  default:
-  case EAA_auto:
-    {
-      const ansi_handler term = get_current_ansi_handler();
-      if (term == ansi_handler::winconsolev2 ||
-          term == ansi_handler::winconsole)
-        goto use_font;
-    }
-    return 1;
-  }
-}
-
-void reset_cached_font()
-{
-  if (s_hdc || s_hfont || s_cell || !s_map_ambiguous.empty())
-    LOG("resetting cached font info");
-
-  if (s_hdc)
-  {
-    RestoreDC(s_hdc, -1);
-    DeleteDC(s_hdc);
-    s_hdc = NULL;
-  }
-  if (s_hfont)
-  {
-    DeleteObject(s_hfont);
-    s_hfont = NULL;
-  }
-  s_cell = 0;
-  s_cell_rounding = 0;
-  s_map_ambiguous.clear();
-}
-
-static void init_cached_font()
-{
-  CONSOLE_FONT_INFOEX info = { sizeof(info) };
-  if (!GetCurrentConsoleFontEx(get_std_handle(STD_OUTPUT_HANDLE), false, &info))
-  {
-    ERR("unable to get console font");
-    return;
-  }
-
-  // Don't reset the cached font info unless the face name has changed.
-  if (s_hdc && s_hfont)
-  {
-    LOGFONTW lf = {};
-    if (GetObjectW(s_hfont, sizeof(lf), &lf) &&
-        !str_cmp(lf.lfFaceName, info.FaceName))
-      return;
-  }
-
-  reset_cached_font();
-
-  if (!s_hdc)
-  {
-    s_hdc = CreateCompatibleDC(NULL);
-    if (!s_hdc)
-    {
-      ERR("unable to get device context");
-      return;
-    }
-    SaveDC(s_hdc);
-  }
-
-  LOGFONTW lf = {};
-  wcscpy(lf.lfFaceName, info.FaceName);
-  lf.lfPitchAndFamily = info.FontFamily;
-  lf.lfWeight = info.FontWeight;
-
-  s_hfont = CreateFontIndirectW(&lf);
-  if (!s_hfont)
-  {
-    ERR("unable to create console font");
-    return;
-  }
-
-  s_cell = info.dwFontSize.X;
-
-  SelectObject(s_hdc, s_hfont);
-  if (s_cell <= 0)
-  {
-    TEXTMETRICW tm;
-    if (!GetTextMetricsW(s_hdc, &tm))
-    {
-      ERR("unable to get font metrics");
-      s_cell = 0;
-      return;
-    }
-
-    s_cell = tm.tmAveCharWidth;
-    s_cell_rounding = tm.tmAveCharWidth / 2;
-  }
-
-  str<> name(info.FaceName);
-  LOG("console font \"%s\", cell width %d, pitch and family 0x%x", name.c_str(), s_cell, info.FontFamily);
-  LOG("East Asian Ambiguous mode %d", s_resolve);
+  return 1;
 }
 
 int32 is_CJK_codepage(UINT cp)
 {
     return (cp == 932 || cp == 936 || cp == 949 || cp == 950);
-}
-
-static int32 get_eaa_mode(bool* from_env)
-{
-    int32 mode = g_terminal_east_asian_ambiguous.get();
-    if (from_env)
-        *from_env = false;
-
-    str<> env;
-    if (os::get_env("CLINK_EAST_ASIAN_AMBIGUOUS", env))
-    {
-        int32 value = -1;
-        env.trim();
-        if (env.c_str()[0] >= '0' && env.c_str()[0] <= '9')
-            value = atoi(env.c_str());
-        if (value < 0 || value >= EAA_MAX)
-        {
-            if (env.iequals("font"))        value = EAA_font;
-            else if (env.iequals("one"))    value = EAA_one;
-            else if (env.iequals("two"))    value = EAA_two;
-            else if (env.iequals("auto"))   value = EAA_auto;
-        }
-        if (value >= 0 && value < EAA_MAX)
-        {
-            mode = value;
-            if (from_env)
-                *from_env = true;
-        }
-    }
-
-    return mode;
 }
 
 /*
@@ -944,12 +709,7 @@ void reset_measured_wcwidths()
 
 void reset_wcwidths()
 {
-    int32 use_cjk = true;
-    bool measure = false;
-
     detect_ucs2_limitation();
-
-    s_resolve = get_eaa_mode(&s_resolve_from_env);
 
     static UINT s_cp = 0; // Static so that it's visible in heap dumps.
     s_cp = GetConsoleOutputCP();
@@ -961,31 +721,37 @@ void reset_wcwidths()
         s_measure_cp = s_cp;
     }
 
-    if (s_resolve == EAA_auto)
+    const bool use_cjk = !!is_CJK_codepage(s_cp);
+    bool measure = false;
+
+    if (use_cjk)
     {
-        use_cjk = is_CJK_codepage(s_cp);
-        measure = (use_cjk && !s_win10);
+        if (s_only_ucs2)
+            measure = true;
+        else
+        {
+            const ansi_handler term = get_current_ansi_handler();
+            measure = (term == ansi_handler::winconsolev2 ||
+                       term == ansi_handler::winconsole);
+        }
     }
 
     if (measure)
     {
         s_measure_fallback = s_only_ucs2 ? mk_wcwidth_cjk_ucs2 : mk_wcwidth_cjk;
         wcwidth = mk_wcwidth_measured;
-        init_cached_font();
-    }
-    else if (use_cjk)
-    {
-        wcwidth = s_only_ucs2 ? mk_wcwidth_cjk_ucs2 : mk_wcwidth_cjk;
-        init_cached_font();
     }
     else
     {
-        wcwidth = s_only_ucs2 ? mk_wcwidth_ucs2 : mk_wcwidth;
-        reset_cached_font();
+        s_measure_fallback = nullptr;
+        if (use_cjk)
+            wcwidth = mk_wcwidth_cjk;
+        else
+            wcwidth = s_only_ucs2 ? mk_wcwidth_ucs2 : mk_wcwidth;
     }
 }
 
-int32 test_ambiguous_width_char(char32_t ucs, str_iter* iter)
+int32 test_ambiguous_width_char(char32_t ucs)
 {
     UINT cp = GetConsoleOutputCP();
     if (is_CJK_codepage(cp))
@@ -1013,6 +779,25 @@ bool get_measured_wcwidth(char32_t ucs, int32& width)
         return false;
     width = i->second;
     return true;
+}
+
+void get_east_asian_ambiguous_diagnostics(str_base& measure, str_base& width)
+{
+    if (!is_measuring_wcwidths())
+    {
+        measure = "using lookup table of well-known widths";
+        width = "from lookup table";
+    }
+    else if (s_measure_failed)
+    {
+        measure = "failed; unable to create a console screen buffer";
+        width = "from lookup table";
+    }
+    else
+    {
+        measure.format("%zu characters measured in codepage %u", s_map_measured.size(), s_measure_cp);
+        width = "measured per character";
+    }
 }
 
 // vim: ts=2 expandtab sw=2

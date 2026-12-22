@@ -3223,7 +3223,6 @@ rl_module::dispatch_status rl_module::run_dispatch(const context& context, Fn&& 
     if (is_force_reload_scripts())
     {
         end_prompt(false);
-        reset_cached_font(); // Force discarding cached font info.
 
         // Force a new edit line so scripts can be reloaded.
         if (!was_force_reload_scripts)
