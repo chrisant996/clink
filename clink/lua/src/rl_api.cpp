@@ -89,7 +89,7 @@ static void unquote_keys(const char* in, str_base& out)
 /// -arg:   path:string
 /// -arg:   [force:boolean]
 /// -ret:   string
-/// Undoes Readline tilde expansion.  See
+/// Undoes tilde expansion.  See
 /// <a href="#rl.expandtilde">rl.expandtilde()</a> for more information.
 /// -show:  rl.collapsetilde("C:\\Users\\yourusername\\Documents")
 /// -show:
@@ -120,12 +120,12 @@ static int32 collapse_tilde(lua_State* state)
 /// -arg:   path:string
 /// -arg:   [whole_line:boolean]
 /// -ret:   string, boolean
-/// Performs Readline tilde expansion.
+/// Performs tilde expansion.
 ///
 /// When generating filename matches for a word, use the
 /// <a href="#rl.expandtilde">rl.expandtilde()</a> and
-/// <a href="#rl.collapsetilde">rl.collapsetilde()</a> helper functions to perform
-/// tilde completion expansion according to Readline's configuration.
+/// <a href="#rl.collapsetilde">rl.collapsetilde()</a> helper functions to
+/// perform tilde completion expansion.
 ///
 /// An optional <span class="arg">whole_line</span> argument selects whether to
 /// expand tildes everywhere in the input string (pass true), or to expand only
@@ -181,8 +181,8 @@ static int32 collapse_tilde(lua_State* state)
 ///
 /// In v1.3.37 and newer, this function accepts a boolean second argument which
 /// selects whether to expand for a whole input line using the quirky Readline
-/// tilde expansion (pass true), or to expand for a single pathname as the input
-/// (pass false or omit the second argument).
+/// version of tilde expansion (pass true), or to expand for a single pathname
+/// as the input (pass false or omit the second argument).
 ///
 /// Passing true for the second argument causes any version of Clink (except
 /// v1.3.36) to expand the input as a whole command line.
@@ -307,8 +307,8 @@ static int32 __set_rl_variable_value(const char* name, const char* value)
 /// -ver:   1.1.6
 /// -arg:   name:string
 /// -ret:   string | nil
-/// Returns the value of the named Readline configuration variable as a string,
-/// or nil if the variable name is not recognized.
+/// Returns the value of the named configuration variable as a string, or nil
+/// if the variable name is not recognized.
 static int32 get_rl_variable(lua_State* state)
 {
     const char* name = checkstring(state, 1);
@@ -329,9 +329,9 @@ static int32 get_rl_variable(lua_State* state)
 /// -arg:   name:string
 /// -arg:   value:string
 /// -ret:   boolean
-/// Temporarily overrides the named Readline configuration variable to the
-/// specified value.  The return value reports whether it was successful, or is
-/// nil if the variable name is not recognized.
+/// Temporarily overrides the named configuration variable to the specified
+/// value.  The return value reports whether it was successful, or is nil if
+/// the variable name is not recognized.
 ///
 /// <strong>Note:</strong> This does not write the value into a config file.
 /// Instead it updates the variable in memory, temporarily overriding whatever
@@ -360,7 +360,7 @@ static int32 set_rl_variable(lua_State* state)
 /// -ver:   1.1.6
 /// -arg:   name:string
 /// -ret:   boolean | nil
-/// Returns a boolean value indicating whether the named Readline configuration
+/// Returns a boolean value indicating whether the named init file configuration
 /// variable is set to true (on), or nil if the variable name is not recognized.
 static int32 is_rl_variable_true(lua_State* state)
 {
@@ -508,7 +508,7 @@ ret_func:
 /// <code>clink echo</code>.  See <a href="#discoverkeysequences">Discovering
 /// Clink key bindings</a> for more information.
 ///
-/// The <span class="arg">binding</span> is either the name of a Readline
+/// The <span class="arg">binding</span> is either the name of an input editor
 /// command, a quoted macro string (just like in the .inputrc config file), or
 /// nil to clear the key binding.
 ///
@@ -594,15 +594,15 @@ static int32 set_rl_binding(lua_State* state)
 /// -arg:   command:string
 /// -arg:   [count:integer]
 /// -ret:   boolean | nil
-/// Invokes a Readline command named <span class="arg">command</span>.  May only
-/// be used within a <a href="#luakeybindings">luafunc: key binding</a>.
+/// Invokes an input editor command named <span class="arg">command</span>.  May
+/// only be used within a <a href="#luakeybindings">luafunc: key binding</a>.
 ///
 /// <span class="arg">count</span> is optional and defaults to 1 if omitted.
 ///
 /// Returns true if the named command succeeds, false if the named command
 /// fails, or nil if the named command doesn't exist.
 ///
-/// Warning:  Invoking more than one Readline command in a luafunc: key binding
+/// Warning:  Invoking more than one editor command in a luafunc: key binding
 /// could have unexpected results, depending on which commands are invoked.
 static int32 invoke_command(lua_State* state)
 {
@@ -699,14 +699,14 @@ static int32 invoke_command(lua_State* state)
 /// -ret:   string, function
 /// Returns two values:
 /// <ul>
-/// <li>The name of the last Readline command invoked by a key binding.
+/// <li>The name of the last input editor command invoked by a key binding.
 /// <li>The name of the last Lua function invoked by a key binding.
 /// </ul>
 ///
 /// If the last key binding invoked a Lua function, then the first return value
 /// is an empty string unless the Lua function used
 /// <a href="#rl.invokecommand">rl.invokecommand()</a> to also internally invoke
-/// a Readline command.
+/// an input editor command.
 /// If the last key binding did not invoke a Lua function, then the second
 /// return value is an empty string.
 /// -show:  local last_rl_func, last_lua_func = rl.getlastcommand()
@@ -728,9 +728,9 @@ static int32 get_last_command(lua_State* state)
 /// -ret:   integer, boolean
 /// Provides an alternative set of matches for the current word.  This discards
 /// any matches that may have already been collected and uses
-/// <span class="arg">matches</span> for subsequent Readline completion commands
-/// until any action that normally resets the matches (such as moving the cursor
-/// or editing the input line).
+/// <span class="arg">matches</span> for subsequent completion commands until
+/// any action that normally resets the matches (such as moving the cursor or
+/// editing the input line).
 ///
 /// The syntax is the same as for
 /// <a href="#builder:addmatches()">builder:addmatches()</a> with one addition:
@@ -743,8 +743,8 @@ static int32 get_last_command(lua_State* state)
 /// <a href="#luakeybindings">luafunc: key binding</a> to provide matches based
 /// on some special criteria.  For example, a key binding could collect numbers
 /// from the current screen buffer (such as issue numbers, commit hashes, line
-/// numbers, etc) and provide them to Readline as matches, making it convenient
-/// to grab a number from the screen and insert it as a command line argument.
+/// numbers, etc) and provide them as matches, making it convenient to grab a
+/// number from the screen and insert it as a command line argument.
 ///
 /// Match display filtering is also possible by using
 /// <a href="#clink.ondisplaymatches">clink.ondisplaymatches()</a> after setting
@@ -986,7 +986,7 @@ int32 get_command_bindings(lua_State* state)
 /// <a href="#https://www.lua.org/manual/5.2/manual.html#pdf-print">print()</a>
 /// calls have happened, or if <code>rl.getpromptinfo()</code> is used inside a
 /// <a href="#clink_onendedit">clink.onendedit()</a> event handler, or any other
-/// output that the Readline library wouldn't know about).
+/// output that the input editor wouldn't know about).
 ///
 /// This cannot be used during prompt filtering.  However, in Clink v1.7.17 and
 /// higher, this can be used during transient prompt filtering.
@@ -1089,7 +1089,7 @@ static int32 getset_insert_mode(lua_State* state)
 /// This enables prompt filters to show a "modmark" of their own, as an
 /// alternative to the modmark shown when the
 /// <code><a href="#configmarkmodifiedlines">mark-modified-lines</a></code>
-/// Readline config setting is enabled.
+/// configuration variable is enabled.
 ///
 /// The following sample illustrates a prompt filter that shows a "modified
 /// line" indicator when the current line is a history entry and has been
@@ -1513,7 +1513,7 @@ static int32 translate_key(lua_State* state)
 /// -ver:   1.6.1
 /// -arg:   prompt:string
 /// -ret:   string
-/// Certain Readline configuration variables need for ANSI escape codes to be
+/// Certain init file configuration variables need for ANSI escape codes to be
 /// bracketed with <code>\1</code> and <code>\2</code>.  This function returns
 /// the <span class="arg">prompt</span> string with that bracketing applied.
 static int32 bracket_prompt_codes(lua_State* state)
@@ -1534,9 +1534,9 @@ static int32 bracket_prompt_codes(lua_State* state)
 /// -name:  rl.getinputrcfilename
 /// -ver:   1.6.1
 /// -ret:   string|nil, string|nil
-/// Returns the path and file name of the Readline init file that was loaded, if
-/// any.  Also returns the path and file name of the default Readline init file,
-/// if any is present.
+/// Returns the path and file name of the init file that was loaded, if any.
+/// Also returns the path and file name of the default init file, if any is
+/// present.
 ///
 /// See <a href="#init-file">Init File</a> for more info.
 static int32 get_inputrc_file_name(lua_State* state)
@@ -1584,7 +1584,7 @@ static int32 get_kill_ring_count(lua_State* L)
 /// -name:  rl.getkillringindex
 /// -ver:   1.9.29
 /// -ret:   integer
-/// Returns the current index in Readline's kill-ring.
+/// Returns the current index in the kill-ring.
 static int32 get_kill_ring_index(lua_State* L)
 {
     lua_pushinteger(L, tib::get_kill_ring_index() + 1);

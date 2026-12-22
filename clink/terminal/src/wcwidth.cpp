@@ -73,7 +73,7 @@
 #include "terminal_helpers.h"
 
 static int32 s_combining_mark_width = 0;
-static int32 s_fe0f_width = 0; // Must be 0 normally, so that Readline can find grapheme boundaries.
+static int32 s_fe0f_width = 0; // Must be 0 normally, for finding grapheme boundaries.
 static bool s_only_ucs2 = false;
 static bool s_win10 = false;
 static bool s_win11 = false;

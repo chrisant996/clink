@@ -185,10 +185,10 @@ void reset_stdio_handles()
     // Cmder's init.bat script uses a bunch of redirection before launching
     // Clink.  That leaves CMD's current STD handles in an unpredictable state
     // at the moment Clink's dllmain_dispatch is called with DLL_PROCESS_ATTACH
-    // and initializes the C runtime.  That causes Lua and Readline output to
-    // potentially be written to a stale/bogus file handle (which could even
-    // become valid again and used for some other purpose -- thus potentially
-    // leading to data corruption and even file corruption).
+    // and initializes the C runtime.  That causes Lua and other C runtime
+    // output to potentially be written to a stale/bogus file handle (which
+    // could even become valid again and used for some other purpose -- thus
+    // potentially leading to data corruption and even file corruption).
     //
     // To compensate, Clink forcibly resets the C runtime's std file handles.
     // This should be safe because they only use temporary buffering and are

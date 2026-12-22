@@ -1296,9 +1296,7 @@ stop:
                 tmp = std::move(expanded);
                 // Override the input editor's line state info to generate
                 // matches using the expanded path, without actually modifying
-                // the Readline line buffer (since we're inside a Readline
-                // callback and Readline isn't prepared for the buffer to
-                // change out from under it).
+                // the input line buffer.
                 needle = tmp.c_str();
                 override = true;
             }

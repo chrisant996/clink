@@ -254,8 +254,8 @@ int32 rl_buffer_lua::end_undo_group(lua_State* state)
 //------------------------------------------------------------------------------
 /// -name:  rl_buffer:beginoutput
 /// -ver:   1.1.20
-/// Advances the output cursor to the next line after the Readline input buffer
-/// so that subsequent output doesn't overwrite the input buffer display.
+/// Advances the output cursor to the next line after the input buffer so that
+/// subsequent output doesn't overwrite the input buffer display.
 int32 rl_buffer_lua::begin_output(lua_State* state)
 {
     do_begin_output();
@@ -305,7 +305,7 @@ int32 rl_buffer_lua::get_argument(lua_State* state)
 /// -ver:   1.2.32
 /// -arg:   argument:integer | nil
 /// When <span class="arg">argument</span> is a number, it is set as the numeric
-/// argument for use by Readline commands (as entered using
+/// argument for use by the bindable input editor commands (as entered using
 /// <kbd>Alt</kbd>+Digits, etc).  When <span class="arg">argument</span> is nil,
 /// the numeric argument is cleared (having no numeric argument is different
 /// from having 0 as the numeric argument).
@@ -397,8 +397,8 @@ int32 rl_buffer_lua::set_comment_row(lua_State* state)
 /// -name:  rl_buffer:ding
 /// -ver:   1.1.20
 /// Dings the bell.  If the
-/// <code><a href="#configbellstyle">bell-style</a></code> Readline variable is
-/// <code>visible</code> then it flashes the cursor instead.
+/// <code><a href="#configbellstyle">bell-style</a></code> .inputrc config
+/// variable is <code>visible</code> then it flashes the cursor instead.
 int32 rl_buffer_lua::ding(lua_State* state)
 {
     tib::ding();

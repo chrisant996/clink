@@ -699,7 +699,7 @@ int32_t clink_expand_env_var(tib::editor_context& ctx, int32_t key, const char* 
     str<> out;
     os::expand_env(in.c_str(), in.length(), out);
 
-    // Update Readline with the resulting expansion.
+    // Update the input line with the resulting expansion.
     g_rl_buffer->begin_undo_group();
     g_rl_buffer->remove(word_left, word_right);
     g_rl_buffer->set_cursor(word_left);
@@ -960,10 +960,10 @@ int32_t clink_mark_conhost(tib::editor_context& ctx, int32_t key, const char* na
         return 0;
     }
 
-    // Conhost's Mark command is asynchronous and saves/restores the cursor info
-    // and position.  So we need to trick the cursor into being visible, so that
-    // it gets restored as visible since that's the state Readline will be in
-    // after the Mark command finishes.
+    // Conhost's Mark command is asynchronous and saves/restores the cursor
+    // info and position.  So we need to trick the cursor into being visible,
+    // so that it gets restored as visible since that's the needed state after
+    // the Mark command finishes.
     show_cursor(true);
 
     // Invoke conhost's Mark command via the system menu.

@@ -1216,7 +1216,7 @@ static int32 get_border(lua_State* state)
 //------------------------------------------------------------------------------
 /// -name:  clink.reload
 /// -ver:   1.2.29
-/// Reloads Lua scripts and Readline config file at the next prompt.
+/// Reloads Lua scripts and the .inputrc config file at the next prompt.
 static int32 reload(lua_State* state)
 {
     force_reload_scripts();

@@ -51,10 +51,10 @@ class history_read_buffer
     // CMD input buffer size is 8192 UTF16 WCHARs.
     // ReadConsole disallows more input than fits in the input buffer.
     //
-    // However, Readline allows infinite input of UTF8 chars.
-    // So with Clink/Readline longer input can be silently truncated on
-    // returning from ReadConsole, but still gets into the history as the full
-    // length.
+    // However, the input line editor operates as UTF8, which makes it very
+    // difficult or slow to impose a UTF16 based limit on a UTF8 buffer.
+    // So with Clink, longer input is silently truncated on returning from
+    // ReadConsole, but still gets into the history as the full length.
     //
     // BUGBUG:  Long term, ideally Clink should resolve the truncation problem.
     // However, even CMD silently fails to run an inputted command longer than

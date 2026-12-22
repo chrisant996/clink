@@ -55,9 +55,6 @@ extern const int c_clink_version;
 // These are implemented in sticky_search.cpp.
 extern void suppress_sticky_search_position(void);
 
-// These are implemented in os.cpp.
-extern double os_clock(void);
-
 // These are implemented in matches_lookaside.cpp.
 extern int lookup_match_type(const char* match);
 extern unsigned char lookup_match_flags(const char* match);

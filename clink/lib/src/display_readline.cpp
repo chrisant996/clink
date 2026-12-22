@@ -1261,10 +1261,10 @@ extern "C" void clear_comment_row()
 //------------------------------------------------------------------------------
 // This counts the number of screen lines needed to draw prompt_prefix.
 //
-// Why:  Readline expands the prompt string into a prefix and the last line of
-// the prompt.  Readline draws the prefix only once.  To asynchronously filter
-// the prompt again after it's already been displayed, it's necessary to draw
-// the prefix again.  To do that, it's necessary to know how many lines to move
+// Why:  The prompt string is expanded into a prefix and the last line of the
+// prompt.  The prefix is drawn only once.  To asynchronously filter the
+// prompt again after it's already been displayed, it's necessary to draw the
+// prefix again.  To do that, it's necessary to know how many lines to move
 // up to reach the beginning of the prompt prefix.
 //
 // Note:  This only counts whole lines; i.e. caused by newline or wrapping.

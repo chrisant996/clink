@@ -2607,7 +2607,7 @@ end
 --- -arg:   word:string
 --- -ret:   table
 --- You can use this function in an argmatcher to supply directory matches.
---- This automatically handles Readline tilde completion.
+--- This automatically handles tilde completion.
 --- -show:  -- Make "cd" generate directory matches (no files).
 --- -show:  clink.argmatcher("cd")
 --- -show:  :addflags("/d")
@@ -2633,7 +2633,7 @@ end
 --- -arg:   word:string
 --- -ret:   table
 --- You can use this function in an argmatcher to supply file matches.  This
---- automatically handles Readline tilde completion.
+--- automatically handles tilde completion.
 ---
 --- Argmatchers default to matching files, so it's unusual to need this
 --- function.  However, some exceptions are when a flag needs to accept file

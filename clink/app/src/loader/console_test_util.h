@@ -37,9 +37,9 @@ class test_editor
 {
 public:
     // create() makes the editor without running it.  banner is written before
-    // the editor starts, if not null.  init_readline initializes Readline
-    // (which creates g_tib) before creating the editor.  before_edit is called
-    // after the editor is created, if set.
+    // the editor starts, if not null.  init_readline initializes the input
+    // line editor (and creates g_tib).  before_edit is called after the
+    // editor is created, if set.
     void            create(const char* prompt, const char* banner=nullptr, bool init_readline=false,
                            const std::function<void()>& before_edit=nullptr);
     // start() creates the editor and runs it on a separate thread.

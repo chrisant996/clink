@@ -1031,7 +1031,6 @@ TEST_CASE("history entries have separate undo histories")
 
     SECTION("Searching after shortening an entry keeps its original text")
     {
-        // Readline could lose the original text of an entry in this sequence.
         tester.feed_input(PGUP PGUP);
         REQUIRE(g_tib->get_text() == "b2 long");
         tester.feed_input("\x08\x08\x08\x08\x08\x08");
@@ -1666,7 +1665,6 @@ TEST_CASE("history expansion")
     str_base(context_desc.state_dir).copy(fs.get_root());
     app_context context(context_desc);
 
-    // Fill the history. reload() call will fill Readline.
     static const char* history_lines[] = {
         "cmd1 arg1 arg2 arg3 arg4",
         "cmd2 arg1 arg2 arg3 arg4 extra",
@@ -1801,7 +1799,6 @@ TEST_CASE("history limit")
     settings::find("history.max_lines")->set(max_lines);
     settings::find("history.dupe_mode")->set("erase_prev");
 
-    // Fill the history. reload() call will fill Readline.
     static const char* history_lines[] = {
         "cmd1 arg1 arg2 arg3 arg4",
         "cmd2 arg1 arg2 arg3 arg4 extra",
@@ -2223,7 +2220,6 @@ TEST_CASE("history unique")
     settings::find("history.max_lines")->set();
     settings::find("history.dupe_mode")->set("add");
 
-    // Fill the history. reload() call will fill Readline.
     static const char* history_lines[] = {
         "aaa",
         "bbb",

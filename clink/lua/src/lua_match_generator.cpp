@@ -192,7 +192,7 @@ bool lua_match_generator::match_display_filter(const char* needle, char** matche
     const bool selectable = (flags & display_filter_flags::selectable) == display_filter_flags::selectable;
 
     // A small note about the contents of 'matches' - the first match isn't
-    // really a match, it's the word being completed. Readline ignores it when
+    // really a match, it's the word being completed. It's ignored when
     // displaying the matches. So matches[1...n] are useful.
 
     // On input, 'matches' is already narrowed by needle, so the display

@@ -63,8 +63,8 @@ static stdcon_handle_info s_conout = {};
 static int16 GetConsoleNumLines()
 {
     // Calculate the bottom as the line immediately preceding the beginning of
-    // the Readline input line.  That may contain some of the prompt text, if
-    // the prompt text is more than one line.
+    // the input line.  That may contain some of the prompt text, if the
+    // prompt text is more than one line.
     COORD cursor;
     if (!term_active())
     {
@@ -92,9 +92,9 @@ public:
     , m_old_tester(term_set_key_tester(nullptr))
     {
         // No key tester; accept all key sequences regardless whether they're
-        // bound in Readline (but no mouse input).  This is important because
-        // this shouldn't limit input, and also because in a luafunc macro the
-        // rl_module key tester implementation causes heap corruption.
+        // bound (but no mouse input).  This is important because this should
+        // not limit input, and also because in a luafunc macro the rl_module
+        // key tester implementation causes heap corruption.
         m_in->begin(false);
     }
 

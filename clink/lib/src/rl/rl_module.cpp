@@ -107,8 +107,8 @@ setting_bool g_classify_words(
     "Lua scripts.",
     true);
 
-// This is here because it's about Readline, not CMD, and exposing it from
-// host_cmd.cpp caused linkage errors for the tests.
+// This is here because exposing it from host_cmd.cpp caused linkage errors
+// for the tests.
 setting_bool g_ctrld_exits(
     "cmd.ctrld_exits",
     "Pressing Ctrl-D exits session",

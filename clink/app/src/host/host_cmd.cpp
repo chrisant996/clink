@@ -551,7 +551,7 @@ void host_cmd::edit_line(wchar_t* chars, size_t max_chars, bool edit)
             --write;
     *write = '\0';
 
-    // Call readline.
+    // Read a line of input.
     {
         str<1024> out;
         while (1)
@@ -648,7 +648,7 @@ LReturnReal:
 
     // If cmd.exe is asking for one character at a time, then it's a
     // confirmation prompt (e.g. Yes/No/All).  That isn't a compatible use
-    // case for Readline.
+    // case for the enhanced input line editor.
     if (max_chars == 1)
     {
         int32 reply;
@@ -665,13 +665,14 @@ LReturnReal:
         }
 
         // BUGBUG:  If only a partial line is queued (no line ending), then
-        // this falls apart.  Clink can't use Readline because it's just a
-        // confirmation prompt (e.g. Yes/No/All).  But there's no way for
-        // Clink to inject input into __Real_ReadConsoleW.  For now, this ends
-        // up returning the queued characters and then falling back to
-        // __Real_ReadConsoleW.  Unlike Conhost's implementation, the user
-        // never sees the queued characters and cannot edit them.
-        // TODO:  Provide a simple input editor just for this case?
+        // this falls apart.  Clink can't use the full input line editor
+        // because it's just a confirmation prompt (e.g. Yes/No/All).  But
+        // there's no way for Clink to inject input into __Real_ReadConsoleW.
+        // For now, this ends up returning the queued characters and then
+        // falling back to __Real_ReadConsoleW.  Unlike Conhost's
+        // implementation, the user never sees the queued characters and
+        // cannot edit them.
+        // TODO-TIB:  Provide a simple input editor mode for this case.
         if (hc->dequeue_char(chars))
         {
             *read_in = 1;
@@ -722,8 +723,12 @@ LReturnReal:
         if (hc->dequeue_line(line, flags))
         {
             // When the edit_line flag is set the line should be editable.
-            // But when not using the Readline editor, give up and treat the
-            // line as though it ended with a newline.
+            // But when not using the full input line editor, give up and
+            // treat the line as though it ended with a newline.
+            // TODO-TIB:  Provide a simple input editor mode for this case;
+            // maybe even support the full tib input editor and let input line
+            // parsing see the series of partial input lines concatenated
+            // together?
             finalize_input_line(line, read_in);
             if (more_continuation || (flags & dequeue_flags::show_line) != dequeue_flags::none)
             {

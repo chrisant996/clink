@@ -78,7 +78,7 @@ int32 ScrollConsoleRelative(HANDLE h, int32 direction, SCRMODE mode)
     if (!GetConsoleScreenBufferInfo(h, &csbiInfo))
         return 0;
 
-    // Calculate the bottom line of the readline edit line.
+    // Calculate the bottom line of the input editor.
     SHORT bottom_Y = calc_max_y_scroll_pos(csbiInfo.dwCursorPosition.Y);
 
     // Calculate the new window position.

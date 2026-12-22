@@ -365,8 +365,7 @@ bool runner::line_test()
 {
     test_editor editor;
 
-    // The line editor requires Readline to be initialized, because that
-    // creates g_tib.
+    // The line editor must be initialized.
     const bool init_readline = true;
 
     str<> banner;

@@ -59,8 +59,8 @@ static setting_bool g_use_altgr_substitute(
     "terminal.use_altgr_substitute",
     "Support Windows' Ctrl-Alt substitute for AltGr",
     "Windows provides Ctrl-Alt as a substitute for AltGr, historically to\n"
-    "support keyboards with no AltGr key.  This may collide with some of\n"
-    "Readline's bindings.",
+    "support keyboards with no AltGr key.  This may collide with some default\n"
+    "key bindings.",
     false);
 
 setting_bool g_debug_log_terminal(
@@ -1622,12 +1622,13 @@ void win_terminal_in::process_input(KEY_EVENT_RECORD const& record, bool peek)
         }
     }
 
-    // Windows supports an AltGr substitute which we check for here. As it
-    // collides with Readline mappings Clink's support can be disabled.
-    // The On-Screen Keyboard in Windows sends both Left- and Right- Alt flags
-    // when using AltGr (e.g. in the Swedish keyboard layout per issue 467).
-    // When both Left- and Right- Alt are pressed, treat it as real AltGr.  It
-    // makes more sense anyway, and it also lets the OSK input \ successfully.
+    // Windows supports an AltGr substitute which we check for here.  It
+    // collides with some default key mappings, so Clink's support for AltGr
+    // can be disabled.  The On-Screen Keyboard in Windows sends both Left-
+    // and Right- Alt flags when using AltGr (e.g. in the Swedish keyboard
+    // layout per issue 467).  When both Left- and Right- Alt are pressed,
+    // treat it as real AltGr.  It makes more sense anyway, and it also lets
+    // the OSK input \ successfully.
     if ((key_flags & (LEFT_ALT_PRESSED|RIGHT_ALT_PRESSED)) == LEFT_ALT_PRESSED)
     {
         bool altgr_sub = !!(key_flags & (LEFT_CTRL_PRESSED|RIGHT_CTRL_PRESSED));

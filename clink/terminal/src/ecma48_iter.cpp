@@ -570,9 +570,9 @@ void ecma48_processor(const char* in, str_base* out, uint32* cell_count, ecma48_
         {
             if (code.get_code() == ecma48_code::c1_osc)
             {
-                // For OSC codes, use visible output text if present.  Readline
-                // expects escape codes to be invisible, but `ESC]9;8;"var"ST`
-                // outputs the value of the named env var.
+                // For OSC codes, use visible output text if present.  Most
+                // escape codes are invisible, but `ESC]9;8;"var"ST` outputs
+                // the value of the named env var.
                 ecma48_code::osc osc;
                 if (!code.decode_osc(osc))
                     goto concat_verbatim;

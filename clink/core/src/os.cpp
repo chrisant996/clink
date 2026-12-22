@@ -2073,15 +2073,6 @@ subsystem_type get_executable_subsystem(const char* file)
 
 
 
-//------------------------------------------------------------------------------
-// Make the clock available to C code (e.g. in Readline).
-extern "C" double os_clock(void)
-{
-    return os::clock();
-}
-
-
-
 #if defined(DEBUG)
 
 //------------------------------------------------------------------------------

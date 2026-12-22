@@ -98,12 +98,6 @@ nope:
         return true;
     }
 
-    // NOTE:  Checking tib's keymap is incorrect when a special bind group
-    // is active that should block on_input from reaching readline.  The way
-    // that blocking is achieved is by adding a "" catchall binding that
-    // matches everything not explicitly bound in the keymap.  So it works out
-    // naturally, without additional effort.
-
     if (m_resolver.is_keyseq_recognized(seq, size_t(len)))
         return true;
     goto nope;

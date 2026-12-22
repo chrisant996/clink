@@ -936,8 +936,8 @@ force_reload_lua:
     {
         adjust_prompt_spacing();
 
-        // This is the earliest moment that resetting the Readline display can
-        // be performed accurately, for two reasons:  (1) it prints the FTSC
+        // This is the earliest moment that resetting the display can be
+        // performed accurately, for two reasons:  (1) it prints the FTSC
         // code, which needs the exit code (the last errorlevel), which was
         // determined just a few lines earlier and (2) adjusting the prompt
         // spacing can change which line the FTSC code is printed on.
@@ -1176,8 +1176,8 @@ force_reload_lua:
                 //  2.  "setlocal" prevents clink_dummy_capture_env and
                 //      clink_exit_code from staying in the environment.
                 //  3.  "set clink_dummy_capture_env=" updates CMD's cached
-                //      environment so that later on Readline can get
-                //      up-to-date values for %LINES% and %COLUMNS%.
+                //      environment so that later on up-to-date values for
+                //      %LINES% and %COLUMNS% can be available.
                 //  4.  "echo %%errorlevel%%" prints the last exit code into
                 //      the temporary file.
                 //  5.  "set clink_exit_code=%%errorlevel%%" remembers the
@@ -1208,8 +1208,8 @@ force_reload_lua:
                 //  1.  " " (space) prevents doskey expansion and prevents the
                 //      command from being saved in the history.
                 //  2.  "set clink_dummy_capture_env=" updates CMD's cached
-                //      environment so that later on Readline can get
-                //      up-to-date values for %LINES% and %COLUMNS%.
+                //      environment so that later on up-to-date values for
+                //      %LINES% and %COLUMNS% can be available.
                 //  3.  "echo %%errorlevel%%" prints the last exit code into
                 //      the temporary file.
                 // NOTE:  %errorlevel% will expand to 0 unless command
