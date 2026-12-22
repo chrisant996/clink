@@ -681,7 +681,7 @@ static int32 invoke_command(lua_State* state)
     // fails, to ensure it can prompt the next time activation is attempted.
     if (counter == get_last_func_override_counter())
     {
-        const auto effective_last = g_tib ? g_tib->get_last_command_func() : nullptr;
+        const auto effective_last = get_effective_last_command_func();
         if ((!last_command && !effective_last) ||
             (last_command == effective_last))
         {
