@@ -3485,8 +3485,7 @@ int32_t execute_named_command(tib::editor_context& ctx, int32_t key, const char*
         void on_end(tib::editor_context& ctx, bool canceled) override
         {
             base::on_end(ctx, canceled);
-            // TODO-TIB: upon cancel, ideally this could restore the original last
-            // command from before the execute-named-command was invoked.
+            override_last_command(nullptr, nullptr, true);
             s_reading_named_command = false;
             reset_generate_matches();
         }
