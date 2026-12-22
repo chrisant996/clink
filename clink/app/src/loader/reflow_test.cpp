@@ -521,6 +521,13 @@ struct host_step
 };
 
 //------------------------------------------------------------------------------
+// The pseudoconsole functions are loaded at runtime so that Clink can still
+// load on Windows versions that don't have them.
+typedef HRESULT (WINAPI* CreatePseudoConsole_t)(COORD, HANDLE, HANDLE, DWORD, HPCON*);
+typedef HRESULT (WINAPI* ResizePseudoConsole_t)(HPCON, COORD);
+typedef void (WINAPI* ClosePseudoConsole_t)(HPCON);
+
+//------------------------------------------------------------------------------
 static int32 run_conpty_host(const std::vector<host_step>& steps, int32 height, int32 argc, char** argv, const char* out_path)
 {
     if (steps.empty())
@@ -544,9 +551,19 @@ static int32 run_conpty_host(const std::vector<host_step>& steps, int32 height, 
         return 1;
     }
 
+    HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll");
+    auto pfnCreatePseudoConsole = CreatePseudoConsole_t(GetProcAddress(kernel32, "CreatePseudoConsole"));
+    auto pfnResizePseudoConsole = ResizePseudoConsole_t(GetProcAddress(kernel32, "ResizePseudoConsole"));
+    auto pfnClosePseudoConsole = ClosePseudoConsole_t(GetProcAddress(kernel32, "ClosePseudoConsole"));
+    if (!pfnCreatePseudoConsole || !pfnResizePseudoConsole || !pfnClosePseudoConsole)
+    {
+        fputs("This version of Windows does not support pseudoconsoles.\n", stderr);
+        return 1;
+    }
+
     HPCON hpc = nullptr;
     COORD size = { short(steps[0].width), short(height) };
-    if (FAILED(CreatePseudoConsole(size, in_read, out_write, 0, &hpc)))
+    if (FAILED(pfnCreatePseudoConsole(size, in_read, out_write, 0, &hpc)))
     {
         fputs("Unable to create a pseudoconsole.\n", stderr);
         return 1;
@@ -591,7 +608,7 @@ static int32 run_conpty_host(const std::vector<host_step>& steps, int32 height, 
     if (!CreateProcessW(nullptr, &cmdline[0], nullptr, nullptr, false, EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &si.StartupInfo, &pi))
     {
         fputs("Unable to start the child process.\n", stderr);
-        ClosePseudoConsole(hpc);
+        pfnClosePseudoConsole(hpc);
         return 1;
     }
     handle_holder process = pi.hProcess;
@@ -607,7 +624,7 @@ static int32 run_conpty_host(const std::vector<host_step>& steps, int32 height, 
         if (step.width != width)
         {
             COORD new_size = { short(step.width), short(height) };
-            ResizePseudoConsole(hpc, new_size);
+            pfnResizePseudoConsole(hpc, new_size);
             width = step.width;
         }
 
@@ -632,7 +649,7 @@ static int32 run_conpty_host(const std::vector<host_step>& steps, int32 height, 
     }
 
     WaitForSingleObject(process, 10000);
-    ClosePseudoConsole(hpc);
+    pfnClosePseudoConsole(hpc);
     WaitForSingleObject(reader, 2000);
     DeleteCriticalSection(&host.cs);
 
