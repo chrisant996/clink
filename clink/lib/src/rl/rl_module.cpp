@@ -939,7 +939,6 @@ void refresh_prompt_modmark()
 //------------------------------------------------------------------------------
 void init_prompt(const str_base& prompt, const str_base& rprompt)
 {
-// TODO-TIB: keep track of the prompt pieces better; set_left_text can't handle wrapping.
     const char* last_line = strrchr(prompt.c_str(), '\n');
     last_line = last_line ? last_line + 1 : prompt.c_str();
     g_prompt_prefix.clear();
@@ -2751,18 +2750,16 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool redispl
 
         // Erase comment row if present and transient prompt.
         if (transient)
-// TODO-TIB: not the right way.
             clear_comment_row();
 
         // Count the number of lines the prompt takes to display.
-// TODO-TIB: account for top border and wrapping of prompt left text.
         int32 lines = count_prompt_lines(g_prompt_prefix.c_str());
 
         clear_lines = lines;
     }
 
     // Larger scope than the others to affect rl_forced_update_display().
-// TODO-TIB: this won't correctly remove the comment row.
+// TODO-TIB: this won't correctly remove the comment row -- won't it?  Why not?
     rollback<bool> dmncr(g_display_manager_no_comment_row, transient || g_display_manager_no_comment_row);
 
     // Update the prompt.
@@ -2775,9 +2772,10 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool redispl
     init_prompt(m_rl_prompt, m_rl_rprompt);
 
     // Display the prompt.
-// TODO-TIB: why was m_active added?
-    if (redisplay && m_active)
+    if (redisplay)
     {
+        assert(m_active);
+
         g_prompt_redisplay++;
         // Get the input height before reset_display_readline() clears it.
         const int32 input_height = get_input_height();
@@ -2859,11 +2857,9 @@ void rl_module::on_begin_line(const context& context)
     // effect immediately.
     init_rl_terminal_thunks();
 
-    // Note:  set_prompt() must happen while g_rl_buffer is nullptr otherwise
-    // it will tell Readline about the new prompt, but Readline isn't set up
-    // until rl_callback_handler_install further below.  set_prompt() happens
-    // after the terminal session has begun just in case it ever needs to print output with
-    // ANSI escape code support.
+    // set_prompt() happens after the terminal session has begun just in case
+    // a prompt filter ever needs to print immediate output with ANSI escape
+    // code support (esp. for diagnostic purposes).
     assert(!g_rl_buffer);
     set_prompt(context.prompt, context.rprompt, false/*redisplay*/);
     g_rl_buffer = &context.buffer;
@@ -2976,27 +2972,6 @@ void rl_module::on_begin_line(const context& context)
     colors->set_color(tib::color_element::suggestion, s_suggestion_color);
     g_tib->set_color_table(colors);
 
-#if 0
-    case FACE_MODMARK:      return fallback_color(s_modmark_color, c_normal);
-
-    case FACE_HISTEXPAND1:
-    case FACE_HISTEXPAND2:
-        hyperlink.set(c_hyperlink);
-        hyperlink.append(c_doc_histexpand);
-        hyperlink.append(c_BEL);
-        return fallback_color(s_histexpand_color, "\x1b[0;97;45m");
-
-    case FACE_OTHER:        return fallback_color(s_input_color, c_normal);
-    case FACE_UNRECOGNIZED: return fallback_color(s_unrecognized_color, fallback_color(s_input_color, c_normal));
-    case FACE_EXECUTABLE:   return fallback_color(s_executable_color, fallback_color(s_input_color, c_normal));
-    case FACE_COMMAND:      return fallback_color(s_command_color, c_normal);
-    case FACE_ALIAS:        return fallback_color(s_alias_color, c_normal);
-    case FACE_ARGMATCHER:   return fallback_color(s_argmatcher_color, c_normal);
-    case FACE_ARGUMENT:     return fallback_color(s_arg_color, fallback_color(s_input_color, c_normal));
-    case FACE_FLAG:         return fallback_color(s_flag_color, c_normal);
-    case FACE_NONE:         return fallback_color(s_none_color, c_normal);
-#endif
-
     restore_saved_history(*g_tib); // Finish operate-and-get-next.
 
     init_display_readline();
@@ -3012,7 +2987,9 @@ void rl_module::on_begin_line(const context& context)
     display_readline();
 #endif
     lock_cursor(false);
+#endif
 
+#ifdef DEBUG
     m_active = true;
 #endif
 }
@@ -3020,9 +2997,10 @@ void rl_module::on_begin_line(const context& context)
 //------------------------------------------------------------------------------
 void rl_module::on_end_line()
 {
-// TODO-TIB: ???
-    if (!m_active)
-        return;
+#ifdef DEBUG
+    assert(m_active);
+    m_active = false;
+#endif
 
     s_suggestion.clear(false/*redraw*/);
 
@@ -3056,9 +3034,6 @@ void rl_module::on_end_line()
         if (was_visible)
             tib::term_out(tib::c_hide_cursor, strlen(tib::c_hide_cursor));
     }
-
-// TODO-TIB: ?
-    m_active = false;
 
 #ifdef USE_MEMORY_TRACKING
     // Force freeing any cached matches, to avoid the appearance of a leak.

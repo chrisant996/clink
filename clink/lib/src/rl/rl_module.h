@@ -64,7 +64,6 @@ private:
     template <typename Fn>
     dispatch_status run_dispatch(const context& context, Fn&& fn);
     void            done(bool eof=false);
-    bool            m_active = false;
     bool            m_done;
     bool            m_eof;
     bool            m_has_pending_line;
@@ -96,4 +95,8 @@ private:
     str<16>         m_arginfo_color;
     str<16>         m_sgr_selected_color;
     std::unique_ptr<ctrlevent_scope> m_ctrlevent;
+
+#ifdef DEBUG
+    bool            m_active = false;
+#endif
 };

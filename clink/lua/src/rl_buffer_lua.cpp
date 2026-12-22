@@ -269,7 +269,6 @@ int32 rl_buffer_lua::begin_output(lua_State* state)
 int32 rl_buffer_lua::refresh_line(lua_State* state)
 {
     // Get height of prompt.
-// TODO-TIB: also account for the top border.
     const int32 lines = count_prompt_lines(g_prompt_prefix.c_str());
 
     // Move up to top of prompt and prepare to clear subsequent lines.

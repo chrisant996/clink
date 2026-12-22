@@ -449,7 +449,6 @@ bail_out:
         allow_suggestion_list(1);
         // Override rl_last_func so the "display all" prompt can be shown
         // again after answering 'n' to it once.
-// TODO-TIB: test this; it might need an actual placeholder command name.
         override_last_command(nullptr, nullptr, true);
         return false;
     }

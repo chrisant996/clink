@@ -863,10 +863,7 @@ void display_manager::display()
     // The last line of the prompt is handled by tib in set_left_text().
     int32 prompt_prefix_lines = 0;
     if (prompt_prefix && *prompt_prefix && forced_display)
-    {
         prompt_prefix_lines = write_with_clear(prompt_prefix, strlen(prompt_prefix));
-        // TODO-TIB: handle potential wrapping of prompt string.
-    }
 
 // TODO-TIB: how to fit this into the display optimizations properly?
     // Let the application have a chance to do processing; for example to parse
@@ -1055,7 +1052,6 @@ void display_manager::display()
     coalesce.flush();
     coalesce.end();
 
-// TODO-TIB: deduce scroll mode.
     init_deduce_scroll_mode();
 }
 
@@ -1636,9 +1632,6 @@ void force_redisplay_readline()
 //------------------------------------------------------------------------------
 extern "C" int rl_reset_line_state(void)
 {
-// TODO-TIB: start over on the current line.
-// TODO-TIB: reset left prompt text to clear any message.
-    // rl_display_prompt = rl_prompt ? rl_prompt : "";
     force_redisplay_readline();
     return 0;
 }
@@ -1647,7 +1640,6 @@ extern "C" int rl_reset_line_state(void)
 //------------------------------------------------------------------------------
 extern "C" int rl_forced_update_display(void)
 {
-// TODO-TIB: start over on the current line.
     force_redisplay_readline();
     display_readline();
     return 0;
@@ -1765,5 +1757,9 @@ void resize_readline_display(const char* prompt, const line_buffer& buffer, cons
 SHORT calc_max_y_scroll_pos(SHORT y)
 {
 // TODO-TIB: test to make sure this is accurate (might be off by 1 or 2-ish).
+// BUGBUG: s_ever_input_hint==false, is 1 too large.
+// BUGBUG: s_ever_input_hint==true, is 3 too large.
+// BUGBUG: while scrolled, continues drawing suggestion list, shows cursor in
+// wrong place, allows commands to run without scrolling back.
     return y + (get_input_height() - g_tib->get_relative_cursor().y) + max<uint32>(s_ever_input_hint, get_suggestion_list_height());
 }
