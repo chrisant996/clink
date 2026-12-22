@@ -24,7 +24,6 @@ bool is_emoji(char32_t ucs);
 
 #ifdef _WIN32
 void detect_ucs2_limitation(bool force=false);
-int32_t test_ambiguous_width_char(char32_t ucs, str_iter* iter);
 #endif
 
 class combining_mark_width_scope
