@@ -84,6 +84,7 @@ static bool get_mui_string(int32 id, wstr_base& out)
 static char s_answered = 0;
 static int32 check_auto_answer()
 {
+    static UINT cp = 0;
     static wstr<72> target_prompt;
     static wstr<16> no_yes;
 
@@ -97,8 +98,12 @@ static int32 check_auto_answer()
         return 0;
 
     // Try and find the localised prompt.
-    if (target_prompt.empty())
+    if (target_prompt.empty() || cp != GetConsoleOutputCP())
     {
+        cp = GetConsoleOutputCP();
+        no_yes.clear();
+        target_prompt.clear();
+
         // cmd.exe's translations are stored in a message table result in
         // the cmd.exe.mui overlay.
         bool fallback = (!get_mui_string(0x2328, no_yes) ||
@@ -142,11 +147,15 @@ static int32 check_auto_answer()
 static bool s_more_continuation = false;
 static void check_more_continuation(const wchar_t* prompt, DWORD len)
 {
+    static UINT cp = 0;
     static wstr<72> more_prompt;
 
     // Try and find the localised prompt.
-    if (more_prompt.empty())
+    if (more_prompt.empty() || cp != GetConsoleOutputCP())
     {
+        cp = GetConsoleOutputCP();
+        more_prompt.clear();
+
         // cmd.exe's translations are stored in a message table result in
         // the cmd.exe.mui overlay.
         bool fallback = (!get_mui_string(0x2532, more_prompt));
