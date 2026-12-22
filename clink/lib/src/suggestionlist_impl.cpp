@@ -1212,8 +1212,8 @@ void suggestionlist_impl::draw_scrollbar_char(int32 row, int32 car_top)
         else
         {
             // Space was reserved by update_layout().
-            tmp.format("%s \x1b[0;90m\xe2\x94\x82", norm);// │
-            clink_write(tmp.c_str(), 1, tmp.lengt);
+            tmp.format("%s \x1b[0;90m%s", norm, get_scroll_track_char());
+            clink_write(tmp.c_str(), tmp.length());
         }
 #endif
     }

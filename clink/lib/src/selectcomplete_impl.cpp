@@ -1910,7 +1910,7 @@ void selectcomplete_impl::update_display()
                                 make_spaces(pad_to - len, tmp);
                                 append_tmpbuf_string(tmp.c_str(), tmp.length());
                                 append_tmpbuf_string("\x1b[0;90m", 7);
-                                append_tmpbuf_string("\xe2\x94\x82", 3);// │
+                                append_tmpbuf_string(get_scroll_track_char());
                             }
                         }
 #endif

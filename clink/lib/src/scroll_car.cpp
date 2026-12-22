@@ -7,6 +7,7 @@
 #include <core/str.h>
 #include <core/os.h>
 #include <core/settings.h>
+#include <terminal/wcwidth.h>
 
 #ifdef SHOW_VERT_SCROLLBARS
 
@@ -20,14 +21,56 @@ static setting_bool g_terminal_scrollbars(
 #define USE_HALF_CHARS
 
 //------------------------------------------------------------------------------
+// Returns true if any of the Unicode box drawing characters that Clink uses
+// for borders and scrollbars do not occupy exactly 1 cell (for example in
+// some East Asian code pages), in which case ASCII characters must be used
+// instead.
+bool use_ascii_box_drawing()
+{
+    static const char32_t c_box_chars[] = {
+        0x2500,                                                         // ─
+        0x2502,                                                         // │
+        0x250c,                                                         // ┌
+        0x2510,                                                         // ┐
+        0x2514,                                                         // └
+        0x2518,                                                         // ┘
+        0x251c,                                                         // ├
+        0x2524,                                                         // ┤
+#ifdef SHOW_VERT_SCROLLBARS
+        0x2503,                                                         // ┃
 #ifdef USE_HALF_CHARS
-constexpr int32 c_min_car_size = 2;
-constexpr int32 c_scale_positions = 2;
-inline int32 round(int32 pos) { return (pos & ~1); }
-#else
-constexpr int32 c_min_car_size = 1;
-constexpr int32 c_scale_positions = 1;
+        0x2575,                                                         // ╵
+        0x2577,                                                         // ╷
+        0x257d,                                                         // ╽
+        0x257f,                                                         // ╿
 #endif
+#endif
+    };
+
+    for (char32_t c : c_box_chars)
+    {
+        if (wcwidth(c) != 1)
+            return true;
+    }
+    return false;
+}
+
+//------------------------------------------------------------------------------
+// The Unicode box drawing characters can show the scroll car in half cell
+// steps.  The ASCII characters can only show it in whole cell steps.
+static int32 get_scale_positions()
+{
+    if (use_ascii_box_drawing())
+        return 1;
+#ifdef USE_HALF_CHARS
+    return 2;
+#else
+    return 1;
+#endif
+}
+
+//------------------------------------------------------------------------------
+inline int32 round(int32 pos) { return (pos & ~1); }
 
 //------------------------------------------------------------------------------
 bool use_vert_scrollbars()
@@ -41,7 +84,9 @@ int32 calc_scroll_car_size(int32 rows, int32 total)
     if (!use_vert_scrollbars() || rows <= 0 || rows >= total)
         return 0;
 
-    const int car_size = max(c_min_car_size, min(c_scale_positions * rows, (c_scale_positions * rows * rows + (total / 2)) / total));
+    const int32 scale_positions = get_scale_positions();
+    const int32 min_car_size = scale_positions;
+    const int car_size = max(min_car_size, min(scale_positions * rows, (scale_positions * rows * rows + (total / 2)) / total));
     return car_size;
 }
 
@@ -51,7 +96,8 @@ int32 calc_scroll_car_offset(int32 top, int32 rows, int32 total, int32 car_size)
     if (car_size <= 0)
         return 0;
 
-    const int32 car_positions = ((rows * c_scale_positions) + 1 - car_size);
+    const int32 scale_positions = get_scale_positions();
+    const int32 car_positions = ((rows * scale_positions) + 1 - car_size);
     if (car_positions <= 0)
         return 0;
 
@@ -59,7 +105,7 @@ int32 calc_scroll_car_offset(int32 top, int32 rows, int32 total, int32 car_size)
     if (per_car_position <= 0)
         return 0;
 
-    const int32 car_offset = min((rows * c_scale_positions) - car_size, int32(double(top) / per_car_position));
+    const int32 car_offset = min((rows * scale_positions) - car_size, int32(double(top) / per_car_position));
     return car_offset;
 }
 
@@ -69,7 +115,14 @@ const char* get_scroll_car_char(int32 row, int32 car_offset, int32 car_size, boo
     if (car_size <= 0)
         return nullptr;
 
-    row *= c_scale_positions;
+    if (use_ascii_box_drawing())
+    {
+        if (row >= car_offset && row < car_offset + car_size)
+            return floating ? "|" : "#";
+        return nullptr;
+    }
+
+    row *= get_scale_positions();
 
 #ifdef USE_HALF_CHARS
     int32 full_car_size = car_size;
@@ -117,6 +170,12 @@ const char* get_scroll_car_char(int32 row, int32 car_offset, int32 car_size, boo
 #endif
 
     return nullptr;
+}
+
+//------------------------------------------------------------------------------
+const char* get_scroll_track_char()
+{
+    return use_ascii_box_drawing() ? "|" : "\xe2\x94\x82";                  // │
 }
 
 //------------------------------------------------------------------------------

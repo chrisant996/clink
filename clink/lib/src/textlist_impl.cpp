@@ -1602,15 +1602,52 @@ void textlist_impl::update_top()
 }
 
 //------------------------------------------------------------------------------
+// Each of these must occupy exactly 1 cell.
+struct box_chars
+{
+    const char* top_left;
+    const char* top_right;
+    const char* bottom_left;
+    const char* bottom_right;
+    const char* horz;
+    const char* vert;
+    const char* left_cap;       // Ends the line before a title.
+    const char* right_cap;      // Starts the line after a title.
+};
+
+static const box_chars c_unicode_box_chars = {
+    "\xe2\x94\x8c",                                                     // ┌
+    "\xe2\x94\x90",                                                     // ┐
+    "\xe2\x94\x94",                                                     // └
+    "\xe2\x94\x98",                                                     // ┘
+    "\xe2\x94\x80",                                                     // ─
+    "\xe2\x94\x82",                                                     // │
+    "\xe2\x94\xa4",                                                     // ┤
+    "\xe2\x94\x9c",                                                     // ├
+};
+
+static const box_chars c_ascii_box_chars = {
+    "+", "+", "+", "+", "-", "|", "|", "|",
+};
+
+//------------------------------------------------------------------------------
+static const box_chars& get_box_chars()
+{
+    return use_ascii_box_drawing() ? c_ascii_box_chars : c_unicode_box_chars;
+}
+
+//------------------------------------------------------------------------------
 static void make_horz_border(const char* message, int32 col_width, bool bars, str_base& out,
                              const char* header_color=nullptr, const char* border_color=nullptr)
 {
+    const box_chars& box = get_box_chars();
+
     out.clear();
 
     if (!message || !*message)
     {
         while (col_width-- > 0)
-            out.concat("\xe2\x94\x80", 3);
+            out.concat(box.horz);
         return;
     }
 
@@ -1644,9 +1681,9 @@ static void make_horz_border(const char* message, int32 col_width, bool bars, st
     for (int32 i = x; i-- > 0;)
     {
         if (i == 0 && bars)
-            out.concat("\xe2\x94\xa4", 3);
+            out.concat(box.left_cap);
         else
-            out.concat("\xe2\x94\x80", 3);
+            out.concat(box.horz);
     }
 
     x += 1 + cells + 1;
@@ -1664,11 +1701,11 @@ static void make_horz_border(const char* message, int32 col_width, bool bars, st
         if (cap)
         {
             cap = false;
-            out.concat("\xe2\x94\x9c", 3);
+            out.concat(box.right_cap);
         }
         else
         {
-            out.concat("\xe2\x94\x80", 3);
+            out.concat(box.horz);
         }
     }
 }
@@ -1781,6 +1818,7 @@ void textlist_impl::update_display()
             str<> left;
             str<> horzline;
             str<> tmp;
+            const box_chars& box = get_box_chars();
 
             {
                 int32 x = resync.get_cursor_x() - ((popup_width + 1) / 2);
@@ -1850,9 +1888,9 @@ void textlist_impl::update_display()
                 make_horz_border(m_has_override_title ? m_override_title.c_str() : m_default_title.c_str(), content_width, m_has_override_title, horzline,
                                  m_color.header.c_str(), m_color.border.c_str());
                 line.clear();
-                line << left << m_color.border << "\xe2\x94\x8c";       // ┌
-                line << horzline;                                       // ─
-                line << "\xe2\x94\x90" << "\x1b[m";                     // ┐
+                line << left << m_color.border << box.top_left;
+                line << horzline;
+                line << box.top_right << "\x1b[m";
                 if (clear_eol)
                     line << tib::term_erase_to_eol();
                 clink_write(line.c_str(), line.length());
@@ -1878,7 +1916,7 @@ void textlist_impl::update_display()
                     i == m_prev_displayed)
                 {
                     line.clear();
-                    line << left << m_color.border << "\xe2\x94\x82";   // │
+                    line << left << m_color.border << box.vert;
 
                     const str_base& maincolor = (i == m_index) ? m_color.select : m_color.items;
                     line << maincolor;
@@ -1962,10 +2000,10 @@ void textlist_impl::update_display()
 #ifdef SHOW_VERT_SCROLLBARS
                     const char* car = get_scroll_car_char(row, car_top, m_vert_scroll_car, false/*floating*/);
                     if (car)
-                        line << car;                                    // ┃ or etc
+                        line << car;
                     else
 #endif
-                        line << "\xe2\x94\x82";                         // │
+                        line << box.vert;
                     line << "\x1b[m";
                     if (clear_eol)
                         line << tib::term_erase_to_eol();
@@ -1980,9 +2018,9 @@ void textlist_impl::update_display()
                 up++;
                 make_horz_border(footer.empty() ? nullptr : footer.c_str(), content_width, true/*bars*/, horzline, m_color.footer.c_str(), m_color.border.c_str());
                 line.clear();
-                line << left << m_color.border << "\xe2\x94\x94";       // └
-                line << horzline;                                       // ─
-                line << "\xe2\x94\x98" << "\x1b[m";                     // ┘
+                line << left << m_color.border << box.bottom_left;
+                line << horzline;
+                line << box.bottom_right << "\x1b[m";
                 if (clear_eol)
                     line << tib::term_erase_to_eol();
                 clink_write(line.c_str(), line.length());
