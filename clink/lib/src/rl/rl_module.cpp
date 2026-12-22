@@ -2675,12 +2675,10 @@ bool rl_module::translate(const char* seq, int32 len, str_base& out)
 }
 
 //------------------------------------------------------------------------------
-void rl_module::set_prompt(const char* prompt, const char* rprompt, bool redisplay, bool transient)
+void rl_module::set_prompt(const char* prompt, const char* rprompt, bool _redisplay, bool transient)
 {
-    assertimplies(transient, redisplay);
-#ifdef TIB_TODO
     const bool redisplay = _redisplay && (g_rl_buffer && term_active());
-#endif
+    assertimplies(transient, redisplay);
 
     // Readline needs to be told about parts of the prompt that aren't visible
     // by enclosing them in a pair of 0x01/0x02 chars.
@@ -2973,9 +2971,12 @@ void rl_module::on_begin_line(const context& context)
     g_tib->set_color_table(colors);
 
     restore_saved_history(*g_tib); // Finish operate-and-get-next.
+#endif
+
+    assert(!cursor_style(0, -1, -1));
+    lock_cursor(true); // Suppress cursor flicker.
 
     init_display_readline();
-    lock_cursor(true); // Suppress cursor flicker.
 #ifdef TIB_TODO
     auto handler = [] (char* line) { rl_module::get()->done(line); };
     rl_set_rprompt(m_rl_rprompt.length() ? m_rl_rprompt.c_str() : nullptr);
@@ -2986,8 +2987,8 @@ void rl_module::on_begin_line(const context& context)
     force_redisplay_readline();
     display_readline();
 #endif
+
     lock_cursor(false);
-#endif
 
 #ifdef DEBUG
     m_active = true;
