@@ -5,6 +5,10 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 # IMPROVEMENTS
 
 ### Next
+- `capture_sticky_search_position` and `restore_sticky_search_position` were missed by AI.
+- `_rl_history_preserve_point` was missed by AI.
+- Scrolling the legacy console doesn't integrate correctly with tib; cursor problems, suggestion list redraw, doesn't restore scroll pos to end.
+- Scrolling extent is off by a few lines under various conditions.
 
 ### Soon
 
