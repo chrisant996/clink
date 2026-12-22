@@ -194,7 +194,34 @@ static int32 make_column(const char* in, const char* end, str_base& out)
 }
 
 //------------------------------------------------------------------------------
-static int32 limit_cells(const char* in, int32 limit, int32& cells, int32 horz_offset=0, str_base* out=nullptr, const char** text_ptr=nullptr)
+// Truncation markers occupy 1 cell each.  If the Unicode ellipsis occupies 1
+// cell then it's used for both ends; otherwise "<" marks left truncation and
+// ">" marks right truncation, in marker_color (followed by restore_color).
+struct truncation_markers
+{
+    truncation_markers(const char* marker_color, const char* restore_color)
+    {
+        const ellipsis_info e = get_ellipsis();
+        if (e.cells == 1)
+        {
+            left.concat(e.text, e.len);
+            right.concat(e.text, e.len);
+        }
+        else
+        {
+            left << marker_color << "<" << restore_color;
+            right << marker_color << ">" << restore_color;
+        }
+    }
+
+    static constexpr int32 cells = 1;
+    str<32> left;
+    str<32> right;
+};
+
+//------------------------------------------------------------------------------
+static int32 limit_cells(const char* in, int32 limit, int32& cells, int32 horz_offset=0, str_base* out=nullptr, const char** text_ptr=nullptr,
+                         const char* marker_color="", const char* restore_color="")
 {
     if (out)
         out->clear();
@@ -203,6 +230,7 @@ static int32 limit_cells(const char* in, int32 limit, int32& cells, int32 horz_o
 
     cells = 0;
     wcwidth_iter iter(in, strlen(in));
+    const truncation_markers markers(marker_color, restore_color);
 
     if (horz_offset)
     {
@@ -220,9 +248,9 @@ static int32 limit_cells(const char* in, int32 limit, int32& cells, int32 horz_o
 
         if (out)
         {
-            out->concat(ellipsis, ellipsis_len);
-            cells += ellipsis_cells;
-            for (skip = ellipsis_cells; skip > 0 && iter.next();)
+            out->concat(markers.left.c_str(), markers.left.length());
+            cells += markers.cells;
+            for (skip = markers.cells; skip > 0 && iter.next();)
             {
                 const int32 width = iter.character_wcwidth_onectrl();
                 if (width > 0)
@@ -238,7 +266,7 @@ static int32 limit_cells(const char* in, int32 limit, int32& cells, int32 horz_o
     const char* end_truncate = nullptr;
     int32 cells_truncate = 0;
     bool limited = false;
-    const int32 reserve = out ? ellipsis_cells : 0;
+    const int32 reserve = out ? markers.cells : 0;
     while (true)
     {
         end = iter.get_pointer();
@@ -267,10 +295,10 @@ static int32 limit_cells(const char* in, int32 limit, int32& cells, int32 horz_o
     if (out && (out->length() || limited))
     {
         out->concat(in, int32(end - in));
-        if (limited && cells + ellipsis_cells <= limit)
+        if (limited && cells + markers.cells <= limit)
         {
-            out->concat(ellipsis, ellipsis_len);
-            cells += ellipsis_cells;
+            out->concat(markers.right.c_str(), markers.right.length());
+            cells += markers.cells;
         }
         if (text_ptr)
             *text_ptr = out->c_str();
@@ -1944,7 +1972,8 @@ void textlist_impl::update_display()
 
                     int32 cell_len;
                     const char* item_text;
-                    const int32 char_len = limit_cells(get_item_text(i), item_spaces, cell_len, m_horz_offset * m_horz_item_enabled, &tmp, &item_text);
+                    const int32 char_len = limit_cells(get_item_text(i), item_spaces, cell_len, m_horz_offset * m_horz_item_enabled, &tmp, &item_text,
+                                                       ((i == m_index) ? m_color.selectdesc : m_color.desc).c_str(), maincolor.c_str());
                     line.concat(item_text, char_len);                   // main text
                     spaces -= cell_len;
 
@@ -1972,7 +2001,8 @@ void textlist_impl::update_display()
                             spaces -= min<int32>(col_padding, spaces);
 
                             const char* col_text = get_col_text(i, col);
-                            const int32 col_len = limit_cells(col_text ? col_text : "", spaces, cell_len, m_horz_offset * m_horz_column_enabled[col], &tmp, &col_text);
+                            const int32 col_len = limit_cells(col_text ? col_text : "", spaces, cell_len, m_horz_offset * m_horz_column_enabled[col], &tmp, &col_text,
+                                                           desc_color.c_str(), desc_color.c_str());
 
                             if (first_col)
                             {

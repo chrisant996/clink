@@ -54,7 +54,7 @@ int __stat_char (const char *filename, char match_type);
 
 } // extern "C"
 
-#define ELLIPSIS_LEN ellipsis_len
+#define ELLIPSIS_LEN 3
 
 
 

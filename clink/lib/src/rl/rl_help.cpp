@@ -1223,7 +1223,8 @@ static void pad_with_spaces(str_base& str, uint32 pad_to)
 //------------------------------------------------------------------------------
 static void append_key_macro(str_base& s, const char* macro, const int32 limit)
 {
-    const int32 limit_ellipsis = limit - ellipsis_cells;
+    const ellipsis_info e = get_ellipsis();
+    const int32 limit_ellipsis = limit - e.cells;
     size_t truncate_len = 0;
     int32 count = 0;
 
@@ -1242,7 +1243,7 @@ static void append_key_macro(str_base& s, const char* macro, const int32 limit)
     if (count > limit)
     {
         s.truncate(truncate_len);
-        s << ellipsis;
+        s << e.text;
     }
 }
 

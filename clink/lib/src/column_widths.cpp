@@ -30,7 +30,7 @@ int __stat_char(const char* filename, char match_type);
 #include <vector>
 #include <assert.h>
 
-#define ELLIPSIS_LEN ellipsis_len
+#define ELLIPSIS_LEN 3
 
 //------------------------------------------------------------------------------
 /* Information about filling a column.  */

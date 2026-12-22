@@ -83,7 +83,6 @@ const uint32 c_horz_scroll_indicator_chars = 1;
 #endif
 
 //------------------------------------------------------------------------------
-extern "C" int32 is_CJK_codepage(UINT cp);
 extern void end_task_manager();
 extern int32 g_prompt_redisplay;
 static uint32 s_defer_clear_lines = 0;
@@ -879,58 +878,9 @@ void display_manager::display()
     refresh_prompt_modmark();
 
 #ifdef TIB_TODO
-    // Is update needed?
-    forced_display |= (m_last_prompt_line_width < 0 ||
-                       !m_last_prompt_line.equals(prompt));
-    bool invalidate_display = forced_display;
-#endif
-
-// TODO-TIB: this is where the wrapping is handled for the last line.
-#ifdef TIB_TODO
-    // Calculate ending row and column, accounting for wrapping (including
-    // double width characters that don't fit).
-    bool force_wrap = false;
-    if (forced_display)
-    {
-        measure_columns mc(measure_columns::print);
-        mc.measure(prompt, true);
-        force_wrap = mc.get_force_wrap();
-        m_last_prompt_line_width = mc.get_column();
-        m_last_prompt_line_botlin = mc.get_line_count() - 1;
-
-// TODO-TIB: print everything up to but not including the last row; the last
-// row will be given to set_left_text().
-// TODO-TIB: use write_with_clear() and deal properly with force_wrap.
-        clink_write(prompt, mc.???());
-        m_pending_wrap = force_wrap;
-    }
-#endif
-
-#ifdef TIB_TODO
     // Optimization:  can skip updating the display if someone said it's already
     // updated, unless someone is forcing an update.
     const bool need_update = (!rl_display_fixed || forced_display || was_horz_scroll != m_horz_scroll || rl_point != m_last_point);
-#endif
-
-#ifdef TIB_TODO
-        // TODO-TIB: CJK issues -- this needs to happen inside tib itself to
-        // detect the actual left_text width.
-        if (is_CJK_codepage(GetConsoleOutputCP()) && /* g_prompt contains any EAA width codepoints */)
-        {
-            COORD cursor;
-            coalesce.flush();
-            if (term_active() && term_get_cursor_pos(cursor.X, cursor.Y) &&
-                m_last_prompt_line_width != cursor.X)
-            {
-                // TODO-TIB: this minus origin defines left_text width.
-                m_last_prompt_line_width = cursor.X;
-            }
-        }
-#endif
-
-#ifdef TIB_TODO
-        dbg_ignore_scope(snapshot, "display_readline");
-        m_last_prompt_line = prompt;
 #endif
 
 #ifdef TIB_TODO

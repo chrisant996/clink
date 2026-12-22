@@ -1,4 +1,4 @@
-// Copyright (c) 2022 Christopher Antos
+﻿// Copyright (c) 2022 Christopher Antos
 // License: http://opensource.org/licenses/MIT
 
 #include "pch.h"
@@ -17,15 +17,17 @@ extern "C" {
 };
 
 //------------------------------------------------------------------------------
-#ifdef USE_ASCII_ELLIPSIS
-const char* const ellipsis = "...";
-static_assert(ellipsis_len == 3, "Ellipsis length is inaccurate.");
-static_assert(ellipsis_cells == 3, "Ellipsis column width is inaccurate.");
-#else
-const char* const ellipsis = "\xe2\x80\xa6";
-static_assert(ellipsis_len == 3, "Ellipsis length is inaccurate.");
-static_assert(ellipsis_cells == 1, "Ellipsis column width is inaccurate.");
+// Returns the ellipsis to use when truncating.  When the Unicode ellipsis
+// character doesn't occupy exactly 1 cell (for example in some East Asian code
+// pages), this returns ".." instead.
+ellipsis_info get_ellipsis()
+{
+#ifndef USE_ASCII_ELLIPSIS
+    if (wcwidth(0x2026) == 1)
+        return { "\xe2\x80\xa6", 3, 1 };                                 // …
 #endif
+    return { "...", 3, 3 };
+}
 
 //------------------------------------------------------------------------------
 int32 ellipsify_to_callback(const char* in, int32 limit, int32 expand_ctrl, vstrlen_func_t callback)
@@ -50,6 +52,7 @@ int32 ellipsify(const char* in, int32 limit, str_base& out, bool expand_ctrl)
     int32 visible_len = 0;
     int32 truncate_visible = -1;
     int32 truncate_bytes = -1;
+    const ellipsis_info e = get_ellipsis();
 
     out.clear();
 
@@ -67,7 +70,7 @@ int32 ellipsify(const char* in, int32 limit, str_base& out, bool expand_ctrl)
             {
                 const int32 clen = (inner_iter.character_wcwidth_signed() < 0) ? (expand_ctrl ? 2 : 1) : inner_iter.character_wcwidth_signed();
                 assert(clen >= 0);
-                if (truncate_visible < 0 && visible_len + clen > limit - ellipsis_cells)
+                if (truncate_visible < 0 && visible_len + clen > limit - e.cells)
                 {
                     truncate_visible = visible_len;
                     truncate_bytes = int32(out.length());
@@ -76,14 +79,20 @@ int32 ellipsify(const char* in, int32 limit, str_base& out, bool expand_ctrl)
                 {
                     out.truncate(truncate_bytes);
                     visible_len = truncate_visible;
-#ifdef USE_ASCII_ELLIPSIS
-                    out.concat(ellipsis, min<int32>(ellipsis_len, max<int32>(0, limit - truncate_visible)));
-#else
-                    static_assert(ellipsis_cells == 1, "Ellipsis must be exactly 1 cell.");
-                    assert(cell_count(ellipsis) == 1);
-                    out.concat(ellipsis, ellipsis_len);
-#endif
-                    visible_len += cell_count(ellipsis);
+                    // Append as much of the ellipsis as fits.  An ASCII
+                    // ellipsis can be partially appended; otherwise the
+                    // ellipsis is appended only if all of it fits.
+                    const int32 avail = max<int32>(0, limit - truncate_visible);
+                    if (e.len == e.cells)
+                    {
+                        out.concat(e.text, min<int32>(e.len, avail));
+                        visible_len += min<int32>(e.cells, avail);
+                    }
+                    else if (e.cells <= avail)
+                    {
+                        out.concat(e.text, e.len);
+                        visible_len += e.cells;
+                    }
                     return visible_len;
                 }
                 visible_len += clen;
@@ -140,9 +149,10 @@ no_truncate:
         return total_cells;
     }
 
-    const size_t e_len = _ellipsis ? str_len(_ellipsis) : ellipsis_len;
-    const int32 e_cells = _ellipsis ? cell_count(_ellipsis) : ellipsis_cells;
-    const char* const e = _ellipsis ? _ellipsis : ellipsis;
+    const ellipsis_info default_ellipsis = get_ellipsis();
+    const size_t e_len = _ellipsis ? str_len(_ellipsis) : default_ellipsis.len;
+    const int32 e_cells = _ellipsis ? cell_count(_ellipsis) : default_ellipsis.cells;
+    const char* const e = _ellipsis ? _ellipsis : default_ellipsis.text;
 
     ecma48_state state;
     ecma48_iter iter(in, state);

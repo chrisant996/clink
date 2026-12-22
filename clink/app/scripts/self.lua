@@ -381,6 +381,9 @@ local function set_handler(match_word, word_index, line_state) -- luacheck: no u
                 if #value > 0 and not value:find("\x1b") then
                     local iter = unicode.iter(value)
                     local ellipsis = "…"
+                    if console.cellcount(ellipsis) ~= 1 then
+                        ellipsis = "..."
+                    end
                     local ellipsis_cells = console.cellcount(ellipsis)
                     local i = iter()
                     while i do
