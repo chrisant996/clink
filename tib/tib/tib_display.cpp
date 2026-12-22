@@ -1785,6 +1785,7 @@ bool display_manager::display_internal(display_lines& lines)
                 {
                     move_to_column(cursor, max_size.x - lines.m_right_text.width(), lines.m_inner_offset.x);
                     output(lines.m_right_text.c_str(), lines.m_right_text.length());
+                    cursor.x += lines.m_right_text.width();
                 }
             }
             else
