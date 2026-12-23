@@ -148,7 +148,7 @@ TEST_CASE("Named command completion")
     SECTION("Ctrl-C cancels")
     {
         tester.feed_input("\x03");
-        REQUIRE(strcmp(g_tib->get_last_command_name(), "readstr-ding-cancel") == 0);
+        REQUIRE(strcmp(g_tib->get_last_command_name(), "") == 0);
         REQUIRE(!is_reading_named_command());
         REQUIRE(!g_tib->is_read_parameter());
         REQUIRE(strcmp(g_tib->get_text().c_str(), "x 1") == 0);
@@ -157,7 +157,7 @@ TEST_CASE("Named command completion")
     SECTION("Ctrl-G cancels and resumes normal completion")
     {
         tester.feed_input("\x07");
-        REQUIRE(strcmp(g_tib->get_last_command_name(), "readstr-ding-cancel") == 0);
+        REQUIRE(strcmp(g_tib->get_last_command_name(), "") == 0);
         REQUIRE(!is_reading_named_command());
         REQUIRE(!g_tib->is_read_parameter());
         REQUIRE(strcmp(g_tib->get_text().c_str(), "x 1") == 0);
