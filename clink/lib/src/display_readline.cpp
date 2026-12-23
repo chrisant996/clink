@@ -835,10 +835,15 @@ void display_manager::display()
     const bool forced_display = s_force_redisplay;
     s_force_redisplay = false;
 
+    // The suggestion list must be redrawn when the display is forced or when
+    // the area below the input is erased.
+    bool clear_suggestion_list = forced_display;
+
     if (m_clear_to_end_of_screen_on_next_display)
     {
         m_clear_to_end_of_screen_on_next_display = false;
         clear_to_end_of_screen();
+        clear_suggestion_list = true;
     }
 
     assert(s_defer_clear_lines >= 0);
@@ -983,7 +988,8 @@ void display_manager::display()
 
     // Update the display.
 
-    const uint32 old_height = min<uint32>(_rl_screenheight, s_defer_erase_extra_lines + get_input_height());
+    const int32 old_input_height = get_input_height();
+    const uint32 old_height = min<uint32>(_rl_screenheight, s_defer_erase_extra_lines + old_input_height);
 
     {
         dbg_ignore_scope(snapshot, "display_readline");
@@ -992,7 +998,6 @@ void display_manager::display()
 
     // Erase lingering extra lines.  This handles when the number of lines
     // used by the prompt prefix shrinks (e.g. from 1 line to 0 lines).
-    bool clear_suggestion_list = false;
     if (s_defer_erase_extra_lines)
     {
         assert(forced_display);
@@ -1040,11 +1045,9 @@ void display_manager::display()
 
     if (is_suggestion_list_active(false/*even_if_hidden*/))
     {
-// TODO-TIB: figure out the correct conditions for clearing the existing
-// suggestion list area.
-#ifdef TIB_TODO
-        if (invalidate_display || old_botlin != _rl_vis_botlin)
-#endif
+        // The suggestion list is drawn below the input, so it must be redrawn
+        // when the input height changes.
+        if (get_input_height() != old_input_height)
             clear_suggestion_list = true;
         update_suggestion_list_display(clear_suggestion_list);
     }
@@ -1756,9 +1759,6 @@ void resize_readline_display(const char* prompt, const line_buffer& buffer, cons
 //------------------------------------------------------------------------------
 SHORT calc_max_y_scroll_pos(SHORT y)
 {
-// BUGBUG: while scrolled, continues drawing suggestion list, shows cursor in
-// wrong place, allows commands to run without scrolling back.
-
     // The input height includes the input hint row, if any.  The suggestion
     // list is drawn below the input.
     const int32 rows_below_cursor = get_input_height() - 1 - g_tib->get_relative_cursor().y;

@@ -1267,8 +1267,8 @@ void win_terminal_in::read_console(input_idle* callback, DWORD _timeout, bool pe
 
     // Hide the cursor unless we're accepting input so we don't have to see it
     // jump around as the screen's drawn.
-    const bool cursor_visibility = (m_cursor_visibility && !peek && _timeout > 0 && !is_locked_cursor());
-    cursor_scope _cs(cursor_visibility ? this : nullptr);
+    const bool show_cursor_while_waiting = (m_cursor_visibility && !peek && _timeout > 0 && !is_locked_cursor());
+    cursor_scope _cs(show_cursor_while_waiting ? this : nullptr);
 
     // Conhost restarts the cursor blink when writing to the console.  It
     // restarts hidden which means that if you type faster than the blink the
@@ -1277,7 +1277,12 @@ void win_terminal_in::read_console(input_idle* callback, DWORD _timeout, bool pe
     // visible (otherwise it isn't blinking in the first place) and if the
     // terminal isn't scrolled (setting the cursor position can accidentally
     // override the scroll position).
-    if (cursor_visibility && !is_scroll_mode())
+    //
+    // Setting the cursor position also makes conhost scroll the window to
+    // show the cursor, which is what scrolls back to the input line after a
+    // command that isn't a scroll command.
+    const bool refresh_cursor_position = (m_cursor_visibility && !peek && !is_scroll_mode());
+    if (refresh_cursor_position)
     {
         CONSOLE_SCREEN_BUFFER_INFO csbi = {};
         if (GetConsoleScreenBufferInfo(m_stdout, &csbi))
