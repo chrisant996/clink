@@ -866,8 +866,8 @@ void suggestionlist_impl::update_layout(bool refreshing_display)
 // Aligns the list with the inner input area.  Returns true if the columns
 // changed.
 //
-// Without a left border, the list starts in the leftmost column; otherwise it
-// starts at the left edge of the inner input area.  The list lines may extend
+// The list starts at the left edge of the inner input area, so it's indented
+// only when the input text isn't flush left.  The list lines may extend
 // to the right edge of the inner input area, limited by the max width
 // setting.  The scroll bar follows the list lines after a space, and may
 // extend into the right border's columns, but it must stay at least 1 column
@@ -877,7 +877,7 @@ bool suggestionlist_impl::update_columns()
     input_area_columns area;
     get_input_area_columns(area);
 
-    const int32 left = area.left_border ? area.left : 0;
+    const int32 left = area.left;
 
 #ifdef SHOW_VERT_SCROLLBARS
     const int32 screen_limit = area.screen_cols - 3; // Space, scroll bar, gap.

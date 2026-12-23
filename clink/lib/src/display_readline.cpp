@@ -954,10 +954,15 @@ void display_manager::display()
                 if (!in.empty())
                 {
                     // tib draws the line starting at the origin column, so
-                    // indent it to align with the inner input area.
-                    int32 left, limit;
-                    get_inner_input_columns(left, limit);
-                    const int32 indent = max<int32>(left - (max<int32>(g_tib->get_origin().x, 1) - 1), 0);
+                    // indent it to align with the inner input area.  The
+                    // line may extend to the right edge of the inner input
+                    // area, but not into the last column of the terminal.
+                    input_area_columns area;
+                    get_input_area_columns(area);
+                    const int32 origin_left = max<int32>(g_tib->get_origin().x, 1) - 1;
+                    const int32 indent = max<int32>(area.left - origin_left, 0);
+                    const int32 right = min<int32>(area.left + area.width, area.screen_cols - 1);
+                    const int32 limit = max<int32>(right - (origin_left + indent), 0);
 
                     str<> out;
                     const int32 width = ellipsify(in.c_str(), limit, out, false);
