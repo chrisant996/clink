@@ -1756,10 +1756,11 @@ void resize_readline_display(const char* prompt, const line_buffer& buffer, cons
 //------------------------------------------------------------------------------
 SHORT calc_max_y_scroll_pos(SHORT y)
 {
-// TODO-TIB: test to make sure this is accurate (might be off by 1 or 2-ish).
-// BUGBUG: s_ever_input_hint==false, is 1 too large.
-// BUGBUG: s_ever_input_hint==true, is 3 too large.
 // BUGBUG: while scrolled, continues drawing suggestion list, shows cursor in
 // wrong place, allows commands to run without scrolling back.
-    return y + (get_input_height() - g_tib->get_relative_cursor().y) + max<uint32>(s_ever_input_hint, get_suggestion_list_height());
+
+    // The input height includes the input hint row, if any.  The suggestion
+    // list is drawn below the input.
+    const int32 rows_below_cursor = get_input_height() - 1 - g_tib->get_relative_cursor().y;
+    return y + rows_below_cursor + get_suggestion_list_height();
 }

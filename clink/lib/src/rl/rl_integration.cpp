@@ -476,7 +476,8 @@ bool is_terminal_scrolled()
     // Consider the terminal to be scrolled if the prompt isn't fully visible
     // or the input line isn't fully visible.
     const DWORD top_y = csbi.dwCursorPosition.Y - get_relative_cursor_row();
-    const DWORD bot_y = top_y + (g_tib ? g_tib->get_extent().y : 0);
+    const int32 input_height = g_tib ? g_tib->get_extent().y : 0;
+    const DWORD bot_y = top_y + max<int32>(input_height - 1, 0);
     return csbi.srWindow.Top > top_y || csbi.srWindow.Bottom < bot_y;
 }
 
