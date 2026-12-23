@@ -867,8 +867,8 @@ force_reload_lua:
             g_track_loaded_files = true;
 #endif
             m_lua = new host_lua;
-            if (g_tib)
-                g_tib->set_border(nullptr);
+            clink_set_normal_border(nullptr);
+            clink_set_transient_border(nullptr);
         }
         if (!m_prompt_filter)
             m_prompt_filter = new prompt_filter(*m_lua);

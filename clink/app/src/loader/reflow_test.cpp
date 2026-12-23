@@ -1103,7 +1103,7 @@ static int32 run_dyn_steps(const std::vector<dyn_step>& steps, int32 height, con
         test_editor editor;
         progress("creating editor");
         editor.create(prompt.c_str(), nullptr, true, [border]() {
-            g_tib->set_border(border->has_border ? &border->def : nullptr);
+            clink_set_normal_border(border->has_border ? &border->def : nullptr);
         });
 
         dyn_driver driver;

@@ -25,6 +25,7 @@
 #include <lib/popup.h>
 #include <lib/cmd_tokenisers.h>
 #include <lib/history_list.h>
+#include <lib/display_readline.h>
 #include <lib/reclassify.h>
 #include <lib/recognizer.h>
 #include <lib/matches_lookaside.h>
@@ -1073,6 +1074,65 @@ bad_mode:
 }
 
 //------------------------------------------------------------------------------
+static bool set_border_from_table(lua_State* state, int32 index, bool transient)
+{
+    if (!lua_istable(state, index))
+    {
+        if (transient)
+            clink_set_transient_border(nullptr);
+        else
+            clink_set_normal_border(nullptr);
+        return false;
+    }
+
+    lua_pushvalue(state, index);
+    int pop_count = 1;
+
+    tib::border_definition b;
+
+    bool all_zero_width = true;
+    auto get_string_field = [&](const char* name, const char*& member)
+    {
+        ++pop_count;
+        lua_pushstring(state, name);
+        lua_rawget(state, 0 - pop_count);
+        const char* value = lua_tostring(state, -1);
+        const uint32 width = value ? cell_count(value, strlen(value)) : 0;
+        if (width && width <= 100)
+        {
+            member = value;
+            all_zero_width = false;
+        }
+        else
+        {
+            member = nullptr;
+        }
+    };
+
+    get_string_field("topleft", b.top_left);
+    get_string_field("top", b.top);
+    get_string_field("topright", b.top_right);
+    get_string_field("left", b.left);
+    get_string_field("right", b.right);
+    get_string_field("bottomleft", b.bottom_left);
+    get_string_field("bottom", b.bottom);
+    get_string_field("bottomright", b.bottom_right);
+    get_string_field("left2", b.left_2);
+    get_string_field("right2", b.right_2);
+
+    // b contains borrowed strings from the Lua stack; must finish using b
+    // before calling lua_pop.
+    const tib::border_definition* border = all_zero_width ? nullptr : &b;
+    if (transient)
+        clink_set_transient_border(border);
+    else
+        clink_set_normal_border(border);
+
+    lua_pop(state, pop_count);
+    return true;
+}
+
+//------------------------------------------------------------------------------
 /// -name:  clink.setborder
 /// -ver:   1.99.5
 /// Sets a border around the input line.
@@ -1110,65 +1170,75 @@ bad_mode:
 /// -show:  end
 static int32 set_border(lua_State* state)
 {
-    assert(g_tib);
-    if (!g_tib)
-        return 0;
+    set_border_from_table(state, 1, false/*transient*/);
+    return 0;
+}
 
-    if (lua_istable(state, 1))
+//------------------------------------------------------------------------------
+/// -name:  clink.settransientborder
+/// -ver:   1.99.5
+/// Sets a border around the input line during transient prompts.
+///
+/// TODO: document the capabilities.
+/// -show:  local left_margin  = "      "
+/// -show:  local right_margin = "  "
+/// -show:  local padding      = " "
+/// -show:
+/// -show:  local rounded_border = {
+/// -show:      topleft     = left_margin..unicode.char(0x256d),
+/// -show:      top         =              unicode.char(0x2500),
+/// -show:      topright    =              unicode.char(0x256e)..right_margin,
+/// -show:
+/// -show:      left        = left_margin..unicode.char(0x2502)..padding,
+/// -show:      right       =     padding..unicode.char(0x2502)..right_margin,
+/// -show:
+/// -show:      bottomleft  = left_margin..unicode.char(0x2570),
+/// -show:      bottom      =              unicode.char(0x2500),
+/// -show:      bottomright =              unicode.char(0x256f)..right_margin,
+/// -show:  }
+/// -show:
+/// -show:  local p = clink.promptfilter()
+/// -show:
+/// -show:  function p:filter()
+/// -show:      -- Apply a border.
+/// -show:      clink.setborder(rounded_border)
+/// -show:      return os.getcwd().."> "
+/// -show:  end
+/// -show:
+/// -show:  function p:transientfilter()
+/// -show:      -- No border for transient prompt.
+/// -show:      clink.settransientborder(nil)
+/// -show:      return "> "
+/// -show:  end
+static int32 set_transient_border(lua_State* state)
+{
+    set_border_from_table(state, 1, true/*transient*/);
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+static void push_border_table(lua_State* state, const tib::border_definition& b)
+{
+    lua_createtable(state, 0, 10);
+
+    auto set_string_field = [&](const char* name, const char* value)
     {
-        lua_pushvalue(state, 1);
-        int pop_count = 1;
+        lua_pushstring(state, name);
+        lua_pushstring(state, value);
+        lua_rawset(state, -3);
+    };
 
-        tib::border_definition b;
+    set_string_field("topleft", b.top_left);
+    set_string_field("top", b.top);
+    set_string_field("topright", b.top_right);
+    set_string_field("left", b.left);
+    set_string_field("right", b.right);
+    set_string_field("bottomleft", b.bottom_left);
+    set_string_field("bottom", b.bottom);
+    set_string_field("bottomright", b.bottom_right);
 
-        bool all_zero_width = true;
-        auto get_string_field = [&](const char* name, const char*& member)
-        {
-            ++pop_count;
-            lua_pushstring(state, name);
-            lua_rawget(state, 0 - pop_count);
-            const char* value = lua_tostring(state, -1);
-            const uint32 width = value ? cell_count(value, strlen(value)) : 0;
-            if (width && width <= 100)
-            {
-                member = value;
-                all_zero_width = false;
-            }
-            else
-            {
-                member = nullptr;
-            }
-        };
-
-        get_string_field("topleft", b.top_left);
-        get_string_field("top", b.top);
-        get_string_field("topright", b.top_right);
-        get_string_field("left", b.left);
-        get_string_field("right", b.right);
-        get_string_field("bottomleft", b.bottom_left);
-        get_string_field("bottom", b.bottom);
-        get_string_field("bottomright", b.bottom_right);
-        get_string_field("left2", b.left_2);
-        get_string_field("right2", b.right_2);
-
-        // b contains borrowed strings from the Lua stack; must finish using b
-        // before calling lua_pop.
-        if (!all_zero_width)
-            g_tib->set_border(&b);
-
-        lua_pop(state, pop_count);
-
-        if (all_zero_width)
-            goto clear_border;
-    }
-    else
-    {
-clear_border:
-        g_tib->set_border(nullptr);
-    }
-
-    lua_pushboolean(state, true);
-    return 1;
+    set_string_field("left2", b.left_2);
+    set_string_field("right2", b.right_2);
 }
 
 //------------------------------------------------------------------------------
@@ -1181,35 +1251,29 @@ clear_border:
 /// TODO: document the capabilities.
 static int32 get_border(lua_State* state)
 {
-    assert(g_tib);
-    if (!g_tib)
-        return 0;
-
-    const auto b = g_tib->get_border();
+    const auto b = clink_get_normal_border();
     if (!b)
         return 0;
 
-    lua_createtable(state, 0, 10);
+    push_border_table(state, *b);
+    return 1;
+}
 
-    auto set_string_field = [&](const char* name, const char* value)
-    {
-        lua_pushstring(state, name);
-        lua_pushstring(state, value);
-        lua_rawset(state, -3);
-    };
+//------------------------------------------------------------------------------
+/// -name:  clink.gettransientborder
+/// -ver:   1.99.5
+/// -ret:   table | nil
+/// Gets the current border for transient prompts, if any.  Returns a table
+/// describing the current border, or nil if there is no border.
+///
+/// TODO: document the capabilities.
+static int32 get_transient_border(lua_State* state)
+{
+    const auto b = clink_get_transient_border();
+    if (!b)
+        return 0;
 
-    set_string_field("topleft", b->top_left);
-    set_string_field("top", b->top);
-    set_string_field("topright", b->top_right);
-    set_string_field("left", b->left);
-    set_string_field("right", b->right);
-    set_string_field("bottomleft", b->bottom_left);
-    set_string_field("bottom", b->bottom);
-    set_string_field("bottomright", b->bottom_right);
-
-    set_string_field("left2", b->left_2);
-    set_string_field("right2", b->right_2);
-
+    push_border_table(state, *b);
     return 1;
 }
 
@@ -1555,7 +1619,9 @@ void clink_lua_initialise(lua_state& lua, bool lua_interpreter)
         { 0,    "recognizecommand",       &api_recognize_command },
         { 1,    "opensessionstream",      &open_session_stream },
         { 0,    "setborder",              &set_border },
+        { 0,    "settransientborder",     &set_transient_border },
         { 0,    "getborder",              &get_border },
+        { 0,    "gettransientborder",     &get_transient_border },
         // Backward compatibility with the Clink 0.4.8 API.  Clink 1.0.0a1 had
         // moved these APIs away from "clink.", but backward compatibility
         // requires them here as well.

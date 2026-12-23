@@ -92,6 +92,8 @@ static bool s_force_redisplay = false;
 static bool s_ever_input_hint = false;
 static bool s_transient_prompt_context = false;
 static bool s_displayed = false;
+static bool s_apply_border_definition[2] = {}; // normal, transient
+static std::unique_ptr<tib::owned_border_definition> s_border_definition[2]; // normal, transient
 bool g_display_manager_no_comment_row = false;
 
 //------------------------------------------------------------------------------
@@ -626,9 +628,33 @@ void init_rl_terminal_thunks()
 
 
 //------------------------------------------------------------------------------
-transient_prompt_context::transient_prompt_context(bool is_transient)
-: m_rollback(s_transient_prompt_context, is_transient)
+transient_prompt_context::transient_prompt_context(const bool is_transient)
 {
+    m_was_transient = s_transient_prompt_context;
+    m_switching = (is_transient != m_was_transient);
+    s_transient_prompt_context = is_transient;
+    maybe_apply_border();
+}
+
+//------------------------------------------------------------------------------
+transient_prompt_context::~transient_prompt_context()
+{
+    s_transient_prompt_context = m_was_transient;
+    maybe_apply_border();
+}
+
+//------------------------------------------------------------------------------
+void transient_prompt_context::maybe_apply_border()
+{
+    // Apply the border to g_tib if switching between normal and transient,
+    // or if the corresponding border for the current prompt context changed
+    // since last time.
+    const bool is_transient = s_transient_prompt_context;
+    if (m_switching || s_apply_border_definition[is_transient])
+    {
+        g_tib->set_border(s_border_definition[is_transient].get());
+        s_apply_border_definition[is_transient] = false;
+    }
 }
 
 
@@ -1768,4 +1794,42 @@ SHORT calc_max_y_scroll_pos(SHORT y)
     // list is drawn below the input.
     const int32 rows_below_cursor = get_input_height() - 1 - g_tib->get_relative_cursor().y;
     return y + rows_below_cursor + get_suggestion_list_height();
+}
+
+//------------------------------------------------------------------------------
+void clink_set_normal_border(const tib::border_definition* b)
+{
+    s_apply_border_definition[false] = true;
+    if (!b)
+        s_border_definition[false] = nullptr;
+    else
+        s_border_definition[false] = std::make_unique<tib::owned_border_definition>(*b);
+
+    if (g_tib && !s_transient_prompt_context)
+        g_tib->set_border(s_border_definition[false].get());
+}
+
+//------------------------------------------------------------------------------
+const tib::border_definition* clink_get_normal_border()
+{
+    return s_border_definition[false].get();
+}
+
+//------------------------------------------------------------------------------
+void clink_set_transient_border(const tib::border_definition* b)
+{
+    s_apply_border_definition[true] = true;
+    if (!b)
+        s_border_definition[true] = nullptr;
+    else
+        s_border_definition[true] = std::make_unique<tib::owned_border_definition>(*b);
+
+    if (g_tib && s_transient_prompt_context)
+        g_tib->set_border(s_border_definition[true].get());
+}
+
+//------------------------------------------------------------------------------
+const tib::border_definition* clink_get_transient_border()
+{
+    return s_border_definition[true].get();
 }

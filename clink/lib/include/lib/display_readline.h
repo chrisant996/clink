@@ -7,6 +7,8 @@
 class line_buffer;
 typedef struct _history_expansion history_expansion;
 
+namespace tib { struct border_definition; }
+
 void fixup_prompt(str_moveable& prompt);
 void fixup_rprompt(str_moveable& rprompt);
 bool has_modmark();
@@ -135,12 +137,21 @@ void terminal_fflush_thunk(FILE* stream);
 void init_rl_terminal_thunks();
 
 //------------------------------------------------------------------------------
+void clink_set_normal_border(const tib::border_definition* b);
+const tib::border_definition* clink_get_normal_border();
+void clink_set_transient_border(const tib::border_definition* b);
+const tib::border_definition* clink_get_transient_border();
+
+//------------------------------------------------------------------------------
 // Transient prompt context.
 class transient_prompt_context
 {
 public:
                     transient_prompt_context(bool is_transient);
-                    ~transient_prompt_context() = default;
+                    ~transient_prompt_context();
 private:
-    rollback<bool>  m_rollback;
+    void            maybe_apply_border();
+private:
+    bool            m_was_transient;
+    bool            m_switching;
 };

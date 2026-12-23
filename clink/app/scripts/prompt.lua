@@ -25,7 +25,9 @@ local active_clinkprompt = ""           -- Currently active .clinkprompt module,
 local clinkprompt_exports = nil         -- Export table from active .clinkprompt module (may be nil).
 local clinkprompt_module = ""           -- Lowercase copy of active_clinkprompt, for module comparisons.
 local clinkprompt_dependson = {}        -- Index of clinkprompt module(s) the current module depends on (e.g. "flexprompt").
-local old_border = nil                  -- Remembered border, restored when a customprompt is deactivated.
+local has_old_borders = nil             -- Has remembered borders.
+local old_normal_border = nil           -- Remembered border, restored when a customprompt is deactivated.
+local old_transient_border = nil        -- Remembered border, restored when a customprompt is deactivated.
 -- luacheck: pop
 
 --------------------------------------------------------------------------------
@@ -512,6 +514,7 @@ function clink._internal._activate_clinkprompt_module(module)
     clinkprompt_module = clink.lower(new_clinkprompt)
     clinkprompt_dependson = {}
 
+    -- Load the new clinkprompt module.
     if new_clinkprompt ~= "" then
         local file = clink.getprompts(new_clinkprompt)
         if not file then
@@ -527,14 +530,32 @@ function clink._internal._activate_clinkprompt_module(module)
         end
     end
 
+    -- Run ondeactivate export from the old module.
     if old_clinkprompt_exports then
         if type(old_clinkprompt_exports.ondeactivate) == "function" then
             old_clinkprompt_exports.ondeactivate()
-            clink.setborder(old_border)
-            old_border = nil
         end
     end
 
+    -- Restore the old borders.
+    if has_old_borders then
+        clink.setborder(old_normal_border)
+        clink.settransientborder(old_transient_border)
+        has_old_borders = nil
+    end
+
+    -- Init new borders.
+    if new_clinkprompt ~= "" then
+        -- Remember the old borders.
+        old_normal_border = clink.getborder()
+        old_transient_border = clink.gettransientborder()
+        has_old_borders = true
+        -- Clear borders; each module starts fresh.
+        clink.setborder()
+        clink.settransientborder()
+    end
+
+    -- Handle dependencies and run onactivate export from the new module.
     if type(ret) == "table" then
         clinkprompt_exports = ret
         if type(ret.dependson) == "string" then
@@ -542,8 +563,6 @@ function clink._internal._activate_clinkprompt_module(module)
                 clinkprompt_dependson[clink.lower(path.getbasename(n))] = true
             end
         end
-        old_border = clink.getborder()      -- Remember border, if any.
-        clink.setborder()                   -- Clear border; each prompt starts fresh.
         if type(ret.onactivate) == "function" then
             ret.onactivate()
         end
