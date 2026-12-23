@@ -326,11 +326,7 @@ project("tib")
 --------------------------------------------------------------------------------
 -- tib's own test and example programs, built the same way as in the standalone
 -- tib repo:  tib's own host and wcwidth, Unicode, and no TIB_CONFIG_H.
---
--- They are excluded from the solution build.  To build one on demand, build
--- its project file, e.g. `bld /sln tib_test.vcxproj`.
 project("tib_test")
-    excludefrombuild("On")
     language("c++")
     kind("consoleapp")
     targetname("tib_test")
@@ -350,7 +346,6 @@ project("tib_test")
     files("tib/test/test.rc")
 
 project("tib_example")
-    excludefrombuild("On")
     language("c++")
     kind("consoleapp")
     targetname("tib_example")
