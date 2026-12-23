@@ -8,6 +8,7 @@
 
 #### Changed
 
+- Replaced the [Readline library](https://tiswww.case.edu/php/chet/readline/rltop.html) with [terminal-input-box](https://github.com/chrisant996/terminal-input-box).  Full functional compatibility is retained, apart from fixing a bunch of bugs and adding some capabilities, but the internal architecture and implementation are very different from Readline.
 - Removed the `terminal.east_asian_ambiguous` setting; replaced with automatic detection and measurement using an alternate console buffer.  This is far more reliable and accurate.  If you encounter a garbled display, [open an issue in the Clink repo](https://github.com/chrisant996/clink/issues).  If Clink detects width measurement problems, it will fall back to ASCII characters for popup list borders.
 
 #### Fixed
