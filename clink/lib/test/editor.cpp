@@ -15,6 +15,8 @@
 
 //------------------------------------------------------------------------------
 #define CTRL_A "\x01"
+#define CTRL_E "\x05"
+#define CTRL_F "\x06"
 #define CTRL_N "\x0e"
 #define CTRL_O "\x0f"
 #define CTRL_P "\x10"
@@ -401,6 +403,121 @@ TEST_CASE("operate and get next replay")
     REQUIRE(g_tib->get_text().empty());
     REQUIRE(list->get_index() == list->length());
     REQUIRE(list->length() == 3);
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("history preserve point")
+{
+    std::unique_ptr<history_list> owned_history;
+    if (!history_list::get())
+        owned_history = std::make_unique<history_list>();
+
+    line_editor_tester tester;
+    line_editor* editor = tester.get_editor();
+    REQUIRE(editor->update());
+
+    // Set after constructing the tester, because constructing rl_module
+    // restores the initial values of config variables.
+    const int32 old_preserve_point = _rl_history_preserve_point;
+    _rl_history_preserve_point = 1;
+    _rl_history_saved_point = -1;
+    MAKE_CLEANUP([old_preserve_point]() {
+        _rl_history_preserve_point = old_preserve_point;
+        _rl_history_saved_point = -1;
+        clear_history();
+    });
+
+    clear_history();
+    history_list* list = history_list::get();
+    list->add_history("one");
+    list->add_history("two");
+    list->add_history("three");
+    list->reset_cursor();
+
+    const auto accept_line = [editor]() {
+        auto binding = g_tib->lookup_keyseq(tib::live_bindings, "\r");
+        REQUIRE(binding.is_func_name("accept-line"));
+        REQUIRE(g_tib->dispatch(binding.sequence, binding.key, &binding.binding_target, &binding) == 0);
+        REQUIRE(g_tib->is_done());
+        str<> line;
+        REQUIRE(editor->get_line(line));
+    };
+
+    SECTION("disabled")
+    {
+        _rl_history_preserve_point = 0;
+        tester.feed_input("abcdef" CTRL_A CTRL_F CTRL_P);
+        REQUIRE(g_tib->get_text() == "three");
+        REQUIRE(g_tib->get_caret() == g_tib->get_length());
+    }
+
+    SECTION("navigate")
+    {
+        tester.feed_input("abcdef" CTRL_A CTRL_F CTRL_P);
+        REQUIRE(g_tib->get_text() == "three");
+        REQUIRE(g_tib->get_caret() == 1);
+
+        // The target column persists, even after moving the caret.
+        tester.feed_input(CTRL_E CTRL_P);
+        REQUIRE(g_tib->get_text() == "two");
+        REQUIRE(g_tib->get_caret() == 1);
+
+        tester.feed_input(CTRL_N);
+        REQUIRE(g_tib->get_text() == "three");
+        REQUIRE(g_tib->get_caret() == 1);
+
+        // The new input line at the end of history puts the caret at the end.
+        tester.feed_input(CTRL_N);
+        REQUIRE(g_tib->get_text() == "abcdef");
+        REQUIRE(g_tib->get_caret() == g_tib->get_length());
+    }
+
+    SECTION("clamp")
+    {
+        tester.feed_input("abcdef" CTRL_A CTRL_F CTRL_F CTRL_F CTRL_F CTRL_P);
+        REQUIRE(g_tib->get_text() == "three");
+        REQUIRE(g_tib->get_caret() == 4);
+
+        tester.feed_input(CTRL_P);
+        REQUIRE(g_tib->get_text() == "two");
+        REQUIRE(g_tib->get_caret() == g_tib->get_length());
+    }
+
+    SECTION("at end")
+    {
+        tester.feed_input("abcdef" CTRL_P);
+        REQUIRE(g_tib->get_text() == "three");
+        REQUIRE(g_tib->get_caret() == g_tib->get_length());
+    }
+
+    SECTION("accept saves point")
+    {
+        tester.feed_input(CTRL_P CTRL_A CTRL_F CTRL_F);
+        REQUIRE(g_tib->get_text() == "three");
+        REQUIRE(g_tib->get_caret() == 2);
+        accept_line();
+
+        REQUIRE(editor->update());
+        list->reset_cursor();
+        REQUIRE(g_tib->get_text().empty());
+        tester.feed_input(CTRL_P);
+        REQUIRE(g_tib->get_text() == "three");
+        REQUIRE(g_tib->get_caret() == 2);
+    }
+
+    SECTION("accept at end")
+    {
+        tester.feed_input("abc" CTRL_A CTRL_F CTRL_P);
+        REQUIRE(g_tib->get_caret() == 1);
+        tester.feed_input(CTRL_E);
+        accept_line();
+
+        REQUIRE(editor->update());
+        list->reset_cursor();
+        tester.feed_input(CTRL_P);
+        REQUIRE(g_tib->get_text() == "three");
+        REQUIRE(g_tib->get_caret() == g_tib->get_length());
+    }
 }
 
 //------------------------------------------------------------------------------

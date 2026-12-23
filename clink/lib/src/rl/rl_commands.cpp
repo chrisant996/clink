@@ -530,10 +530,11 @@ int32_t clink_accept_line(tib::editor_context& ctx, int32_t key, const char* nam
 {
     ctx.set_mark_active(false);
 
-#ifdef TIB_TODO
     if (_rl_history_preserve_point)
-        _rl_history_saved_point = (rl_point == rl_end) ? -1 : rl_point;
-#endif
+    {
+        const tib::textpos_t caret = ctx.get_caret();
+        _rl_history_saved_point = (caret == ctx.get_length()) ? -1 : int32(caret);
+    }
 
     ctx.set_done();
 
@@ -1370,15 +1371,14 @@ static int32_t navigate_history_internal(tib::editor_context& ctx, int32_t count
     assert(g_tib.get() == &ctx);
     replace_from_history(new_index);
 
+    // The saved point applies to history entries, but not to the new input
+    // line at the end of history.
     tib::textpos_t caret;
-    if (_rl_history_preserve_point && _rl_history_saved_point >= 0)
+    if (_rl_history_preserve_point && _rl_history_saved_point >= 0 && new_index < list->length())
         caret = _rl_history_saved_point;
     else
         caret = ctx.get_length();
     ctx.set_caret(min<tib::textpos_t>(caret, ctx.get_length()));
-
-    if (_rl_history_preserve_point && _rl_history_saved_point >= 0)
-        ctx.set_caret(min<int32>(_rl_history_saved_point, int32(ctx.get_length())));
     // TODO-VI: Readline sets the caret to the beginning in vi command mode?
 
     // TODO-VI: Readline doesn't set the mark in vi mode?
