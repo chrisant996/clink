@@ -111,6 +111,7 @@ public:
     virtual bool        on_dispatch(tib::editor_context& ctx, const char* name) override;
     virtual void        on_dispatched(tib::editor_context& ctx, const char* name) override;
     virtual void        on_cursor_emphasis(tib::editor_context& ctx, bool& emphasize) override;
+    virtual void        on_input_changing(tib::editor_context& ctx, tib::input_change change) override;
 
     // key_tester
     virtual bool        is_bound(const char* seq, int32 len) override;

@@ -2941,10 +2941,8 @@ void rl_module::on_begin_line(const context& context)
     if (!s_message_color)
         s_message_color = "\x1b[m";
 
-#ifdef TIB_TODO
     // Apply the remembered history position from the previous command, if any.
     restore_sticky_search_position();
-#endif
 
     m_done = m_has_pending_line;
     m_eof = false;
@@ -3162,13 +3160,6 @@ rl_module::dispatch_status rl_module::run_dispatch(const context& context, Fn&& 
 
     clear_pending_lastfunc();
     reset_command_states();
-
-    // The history search position gets invalidated as soon as a non-
-    // history search command is used.  So to make sticky search work
-    // properly for history searches it's necessary to capture it on each
-    // input, so that by the time rl_newline() is invoked the most recent
-    // history search position has been cached.
-    capture_sticky_search_position();
 
     fn();
 

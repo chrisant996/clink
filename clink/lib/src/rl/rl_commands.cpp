@@ -1359,6 +1359,7 @@ static int32_t navigate_history_internal(tib::editor_context& ctx, int32_t count
 
     const int32 old_index = list->get_index();
     const bool use_current = count < 0 && history_prev_use_curr;
+    history_prev_use_curr = 0;
     const auto requested = old_index + count + (use_current ? 1 : 0);
     const auto new_index = int32(max(0, min(list->length(), requested)));
     if (new_index == old_index && !use_current)

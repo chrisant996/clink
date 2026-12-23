@@ -29,26 +29,22 @@ static setting_bool g_sticky_search(
 //------------------------------------------------------------------------------
 static bool s_suppress_sticky_history_pos = false; // Temporarily disables sticky history position for operate-and-get-next command.
 static int32 s_init_history_pos = -1;   // Sticky history position from previous edit line.
-static int32 s_history_search_pos = -1; // Most recent history search position during current edit line.
 
 //------------------------------------------------------------------------------
 void save_sticky_search_position()
 {
-    // When 'sticky' mode is enabled, remember the history position for the next
-    // input line prompt.
+    // When 'sticky' mode is enabled, remember the history position for the
+    // next input line prompt.
     if (g_sticky_search.get() && !s_suppress_sticky_history_pos)
     {
-        // Favor current history position unless at the end, else favor history
-        // search position.  If the search position is invalid or the input line
-        // doesn't match the search position, then it works out ok because the
-        // search position gets ignored.
+        // Use the current history position unless at the end.  History
+        // searches move the history position to the found entry.  If the
+        // input line doesn't match the history position, then it works out
+        // ok because the history position gets ignored.
         history_list* list = history_list::get();
         const auto history_pos = list->get_index();
-        const auto history_length = list->length();
-        if (history_pos >= 0 && history_pos < history_length)
+        if (history_pos >= 0 && history_pos < list->length())
             s_init_history_pos = history_pos;
-        else if (s_history_search_pos >= 0 && s_history_search_pos < history_length)
-            s_init_history_pos = s_history_search_pos;
         history_prev_use_curr = 1;
     }
     else
@@ -56,22 +52,6 @@ void save_sticky_search_position()
         s_suppress_sticky_history_pos = false;
         clear_sticky_search_position();
     }
-}
-
-//------------------------------------------------------------------------------
-void capture_sticky_search_position()
-{
-    // Temporarily capture the search position (e.g. on each input), so that
-    // by the time rl_newline() is invoked the most recent history search
-    // position has been cached.
-#ifdef TIB_TODO
-    int32 pos = rl_get_history_search_pos();
-#else
-// BUGBUG: AI missed porting the rl_get_history_search_pos() behavior.
-    int32 pos = 0;
-#endif
-    if (pos >= 0)
-        s_history_search_pos = pos;
 }
 
 //------------------------------------------------------------------------------
@@ -84,8 +64,6 @@ void restore_sticky_search_position()
         list->set_index(s_init_history_pos);
         history_prev_use_curr = 1;
     }
-
-    s_history_search_pos = -1;
 }
 
 //------------------------------------------------------------------------------
@@ -99,6 +77,24 @@ void clear_sticky_search_position()
 {
     s_init_history_pos = -1;
     history_prev_use_curr = 0;
+}
+
+//------------------------------------------------------------------------------
+void clear_sticky_search_position_on_edit(bool line_was_empty)
+{
+    // Reset the history position for the next input line prompt, upon any
+    // change to the input line.
+    if (!has_sticky_search_position())
+        return;
+
+    clear_sticky_search_position();
+    if (line_was_empty)
+    {
+        history_list* list = history_list::get();
+        assert(list->get_live_index() == list->length());
+        assert(!list->get_saved_entry());
+        list->reset_cursor();
+    }
 }
 
 //------------------------------------------------------------------------------

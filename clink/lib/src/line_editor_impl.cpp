@@ -20,6 +20,7 @@
 #include "recognizer.h"
 #include "hinter.h"
 #include "history_list.h"
+#include "sticky_search.h"
 #include "rl/rl_vi_mode.h"
 
 #ifdef DEBUG
@@ -1124,6 +1125,18 @@ void line_editor_impl::on_cursor_emphasis(tib::editor_context& ctx, bool& emphas
         // emphasis decision per VI mode.
         emphasis |= (is_vi_editing_mode() && (get_vi_keymap() == vi_keymap::command));
     }
+}
+
+//------------------------------------------------------------------------------
+void line_editor_impl::on_input_changing(tib::editor_context& ctx, tib::input_change change)
+{
+    if (&ctx != g_tib.get())
+        return;
+
+    // Replacing the input line from history doesn't reset the sticky search
+    // position, but editing the input line does.
+    if (change == tib::input_change::edit)
+        clear_sticky_search_position_on_edit(!ctx.get_length());
 }
 
 //------------------------------------------------------------------------------
