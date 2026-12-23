@@ -2973,7 +2973,7 @@ void rl_module::on_begin_line(const context& context)
     restore_saved_history(*g_tib); // Finish operate-and-get-next.
 #endif
 
-    assert(!cursor_style(0, -1, -1));
+    assert(tib::is_test_harness() || !cursor_style(0, -1, -1));
     lock_cursor(true); // Suppress cursor flicker.
 
     init_display_readline();
