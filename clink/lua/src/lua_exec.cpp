@@ -171,6 +171,42 @@ static char* next_line(char* str)
 }
 
 //------------------------------------------------------------------------------
+static HANDLE open_nul(DWORD access)
+{
+    SECURITY_ATTRIBUTES sa = { sizeof(sa), nullptr, TRUE };
+    HANDLE h = CreateFileW(L"NUL", access, FILE_SHARE_READ|FILE_SHARE_WRITE, &sa,
+        OPEN_EXISTING, 0, nullptr);
+    return (h == INVALID_HANDLE_VALUE) ? nullptr : h;
+}
+
+//------------------------------------------------------------------------------
+static void close_handle(HANDLE& h)
+{
+    if (h)
+    {
+        CloseHandle(h);
+        h = nullptr;
+    }
+}
+
+//------------------------------------------------------------------------------
+// Gets the full path to the command processor:  %COMSPEC% if it's set,
+// otherwise cmd.exe in the system directory.
+static bool get_cmd_exe(wchar_t* out, DWORD max_count)
+{
+    DWORD len = GetEnvironmentVariableW(L"COMSPEC", out, max_count);
+    if (len && len < max_count)
+        return true;
+
+    static const wchar_t c_cmd_exe[] = L"\\cmd.exe";
+    len = GetSystemDirectoryW(out, max_count);
+    if (!len || len + _countof(c_cmd_exe) > max_count)
+        return false;
+    wcscpy_s(out + len, max_count - len, c_cmd_exe);
+    return true;
+}
+
+//------------------------------------------------------------------------------
 int32 lua_execute(lua_State* state)
 {
     static const DWORD process_flags = NORMAL_PRIORITY_CLASS|CREATE_NO_WINDOW|CREATE_SUSPENDED;
@@ -178,10 +214,10 @@ int32 lua_execute(lua_State* state)
     const char* cmd;
     int32 arg_count;
     BOOL ok;
-    STARTUPINFO si = { sizeof(si) };
+    STARTUPINFOW si = { sizeof(si) };
     pipe_t pipe_stdout;
-    pipe_t pipe_stderr;
-    pipe_t pipe_stdin;
+    HANDLE std_err;
+    HANDLE std_in;
     exec_state_t exec_state;
     DWORD proc_ret;
     HANDLE thread;
@@ -212,68 +248,95 @@ int32 lua_execute(lua_State* state)
         return 0;
     }
 
-    // Create pipes to redirect std* streams.
-    create_pipe(WriteHandleInheritable, &pipe_stdout);
-    create_pipe(WriteHandleInheritable, &pipe_stderr);
-    create_pipe(ReadHandleInheritable, &pipe_stdin);
+    // Create a pipe to capture stdout.  Stdin and stderr are NUL, so that the
+    // process won't hang if it tries to read stdin or write stderr.
+    ok = create_pipe(WriteHandleInheritable, &pipe_stdout);
+    std_err = open_nul(GENERIC_WRITE);
+    std_in = open_nul(GENERIC_READ);
+    if (!ok || !std_err || !std_in)
+    {
+        destroy_pipe(&pipe_stdout);
+        close_handle(std_err);
+        close_handle(std_in);
+        CloseHandle(exec_state.job);
+        return 0;
+    }
 
     // Launch the process.
-    si.hStdError = pipe_stderr.write;
+    si.hStdError = std_err;
     si.hStdOutput = pipe_stdout.write;
-    si.hStdInput = pipe_stdin.read;
+    si.hStdInput = std_in;
     si.dwFlags = STARTF_USESTDHANDLES;
 
-    ok = CreateProcess(nullptr, (char*)cmd, nullptr, nullptr, TRUE, process_flags, NULL,
+    wstr<> wcmd;
+    to_utf16(wcmd, cmd);
+    ok = CreateProcessW(nullptr, wcmd.data(), nullptr, nullptr, TRUE, process_flags, NULL,
         nullptr, &si, &exec_state.pi
     );
     if (ok == FALSE)
     {
         // Did it fail because the executable wasn't found? Maybe it's a batch
         // file? Best try running through the command processor.
-        if (GetLastError() == ERROR_FILE_NOT_FOUND)
+        wchar_t cmd_exe[MAX_PATH + 1];
+        if (GetLastError() == ERROR_FILE_NOT_FOUND &&
+            get_cmd_exe(cmd_exe, _countof(cmd_exe)))
         {
-            str<MAX_PATH> buffer;
-            buffer << "cmd.exe /c " << cmd;
-            ok = CreateProcess(nullptr, buffer.data(), nullptr, nullptr, TRUE,
+            wstr<> buffer;
+            buffer << L"\"" << cmd_exe << L"\" /c ";
+            to_utf16(buffer, cmd);
+            ok = CreateProcessW(cmd_exe, buffer.data(), nullptr, nullptr, TRUE,
                 process_flags, nullptr, nullptr, &si, &exec_state.pi);
         }
 
         if (ok == FALSE)
         {
             destroy_pipe(&pipe_stdout);
-            destroy_pipe(&pipe_stderr);
-            destroy_pipe(&pipe_stdin);
+            close_handle(std_err);
+            close_handle(std_in);
             CloseHandle(exec_state.job);
             return 0;
         }
     }
 
     // The process was created suspended, so that it's in the job before it
-    // can start any child processes.
-    AssignProcessToJobObject(exec_state.job, exec_state.pi.hProcess);
+    // can start any child processes, and so that it can be terminated before
+    // it runs if assigning it to the job or creating the timeout thread fails.
+    thread = nullptr;
+    if (AssignProcessToJobObject(exec_state.job, exec_state.pi.hProcess))
+    {
+        thread = CreateThread(nullptr, 0, (LPTHREAD_START_ROUTINE)thread_proc,
+            &exec_state, 0, nullptr
+        );
+    }
+    if (thread == nullptr)
+    {
+        TerminateProcess(exec_state.pi.hProcess, DWORD(-1));
+        CloseHandle(exec_state.pi.hThread);
+        CloseHandle(exec_state.pi.hProcess);
+        destroy_pipe(&pipe_stdout);
+        close_handle(std_err);
+        close_handle(std_in);
+        CloseHandle(exec_state.job);
+        return 0;
+    }
     ResumeThread(exec_state.pi.hThread);
     CloseHandle(exec_state.pi.hThread);
     exec_state.pi.hThread = nullptr;
-
-    thread = CreateThread(nullptr, 0, (LPTHREAD_START_ROUTINE)thread_proc,
-        &exec_state, 0, nullptr
-    );
 
     // Release our references to the child-side pipes. We don't use them, and
     // it means ReadFile() will leave the loop below once the child closes
     // the stdout pipe.
     CloseHandle(pipe_stdout.write);
-    CloseHandle(pipe_stderr.write);
-    CloseHandle(pipe_stdin.read);
+    close_handle(std_err);
+    close_handle(std_in);
 
     pipe_stdout.write = nullptr;
-    pipe_stderr.write = nullptr;
-    pipe_stdin.read = nullptr;
 
     // Create a lua table.
     lua_newtable(state);
 
     // Read process' stdout, adding completed lines to Lua.
+    bool failed = false;
     {
         static const uint32 RESERVE = 4 * 1024 * 1024;
 
@@ -282,26 +345,43 @@ int32 lua_execute(lua_State* state)
         int32 remaining;
         int32 page_size;
         SYSTEM_INFO sys_info;
+        static const uint32 DISCARD_SIZE = 4096;
+        char* discard;
 
         GetSystemInfo(&sys_info);
         page_size = sys_info.dwAllocationGranularity;
         buffer = VirtualAlloc(nullptr, RESERVE, MEM_RESERVE, PAGE_READWRITE);
+        discard = (char*)malloc(DISCARD_SIZE);
+        failed = (buffer == nullptr || discard == nullptr);
 
         write = (char*)buffer;
         remaining = 0;
 
         // Collect all the process's output.
-        while (1)
+        while (!failed)
         {
             DWORD bytes_read;
             BOOL ok;
 
-            // Commit the next page if we're out of buffer space.
+            // Commit the next page if we're out of buffer space.  Once the
+            // reserved space is full, keep reading but discard the output, so
+            // that the process isn't blocked writing to a full pipe.
             if (remaining <= 1)
             {
+                if (write + page_size > (char*)buffer + RESERVE)
+                {
+                    ok = ReadFile(pipe_stdout.read, discard, DISCARD_SIZE, &bytes_read, nullptr);
+                    if (ok != TRUE)
+                    {
+                        break;
+                    }
+                    continue;
+                }
+
                 remaining = page_size;
                 if (!VirtualAlloc(write, page_size, MEM_COMMIT, PAGE_READWRITE))
                 {
+                    failed = true;
                     break;
                 }
             }
@@ -318,6 +398,7 @@ int32 lua_execute(lua_State* state)
         }
 
         // Extract lines from the process's output.
+        if (!failed)
         {
             int32 line_count = 0;
             char* line = (char*)buffer;
@@ -336,7 +417,15 @@ int32 lua_execute(lua_State* state)
             while (next);
         }
 
+        free(discard);
         VirtualFree(buffer, 0, MEM_RELEASE);
+    }
+
+    // If the output can't be collected, then end the job instead of waiting
+    // for the timeout.
+    if (failed)
+    {
+        TerminateJobObject(exec_state.job, DWORD(-1));
     }
 
     // Reaching the end of stdout doesn't mean the process has ended.  Wait
@@ -354,8 +443,6 @@ int32 lua_execute(lua_State* state)
     CloseHandle(exec_state.job);
 
     destroy_pipe(&pipe_stdout);
-    destroy_pipe(&pipe_stderr);
-    destroy_pipe(&pipe_stdin);
 
-    return 2;
+    return failed ? 0 : 2;
 }
