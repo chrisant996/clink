@@ -3,32 +3,49 @@ local args = {...}
 require("arghelper")
 
 local function test_names(_, _, _, builder, _)
-	local matches = {}
-	local testcmd = path.join(path.getdirectory(args[1]), "test.cmd")
-	local p = io.popen(testcmd.." --list")
-	if p then
-		for l in p:lines() do
-			table.insert(matches, l)
-		end
-		builder:setnosort()
-		builder:setforcequoting()
-		p:close()
-	end
-	return matches
+    local matches = {}
+    local testcmd = path.join(path.getdirectory(args[1]), "test.cmd")
+    local p = io.popen(testcmd.." --list")
+    if p then
+        for l in p:lines() do
+            table.insert(matches, l)
+        end
+        builder:setnosort()
+        builder:setforcequoting()
+        p:close()
+    end
+    return matches
 end
 
 clink.argmatcher(args[1])
 :_addexflags({
-	{ "/dbg",			"Run test under the debugger" },
-	{ "/x64",			"Run clink_test_x64.exe (the default)" },
-	{ "/x86",			"Run clink_test_x86.exe" },
-	{ "/rel",			"Run release version (runs debug version by default)" },
-	{ "-d",				"Load Lua debugger" },
-	{ "-dd",			"Force break on Lua errors (implies -d)" },
-	{ "-k",				"Capture allocation callstacks (only in DEBUG builds)" },
-	{ "-o",				"Use stdout for native assertions instead of GUI" },
-	{ "-t",				"Show individual test times" },
-	{ "-tt",			"Show Lua initialization times (implies -t)" },
+    {               "/dbg",           "Run test under the debugger" },
+    {               "/x64",           "Run x64 test app (the default)" },
+    {               "/x86",           "Run x86 test app" },
+    {               "/rel",           "Run release version (runs debug version by default)" },
+    {               "/tib",           "Run tib test app instead of clink test app" },
+    {               "-d",             "Load Lua debugger (only for Clink tests)" },
+    {               "-dd",            "Force break on Lua errors (only for Clink tests) (implies -d)" },
+    {               "-k",             "Capture allocation callstacks (only in DEBUG builds)" },
+    {               "-o",             "Use stdout for native assertions instead of GUI" },
+    {               "-t",             "Show individual test times" },
+    {               "-tt",            "Show Lua initialization times (implies -t)" },
+    { hide=true,    "--dbg" },
+    { hide=true,    "--x64" },
+    { hide=true,    "--x86" },
+    { hide=true,    "/ship" },
+    { hide=true,    "--ship" },
+    { hide=true,    "/release" },
+    { hide=true,    "--rel" },
+    { hide=true,    "--release" },
+    { hide=true,    "--tib" },
+    { hide=true,    "--list" },
+    { hide=true,    "/?" },
+    { hide=true,    "-?" },
+    { hide=true,    "/h" },
+    { hide=true,    "-h" },
+    { hide=true,    "/help" },
+    { hide=true,    "--help" },
 })
 :addarg(test_names)
 :nofiles()
