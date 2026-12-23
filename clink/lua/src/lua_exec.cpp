@@ -137,14 +137,13 @@ static HANDLE create_job()
 }
 
 //------------------------------------------------------------------------------
+// Ends the job when the process exits or the timeout elapses.  Ending the job
+// also ends any descendants that may still hold the stdout pipe open.  The
+// main thread owns the handles and closes them.
 static DWORD WINAPI thread_proc(exec_state_t* state)
 {
-    HANDLE process = state->pi.hProcess;
-    HANDLE job = state->job;
-    DWORD wait_result = WaitForSingleObject(process, state->timeout);
-
-    CloseHandle(process);
-    CloseHandle(job);
+    WaitForSingleObject(state->pi.hProcess, state->timeout);
+    TerminateJobObject(state->job, DWORD(-1));
     return 0;
 }
 
@@ -174,7 +173,7 @@ static char* next_line(char* str)
 //------------------------------------------------------------------------------
 int32 lua_execute(lua_State* state)
 {
-    static const DWORD process_flags = NORMAL_PRIORITY_CLASS|CREATE_NO_WINDOW;
+    static const DWORD process_flags = NORMAL_PRIORITY_CLASS|CREATE_NO_WINDOW|CREATE_SUSPENDED;
 
     const char* cmd;
     int32 arg_count;
@@ -249,10 +248,13 @@ int32 lua_execute(lua_State* state)
         }
     }
 
-    // BUGBUG: the process is already running before job assignment, so any
-    // children already spawned are excluded from the job; it should create
-    // the process suspended, assign it to the job, then resume the process.
+    // The process was created suspended, so that it's in the job before it
+    // can start any child processes.
     AssignProcessToJobObject(exec_state.job, exec_state.pi.hProcess);
+    ResumeThread(exec_state.pi.hThread);
+    CloseHandle(exec_state.pi.hThread);
+    exec_state.pi.hThread = nullptr;
+
     thread = CreateThread(nullptr, 0, (LPTHREAD_START_ROUTINE)thread_proc,
         &exec_state, 0, nullptr
     );
@@ -337,24 +339,19 @@ int32 lua_execute(lua_State* state)
         VirtualFree(buffer, 0, MEM_RELEASE);
     }
 
+    // Reaching the end of stdout doesn't mean the process has ended.  Wait
+    // for thread_proc to end the job, and then wait for the process, since
+    // terminating a process is asynchronous.
+    WaitForSingleObject(thread, INFINITE);
+    CloseHandle(thread);
+    WaitForSingleObject(exec_state.pi.hProcess, INFINITE);
+
     proc_ret = -1;
-    // BUGBUG: reaching the end of stdout does not guarantee that the process
-    // has ended, so GetExitCodeProcess can report STILL_ACTIVE while the
-    // thread_proc is still waiting on the process handle.
     GetExitCodeProcess(exec_state.pi.hProcess, &proc_ret);
     lua_pushinteger(state, proc_ret);
 
-    // BUGBUG: the main thread and the background thread share the same
-    // exec_state.pi.hThread copy of the handle, and both of them close the
-    // handle.  At best, one of them will fail.  At worst, the handle is
-    // already closed before GetExitCodeProcess is reached, or one of the
-    // threads closes the handle and the OS reuses the handle value for
-    // something else before the second close which then closes an unrelated
-    // handle out from underneath something else.
-    CloseHandle(exec_state.pi.hThread);
-
-    WaitForSingleObject(thread, INFINITE);
-    CloseHandle(thread);
+    CloseHandle(exec_state.pi.hProcess);
+    CloseHandle(exec_state.job);
 
     destroy_pipe(&pipe_stdout);
     destroy_pipe(&pipe_stderr);
