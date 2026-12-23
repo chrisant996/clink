@@ -5,8 +5,7 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 # IMPROVEMENTS
 
 ### Next
-- Scrolling the legacy console doesn't integrate correctly with tib; cursor problems, suggestion list redraw, doesn't restore scroll pos to end.
-- Scrolling extent is off by a few lines under various conditions.
+- Need to allow setting borders separately for normal vs transient prompts.
 
 ### Soon
 
@@ -33,6 +32,7 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 - [ ] Bracketed paste:  ON: `\x1b[?2004h`, OFF: `\x1b[?2004l`, BEGIN: `\x1b[200~`, END: `\x1b[201~`.  Supporting this everywhere correctly is non-trivial.
 - [ ] Self-insert count (numeric argument) could apply to graphemes.  Will require the ambiguous input timeout.  Could be constrained to apply only when count > 1, but everything else requires stateful inspection of _future_ input (e.g. A followed by a diacritic, or a codepoint followed by a ZWJ, or etc).
 - [ ] Tib needs a `tib_read_line()` function that encapsulates a simple input loop.
+- [ ] Open issue:  how to build tib_test and tib_example using Clink's wcwidth.
 - [ ] Open issue:  how to test the terminal when the test itself uses the terminal.  The tib test framework has to be restructured to not use any tib components.  Until then, the tests in `tib/test/terminal.cpp` that use `term_begin()`/`term_end()` (read key logging, input trace, shutdown, forced shutdown) are disabled with `#if 0`.
 
 ### Done
