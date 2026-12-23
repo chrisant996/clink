@@ -70,6 +70,13 @@ textpos_t pos_mover(const char* s, const size_t _len, textpos_t& pos, const bool
 
 struct editor_callbacks;
 
+// Kinds of changes reported by editor_callbacks::on_input_changing().
+enum class input_change : uint8_t
+{
+    edit,               // Inserting, removing, undo, redo, etc.
+    replace,            // exchange_undo_history() replaces the text and its undo history.
+};
+
 struct editor_quirks
 {
     bool                bash_digit_argument = false;    // Bash makes it impossible to enter -2 or -2345:  Alt-Minus Alt-2 becomes -12.
@@ -474,6 +481,7 @@ private:
     bool                is_typed_undo_joinable(bool overwrite) const;
     bool                is_overwrite_input_continuing(char c) const;
     void                insert_raw_char(char c);
+    void                notify_input_changing(input_change change);
     void                clear_overwrite_input();
     void                apply_message_text();
     void                apply_argument_bindings();
@@ -502,6 +510,7 @@ private:
     int32_t             m_dispatching = 0;
     bool                m_in_on_dispatched = false;
     bool                m_exclude_from_last_command = false;
+    bool                m_can_notify_input_changing = true;
 
     // Numeric argument.
     uint8_t             m_numflags = 0;
@@ -547,6 +556,10 @@ struct editor_callbacks
     virtual void        on_dispatched(editor_context& ctx, const char* name) {}
     virtual void        on_binding_fallback(editor_context& ctx, const binding_handle& handle_crossed) {}
     virtual void        on_cursor_emphasis(editor_context& ctx, bool& emphasis) {}
+    // Called before the input line's text changes; may be called more than
+    // once for one change.  Not called during initialize(), nor while reading
+    // a parameter (the buffer holds the parameter text then).
+    virtual void        on_input_changing(editor_context& ctx, input_change change) {}
 };
 
 } // namespace tib

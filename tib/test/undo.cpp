@@ -545,3 +545,78 @@ TEST_CASE("Exchange undo history")
         REQUIRE(!context.merge_undo_since(second_id));
     }
 }
+
+TEST_CASE("Input changing notifications")
+{
+    struct callbacks : tib::editor_callbacks
+    {
+        std::vector<std::pair<tib::input_change, size_t>> changes;
+        void on_input_changing(tib::editor_context& ctx, tib::input_change change) override
+        {
+            changes.emplace_back(change, ctx.get_length());
+        }
+    } callback;
+
+    // Reading a parameter requires the context to be owned by a shared_ptr.
+    auto input = std::make_shared<tib::editor_context>();
+    tib::editor_context& context = *input;
+    context.set_callbacks(&callback);
+    MAKE_CLEANUP([&context]() { context.set_callbacks(nullptr); });
+
+    // Initializing doesn't notify, even with text.
+    context.initialize("abc");
+    REQUIRE(callback.changes.empty());
+
+    // Each notification happens before its change.
+    const auto require_one = [&](tib::input_change change, size_t length) {
+        REQUIRE(callback.changes.size() == 1);
+        REQUIRE(callback.changes[0].first == change);
+        REQUIRE(callback.changes[0].second == length);
+        callback.changes.clear();
+    };
+
+    context.initialize();
+    context.insert_char('x');
+    require_one(tib::input_change::edit, 0);
+
+    context.insert_text("yz");
+    require_one(tib::input_change::edit, 1);
+
+    context.remove_text(0, 1);
+    require_one(tib::input_change::edit, 3);
+
+    context.undo();
+    require_one(tib::input_change::edit, 2);
+
+    context.redo();
+    require_one(tib::input_change::edit, 3);
+
+    context.undo_all();
+    require_one(tib::input_change::edit, 2);
+
+    // Overwrite input notifies once per typed character.
+    context.insert_char('o', true);
+    require_one(tib::input_change::edit, 0);
+    context.insert_char('p', true);
+    require_one(tib::input_change::edit, 1);
+
+    // Nothing to undo or redo doesn't notify.
+    context.initialize();
+    REQUIRE(!context.undo());
+    REQUIRE(!context.redo());
+    REQUIRE(callback.changes.empty());
+
+    context.insert_text("abc");
+    callback.changes.clear();
+    context.exchange_undo_history(tib::undo_history(), "other");
+    require_one(tib::input_change::replace, 3);
+
+    // Editing a parameter doesn't notify, nor does starting or ending it.
+    auto request = std::make_shared<tib::parameter_request>();
+    REQUIRE(context.start_read_parameter(request));
+    context.insert_text("param");
+    context.remove_text(0, 1);
+    context.cancel_read_parameter();
+    REQUIRE(callback.changes.empty());
+    REQUIRE(context.get_text() == "other");
+}

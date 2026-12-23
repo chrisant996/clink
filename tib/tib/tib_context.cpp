@@ -547,7 +547,11 @@ void editor_context::initialize(const char* text, size_t len)
     set_overwrite_mode(false);
     m_edit->m_auto_deactivate_mark = true;
 
-    insert_text(text, len);
+    {
+        rollback<bool> rb(m_can_notify_input_changing, false);
+        insert_text(text, len);
+    }
+
     m_buffer.m_selection.clear_dirty();
     m_display.clear_scroll_offsets();
     init_undo();
@@ -1666,8 +1670,16 @@ void editor_context::apply_argument_bindings()
     }
 }
 
+void editor_context::notify_input_changing(input_change change)
+{
+    if (m_callbacks && m_can_notify_input_changing && !m_reading_parameter)
+        m_callbacks->on_input_changing(*this, change);
+}
+
 void editor_context::insert_raw_char(char c)
 {
+    notify_input_changing(input_change::edit);
+
     const bool merge = (uint8_t(c) & 0xc0) == 0x80;
     begin_undo_group(merge);
 
@@ -1713,6 +1725,7 @@ void editor_context::insert_char(char c, bool overwrite)
 
     // FUTURE:  The overwrite mode was added by AI, and it's becoming
     // increasingly clear that it's a bit jumbled and poorly factored.
+    notify_input_changing(input_change::edit);
     const bool continuing = is_overwrite_input_continuing(c);
     if (continuing)
     {
@@ -1849,8 +1862,12 @@ void editor_context::insert_text(const char* s, size_t available, bool overwrite
     if (!available)
         return;
 
+    // insert_char() notifies before replaying overwrite input.
     if (!m_edit->m_replaying_overwrite_input)
+    {
+        notify_input_changing(input_change::edit);
         clear_overwrite_input();
+    }
 
     begin_undo_group();
 
@@ -1916,6 +1933,8 @@ void editor_context::remove_text(const textpos_t _begin, textpos_t end)
     const auto begin = min(max(_begin, 0), textpos_t(m_buffer.m_text.length()));
     if (end <= begin)
         end = -1;
+
+    notify_input_changing(input_change::edit);
 
     begin_undo_group();
 
@@ -2066,6 +2085,7 @@ bool editor_context::undo()
     if (!p)
         return false;
 
+    notify_input_changing(input_change::edit);
     inc_change_counter();
     m_edit->undo.m_join.clear();
     m_buffer.m_text.set(p->m_text);
@@ -2093,6 +2113,7 @@ bool editor_context::undo_all()
     undo_entry* first = m_edit->undo.m_head->m_next;
     assert(first);
 
+    notify_input_changing(input_change::edit);
     inc_change_counter();
     m_edit->undo.m_join.clear();
     m_buffer.m_text.set(m_edit->undo.m_head->m_text);
@@ -2118,6 +2139,7 @@ bool editor_context::redo()
     undo_entry* r = m_edit->undo.m_current->m_next;
     assert(r);
 
+    notify_input_changing(input_change::edit);
     inc_change_counter();
     m_edit->undo.m_join.clear();
     m_buffer.m_text.set(r->m_text);
@@ -2188,6 +2210,8 @@ bool editor_context::merge_undo_since(undo_id id)
 
 undo_history editor_context::exchange_undo_history(undo_history&& incoming, const char* text, size_t len)
 {
+    notify_input_changing(input_change::replace);
+
     undo_history& live = m_edit->undo;
     const int16_t grouping = live.m_grouping;
 
