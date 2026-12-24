@@ -9,8 +9,8 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 ### Soon
 
 ### Scenarios
-- Make sure it's possible to consistently use a different background color for all Clink output, versus command output.  It's another way to "frame" command output.
-- Maybe have a way to supersede `color.*` settings, so a custom prompt (or custom theme?) can cohesively control colors without writing them to the `clink_settings` file.  Or maybe just a way to override the SGR default background color...?
+- [x] Make sure it's possible to consistently use a different background color for all Clink output, versus command output.  It's another way to "frame" command output.
+- [x] Maybe have a way to supersede `color.*` settings, so a custom prompt (or custom theme?) can cohesively control colors without writing them to the `clink_settings` file.  Or maybe just a way to override the SGR default background color...?  _[Added `clink.setoverridebackgroundcolor()`]_
 - [x] Make sure an animated prompt doesn't cause the suggestion list header to flicker.
 - [x] Make sure it's possible to easily apply different kinds of borders around the Clink input line.
 
@@ -21,10 +21,10 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
   - complete; might be worth trimming this, but probably not worth replacing it.
   - histexpand; worth keeping this.
   - mbutil; other things depend on this.
-  - [ ] readline; can simplify this, and consolidate other things here, maybe.
+  - [ ] **readline**; can simplify this, and consolidate other things here, maybe.
   - savestring; other things depend on this.
   - shell; probably worth keeping this.
-  - [ ] terminal; can probably trim this further, and maybe replace it.
+  - [ ] **terminal**; can probably trim this further, and maybe replace it.
   - tilde; may as well keep this, not much benefit in replacing it.
   - util/xfree/xmalloc; other things depend on these.
 - [ ] Need to swap `\x08` and `\x7f` again, oops.
