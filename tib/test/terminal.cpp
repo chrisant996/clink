@@ -785,6 +785,56 @@ TEST_CASE("Soft wraps at the right edge")
     }
 }
 
+TEST_CASE("Base background color")
+{
+    tib::cstring output;
+    test_output_stream stream(output);
+    auto colors = std::make_shared<tib::color_table>();
+    colors->set_color(tib::color_element::base, "44");
+
+    SECTION("incremental update that begins with FACE_EMPTY")
+    {
+        struct callbacks : tib::editor_callbacks
+        {
+            void provide_faces(const tib::input_buffer&, tib::cstring& faces) override
+            {
+                for (size_t i = 0; i < faces.length(); ++i)
+                    faces.set_at(i, tib::FACE_EMPTY);
+            }
+        } cb;
+
+        tib::input_box box;
+        box.set_callbacks(&cb);
+        box.set_color_table(colors);
+        box.set_max_width(20);
+        box.initialize("ab");
+        box.set_caret(2);
+        box.display();
+        box.insert_text("c");
+        output.clear();
+        box.display();
+        REQUIRE(strstr(output.c_str(), "\x1b[44mc") != nullptr);
+    }
+
+    SECTION("pending wrap placeholder in an empty input row")
+    {
+        tib::cstring text;
+        text.append_char('x', tib::get_terminal_size().x);
+        tib::input_box box;
+        box.set_color_table(colors);
+        box.set_max_height(3);
+        box.set_variable_height(true);
+        box.initialize(text.c_str());
+        box.set_caret(tib::textpos_t(text.length()));
+        box.set_origin(1);
+        output.clear();
+        box.display();
+        REQUIRE(box.get_extent().y == 2);
+        REQUIRE(strstr(output.c_str(), "\x1b[44m \x08") != nullptr);
+        REQUIRE(strstr(output.c_str(), "\x1b[m \x08") == nullptr);
+    }
+}
+
 // DISABLED:  These tests end and restart the terminal session that the test
 // harness itself uses.  See the TODO.md item about testing the terminal.
 #if 0

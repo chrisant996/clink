@@ -1347,12 +1347,15 @@ void display_manager::print_text_with_faces(coord& cursor, const char* t, const 
     static const char c_hyperlink[] = "\x1b]8;;";
     static const char c_BEL[] = "\a";
 
+    // Always output the color for the first face, even if it's FACE_EMPTY.
+    bool first = true;
     char face = FACE_EMPTY;
     bool hyperlink = false;
     while (len > 0)
     {
-        if (*f != face)
+        if (first || *f != face)
         {
+            first = false;
             if (hyperlink)
             {
                 output(c_hyperlink);
@@ -3203,7 +3206,10 @@ void display_manager::finish_pending_wrap(coord& cursor)
             // beginning of the line with the fewest possible side effects
             // (which potentially matters during terminal resize, which is
             // asynchronous with respect to the console application).
-            output("\x1b[m \x08", 5);
+            // An input row may already be displayed, so match its padding.
+            const bool input_row = (index < m_pending_wrap_display->m_lines.size());
+            output_color(input_row ? get_face_def(m_style ? m_style->empty_face : FACE_EMPTY) : "");
+            output(" \x08", 2);
         }
     }
 }
