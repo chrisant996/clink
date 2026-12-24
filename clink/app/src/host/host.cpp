@@ -869,6 +869,7 @@ force_reload_lua:
             m_lua = new host_lua;
             clink_set_normal_border(nullptr);
             clink_set_transient_border(nullptr);
+            clink_set_override_background(nullptr);
         }
         if (!m_prompt_filter)
             m_prompt_filter = new prompt_filter(*m_lua);

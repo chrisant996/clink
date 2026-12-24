@@ -92,8 +92,10 @@ static bool s_force_redisplay = false;
 static bool s_ever_input_hint = false;
 static bool s_transient_prompt_context = false;
 static bool s_displayed = false;
+
 static bool s_apply_border_definition[2] = {}; // normal, transient
 static std::unique_ptr<tib::owned_border_definition> s_border_definition[2]; // normal, transient
+
 bool g_display_manager_no_comment_row = false;
 
 //------------------------------------------------------------------------------
@@ -1832,4 +1834,178 @@ void clink_set_transient_border(const tib::border_definition* b)
 const tib::border_definition* clink_get_transient_border()
 {
     return s_border_definition[true].get();
+}
+
+//------------------------------------------------------------------------------
+// Iterates over SGR parameters.  Extended colors (38, 48, 58) are returned as
+// one item that includes their arguments.
+class sgr_param_iter
+{
+public:
+                    sgr_param_iter(const char* params, size_t len) : m_next(params), m_end(params + len) {}
+    bool            next();
+    const char*     get_pointer() const { return m_ptr; }
+    uint32          get_length() const { return m_len; }
+    int32           get_code() const { return m_code; }         // An empty field is 0.
+    bool            is_complete() const { return m_complete; }  // False if arguments are missing or invalid.
+private:
+    int32           next_field(); // Returns -1 if the field isn't a number.
+    const char*     m_next;
+    const char*     m_end;
+    const char*     m_ptr = nullptr;
+    uint32          m_len = 0;
+    int32           m_code = 0;
+    bool            m_complete = true;
+    bool            m_more = true;
+};
+
+//------------------------------------------------------------------------------
+int32 sgr_param_iter::next_field()
+{
+    int32 value = 0;
+    for (; m_next < m_end && *m_next != ';'; ++m_next)
+    {
+        if (value >= 0 && *m_next >= '0' && *m_next <= '9')
+            value = min<int32>(value * 10 + (*m_next - '0'), 9999);
+        else
+            value = -1;
+    }
+    m_more = (m_next < m_end);
+    return value;
+}
+
+//------------------------------------------------------------------------------
+bool sgr_param_iter::next()
+{
+    if (!m_more)
+        return false;
+
+    if (m_ptr)
+        ++m_next; // Skip the separator.
+
+    m_ptr = m_next;
+    m_code = next_field();
+    m_complete = (m_code >= 0);
+
+    if (m_code == 38 || m_code == 48 || m_code == 58)
+    {
+        m_complete = false;
+        if (m_more)
+        {
+            ++m_next;
+            const int32 type = next_field();
+            int32 num_args = (type == 5) ? 1 : (type == 2) ? 3 : 0;
+            m_complete = (num_args > 0);
+            while (num_args-- > 0)
+            {
+                if (!m_more)
+                {
+                    m_complete = false;
+                    break;
+                }
+                ++m_next;
+                const int32 arg = next_field();
+                if (arg < 0 || arg > 255)
+                    m_complete = false;
+            }
+        }
+    }
+
+    m_len = uint32(m_next - m_ptr);
+    return true;
+}
+
+//------------------------------------------------------------------------------
+bool normalize_sgr_background(const char* sgr, str_base& out)
+{
+    out.clear();
+    if (!sgr)
+        return false;
+
+    size_t len = strlen(sgr);
+    if (len >= 3 && sgr[0] == '\x1b' && sgr[1] == '[' && sgr[len - 1] == 'm')
+    {
+        sgr += 2;
+        len -= 3;
+    }
+
+    sgr_param_iter iter(sgr, len);
+    while (iter.next())
+    {
+        const int32 code = iter.get_code();
+        if (code == 0 || code == 49)
+            out.clear();
+        else if (iter.is_complete() &&
+                 ((code >= 40 && code <= 48) || (code >= 100 && code <= 107)))
+        {
+            out.clear();
+            out.concat(iter.get_pointer(), iter.get_length());
+        }
+    }
+    return !out.empty();
+}
+
+//------------------------------------------------------------------------------
+// When complete is true, the parameters are a complete color definition, so
+// not specifying a background color means the default background color.
+static void append_override_sgr_params(const char* params, size_t len, const char* bg, bool complete, str_base& out)
+{
+    bool first = true;
+    sgr_param_iter iter(params, len);
+    while (iter.next())
+    {
+        const int32 code = iter.get_code();
+        if (!first)
+            out << ";";
+        else if (complete && code != 0)
+            out << bg << ";";
+        first = false;
+
+        if (code == 0)
+            out << "0;" << bg;
+        else if (code == 49)
+            out << bg;
+        else
+            out.concat(iter.get_pointer(), iter.get_length());
+    }
+}
+
+//------------------------------------------------------------------------------
+static void append_override_text(const char* text, const char* bg, bool complete, str_base& out)
+{
+    tib::ecma48_cell_iter iter(text);
+    while (iter.next())
+    {
+        if (iter.kind() == tib::ecma48_kind::sgr)
+        {
+            // Skip the 2 byte introducer and the final byte.
+            assert(iter.length() >= 3);
+            out << "\x1b[";
+            append_override_sgr_params(iter.pointer() + 2, iter.length() - 3, bg, complete, out);
+            out << "m";
+            complete = false; // Subsequent codes modify the first one.
+        }
+        else
+        {
+            out.concat(iter.pointer(), iter.length());
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+void override_sgr_background(const char* sgr, const char* bg, str_base& out)
+{
+    out.clear();
+    if (sgr[0] == '\x1b')
+        append_override_text(sgr, bg, true/*complete*/, out);
+    else
+        append_override_sgr_params(sgr, strlen(sgr), bg, true/*complete*/, out);
+}
+
+//------------------------------------------------------------------------------
+void override_text_background(const char* text, const char* bg, str_base& out)
+{
+    out.clear();
+    out << "\x1b[0;" << bg << "m";
+    append_override_text(text, bg, false/*complete*/, out);
 }

@@ -26,8 +26,9 @@ local clinkprompt_exports = nil         -- Export table from active .clinkprompt
 local clinkprompt_module = ""           -- Lowercase copy of active_clinkprompt, for module comparisons.
 local clinkprompt_dependson = {}        -- Index of clinkprompt module(s) the current module depends on (e.g. "flexprompt").
 local has_old_borders = nil             -- Has remembered borders.
-local old_normal_border = nil           -- Remembered border, restored when a customprompt is deactivated.
-local old_transient_border = nil        -- Remembered border, restored when a customprompt is deactivated.
+local old_normal_border = nil           -- Remembered border, restored when a clinkprompt is deactivated.
+local old_transient_border = nil        -- Remembered border, restored when a clinkprompt is deactivated.
+local old_background_color = nil        -- Remembered background color override, restored when a clinkprompt is deactivated.
 -- luacheck: pop
 
 --------------------------------------------------------------------------------
@@ -537,22 +538,26 @@ function clink._internal._activate_clinkprompt_module(module)
         end
     end
 
-    -- Restore the old borders.
+    -- Restore the old borders and background color override.
     if has_old_borders then
         clink.setborder(old_normal_border)
         clink.settransientborder(old_transient_border)
+        clink.setoverridebackgroundcolor(old_background_color)
         has_old_borders = nil
     end
 
-    -- Init new borders.
+    -- Init new borders and background color override.
     if new_clinkprompt ~= "" then
         -- Remember the old borders.
         old_normal_border = clink.getborder()
         old_transient_border = clink.gettransientborder()
+        old_background_color = clink.getoverridebackgroundcolor()
         has_old_borders = true
-        -- Clear borders; each module starts fresh.
+        -- Clear borders and background color override; each clinkprompt
+        -- module starts fresh.
         clink.setborder()
         clink.settransientborder()
+        clink.setoverridebackgroundcolor()
     end
 
     -- Handle dependencies and run onactivate export from the new module.

@@ -143,6 +143,24 @@ void clink_set_transient_border(const tib::border_definition* b);
 const tib::border_definition* clink_get_transient_border();
 
 //------------------------------------------------------------------------------
+// Reduces an SGR string to only the parameters for the background color it
+// ends up with.  Returns false if that's the default background color.
+bool normalize_sgr_background(const char* sgr, str_base& out);
+// Replaces the default background color with bg in a color definition, which is
+// either SGR parameters or a string of SGR escape codes.
+void override_sgr_background(const char* sgr, const char* bg, str_base& out);
+// Replaces the default background color with bg in text that may contain SGR
+// escape codes.
+void override_text_background(const char* text, const char* bg, str_base& out);
+
+//------------------------------------------------------------------------------
+void clink_set_override_background(const char* sgr);
+const char* clink_get_override_background(); // Returns nullptr if none.
+// These return the input pointer if there's no override, otherwise out.c_str().
+const char* apply_override_background(const char* sgr, str_base& out);
+const char* apply_override_background_to_text(const char* text, str_base& out);
+
+//------------------------------------------------------------------------------
 // Transient prompt context.
 class transient_prompt_context
 {

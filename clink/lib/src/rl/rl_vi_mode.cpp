@@ -29,9 +29,6 @@ extern void clear_suggestion_list_index(void);
 #include <wctype.h>
 
 //------------------------------------------------------------------------------
-// Provided by rl_module.cpp.
-void select_editing_key_table(bool force=false);
-void refresh_prompt_mode_string();
 // Provided by rl_commands.cpp.
 int32 vi_do_yank_arg(tib::editor_context& ctx, int32 count, const std::function<void()>& before_insert);
 int32 vi_noninc_search(tib::editor_context& ctx, bool reverse, const char* prompt);

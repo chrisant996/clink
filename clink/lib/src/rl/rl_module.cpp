@@ -96,6 +96,8 @@ static std::shared_ptr<tib::key_table> s_vi_movement_bindings;
 static binding_table s_current_table = emacs_table;
 static bool s_current_replace = false;
 
+static str_moveable s_override_background; // Normalized SGR parameters.
+
 //------------------------------------------------------------------------------
 static std::shared_ptr<tib::key_table> get_mouse_bindings();
 
@@ -559,7 +561,7 @@ inline const char* fallback_color(const char* preferred, const char* fallback)
 }
 
 //------------------------------------------------------------------------------
-const char* rl_module::get_face_def(char face)
+static const char* get_original_face_def(char face)
 {
     static const char c_normal[] = "\x1b[m";
 
@@ -611,6 +613,14 @@ const char* rl_module::get_face_def(char face)
     case FACE_FLAG:         return fallback_color(s_flag_color, c_normal);
     case FACE_NONE:         return fallback_color(s_none_color, c_normal);
     }
+}
+
+//------------------------------------------------------------------------------
+const char* rl_module::get_face_def(char face)
+{
+    // This includes custom colors applied by word classifiers.
+    static str<64> s_out;
+    return apply_override_background(get_original_face_def(face), s_out);
 }
 
 //------------------------------------------------------------------------------
@@ -924,7 +934,16 @@ void refresh_prompt_mode_string()
         }
     }
     s_left.concat(g_prompt.c_str(), g_prompt.length());
-    g_tib->set_left_text(s_left.c_str());
+
+    str<> tmp;
+    g_tib->set_left_text(apply_override_background_to_text(s_left.c_str(), tmp));
+}
+
+//------------------------------------------------------------------------------
+static void refresh_right_text()
+{
+    str<> tmp;
+    g_tib->set_right_text(apply_override_background_to_text(g_rprompt.c_str(), tmp));
 }
 
 //------------------------------------------------------------------------------
@@ -948,7 +967,81 @@ void init_prompt(const str_base& prompt, const str_base& rprompt)
     g_prompt = last_line;
     g_rprompt.concat(rprompt.c_str(), rprompt.length());
     refresh_prompt_mode_string();
-    g_tib->set_right_text(g_rprompt.c_str());
+    refresh_right_text();
+}
+
+//------------------------------------------------------------------------------
+static void apply_tib_color_table()
+{
+    static const char c_normal[] = "\x1b[m";
+    std::shared_ptr<tib::color_table> colors = std::make_shared<tib::color_table>();
+
+    str<64> tmp;
+    auto set_color = [&](tib::color_element element, const char* color)
+    {
+        colors->set_color(element, apply_override_background(color, tmp));
+    };
+
+    // The border definition owns the border's colors, so the background color
+    // override doesn't apply to the border.
+    colors->set_color(tib::color_element::border, c_normal);
+
+    set_color(tib::color_element::base, c_normal);
+    set_color(tib::color_element::message, fallback_color(s_message_color, c_normal));
+    set_color(tib::color_element::input, fallback_color(s_input_color, c_normal));
+    set_color(tib::color_element::input_selection, fallback_color(s_selection_color, "\x1b[0;7m"));
+    set_color(tib::color_element::input_mark, fallback_color(_rl_active_region_start_color, "\x1b[0;7m"));
+    set_color(tib::color_element::input_scroller, fallback_color(s_horizscroll_color, c_normal));
+    set_color(tib::color_element::suggestion, s_suggestion_color);
+    g_tib->set_color_table(colors);
+}
+
+//------------------------------------------------------------------------------
+const char* apply_override_background(const char* sgr, str_base& out)
+{
+    if (!sgr || s_override_background.empty())
+        return sgr;
+    override_sgr_background(sgr, s_override_background.c_str(), out);
+    return out.c_str();
+}
+
+//------------------------------------------------------------------------------
+const char* apply_override_background_to_text(const char* text, str_base& out)
+{
+    if (!text || !*text || s_override_background.empty())
+        return text;
+    override_text_background(text, s_override_background.c_str(), out);
+    return out.c_str();
+}
+
+//------------------------------------------------------------------------------
+void clink_set_override_background(const char* sgr)
+{
+    str<> bg;
+    normalize_sgr_background(sgr, bg);
+    if (s_override_background.equals(bg.c_str()))
+        return;
+
+    {
+        dbg_ignore_scope(snapshot, "s_override_background");
+        s_override_background = bg.c_str();
+    }
+
+    // If editing is in progress, update the colors that were already given to
+    // tib.  Otherwise on_begin_line() takes care of it.
+    if (g_tib && g_rl_buffer)
+    {
+        apply_tib_color_table();
+        refresh_prompt_mode_string();
+        refresh_right_text();
+        want_redisplay_readline();
+    }
+}
+
+//------------------------------------------------------------------------------
+const char* clink_get_override_background()
+{
+    return s_override_background.empty() ? nullptr : s_override_background.c_str();
 }
 
 //------------------------------------------------------------------------------
@@ -1541,7 +1634,7 @@ extern "C" int get_key_table(void)
 
 //------------------------------------------------------------------------------
 // Selects the key table for the current editing mode and vi keymap.
-void select_editing_key_table(bool force=false)
+void select_editing_key_table(bool force)
 {
     if (!g_tib)
         return;
@@ -2956,17 +3049,7 @@ void rl_module::on_begin_line(const context& context)
     g_tib->set_max_height(tib::int16_max);
     g_tib->set_variable_height(true);
 
-    static const char c_normal[] = "\x1b[m";
-    std::shared_ptr<tib::color_table> colors = std::make_shared<tib::color_table>();
-    colors->set_color(tib::color_element::base, c_normal);
-    colors->set_color(tib::color_element::border, c_normal);
-    colors->set_color(tib::color_element::message, fallback_color(s_message_color, c_normal));
-    colors->set_color(tib::color_element::input, fallback_color(s_input_color, c_normal));
-    colors->set_color(tib::color_element::input_selection, fallback_color(s_selection_color, "\x1b[0;7m"));
-    colors->set_color(tib::color_element::input_mark, fallback_color(_rl_active_region_start_color, "\x1b[0;7m"));
-    colors->set_color(tib::color_element::input_scroller, fallback_color(s_horizscroll_color, c_normal));
-    colors->set_color(tib::color_element::suggestion, s_suggestion_color);
-    g_tib->set_color_table(colors);
+    apply_tib_color_table();
 
     restore_saved_history(*g_tib); // Finish operate-and-get-next.
 #endif

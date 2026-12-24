@@ -64,6 +64,7 @@ void    update_rl_modes_from_matches(const matches* matches, const matches_iter&
 const char* get_last_prompt();
 void init_prompt(const str_base& prompt, const str_base& rprompt);
 void refresh_prompt_modmark();
+void refresh_prompt_mode_string();
 
 //------------------------------------------------------------------------------
 void    set_prev_inputline(const char* line);
@@ -136,6 +137,7 @@ typedef const char* two_strings[2];
 extern "C" void clink_bind_list(const two_strings* list, int table);
 extern void set_key_table(binding_table table);
 extern "C" int get_key_table(void);
+void select_editing_key_table(bool force=false);
 int32 keymap_name_to_table(const char* name);
 tib::resolved_binding lookup_keyseq_in_table(binding_table table, const char* keyseq, size_t len);
 

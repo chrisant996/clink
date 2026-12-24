@@ -1278,6 +1278,58 @@ static int32 get_transient_border(lua_State* state)
 }
 
 //------------------------------------------------------------------------------
+/// -name:  clink.setoverridebackgroundcolor
+/// -ver:   1.99.6
+/// -arg:   [color:string]
+/// -ret:   string | nil
+/// Overrides the default background color in the input line area.
+///
+/// The <span class="arg">color</span> string is
+/// <a href="https://en.wikipedia.org/wiki/ANSI_escape_code#SGR">SGR parameters</a>
+/// that specify a background color; anything other than the background color
+/// is ignored.  If <span class="arg">color</span> is nil or omitted or doesn't
+/// specify a background color, then the override is cleared.
+///
+/// The override applies to the input text, the last line of the prompt, the
+/// right side prompt, and messages, wherever they use the default background
+/// color.  Colors that specify a background color are not affected.  The
+/// override does not apply to the border (see
+/// <a href="#clink.setborder">clink.setborder()</a>), or to anything above or
+/// below the input line.
+///
+/// Returns the previous override, or nil if there was none.
+/// -show:  -- Use a dark blue background.
+/// -show:  local old = clink.setoverridebackgroundcolor("48;2;30;30;60")
+/// -show:
+/// -show:  -- Color setting syntax can be converted into SGR parameters.
+/// -show:  clink.setoverridebackgroundcolor(settings.parsecolor("on blue"))
+/// -show:
+/// -show:  -- Restore the previous override, if any.
+/// -show:  clink.setoverridebackgroundcolor(old)
+static int32 set_override_background_color(lua_State* state)
+{
+    const char* color = optstring(state, 1, nullptr);
+
+    // Push the previous override before changing it.
+    lua_pushstring(state, clink_get_override_background());
+
+    clink_set_override_background(color);
+    return 1;
+}
+
+//------------------------------------------------------------------------------
+/// -name:  clink.getoverridebackgroundcolor
+/// -ver:   1.99.6
+/// -ret:   string | nil
+/// Gets the current override color for the default background color in the
+/// input line area, or nil if there isn't any.
+static int32 get_override_background_color(lua_State* state)
+{
+    lua_pushstring(state, clink_get_override_background());
+    return 1;
+}
+
+//------------------------------------------------------------------------------
 /// -name:  clink.reload
 /// -ver:   1.2.29
 /// Reloads Lua scripts and the .inputrc config file at the next prompt.
@@ -1619,9 +1671,11 @@ void clink_lua_initialise(lua_state& lua, bool lua_interpreter)
         { 0,    "recognizecommand",       &api_recognize_command },
         { 1,    "opensessionstream",      &open_session_stream },
         { 0,    "setborder",              &set_border },
-        { 0,    "settransientborder",     &set_transient_border },
         { 0,    "getborder",              &get_border },
+        { 0,    "settransientborder",     &set_transient_border },
         { 0,    "gettransientborder",     &get_transient_border },
+        { 0,    "setoverridebackgroundcolor", &set_override_background_color },
+        { 0,    "getoverridebackgroundcolor", &get_override_background_color },
         // Backward compatibility with the Clink 0.4.8 API.  Clink 1.0.0a1 had
         // moved these APIs away from "clink.", but backward compatibility
         // requires them here as well.

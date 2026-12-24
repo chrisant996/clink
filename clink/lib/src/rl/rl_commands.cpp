@@ -2560,8 +2560,9 @@ int32_t win_f2(tib::editor_context& ctx, int32_t key, const char* name, const ti
         return 0;
     }
 
+    str<> tmp;
     tib::cstring msg;
-    msg.append_color(get_popup_colors());
+    msg.append_color(apply_override_background(get_popup_colors(), tmp));
     msg.append("(enter char to copy up to: )");
     msg.append_color(ctx.get_color_table()->get_color(tib::color_element::base));
     msg.append(" ");
@@ -2600,8 +2601,9 @@ int32_t win_f4(tib::editor_context& ctx, int32_t key, const char* name, const ti
         return 0;
     }
 
+    str<> tmp;
     tib::cstring msg;
-    msg.append_color(get_popup_colors());
+    msg.append_color(apply_override_background(get_popup_colors(), tmp));
     msg.append("(enter char to delete up to: )");
     msg.append_color(ctx.get_color_table()->get_color(tib::color_element::base));
     msg.append(" ");
@@ -2654,8 +2656,9 @@ ding:
 //------------------------------------------------------------------------------
 static void update_win_f9_message(int32 number)
 {
+    str<> tmp;
     tib::cstring msg;
-    msg.append_color(get_popup_colors());
+    msg.append_color(apply_override_background(get_popup_colors(), tmp));
     msg.append("(enter history number: ");
     if (number >= 0)
     {
