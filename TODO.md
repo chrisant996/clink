@@ -5,6 +5,9 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 # IMPROVEMENTS
 
 ### Next
+- Need `clink.setoverridetransientbackgroundcolor()`.  But that suggests that the border and background override should maybe go together.
+- Need a way to override the background color of the prompt itself, too.
+- Is it worth having a way to override the background color with a Clink setting?  That could lead to even more confusion that the current approach causes.
 
 ### Soon
 
