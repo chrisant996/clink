@@ -93,8 +93,8 @@ static bool s_ever_input_hint = false;
 static bool s_transient_prompt_context = false;
 static bool s_displayed = false;
 
-static bool s_apply_border_definition[2] = {}; // normal, transient
-static std::unique_ptr<tib::owned_border_definition> s_border_definition[2]; // normal, transient
+static bool s_apply_border_definition[2] = {}; // {normal, transient}
+static std::unique_ptr<tib::owned_border_definition> s_border_definition[2]; // {normal, transient}
 
 bool g_display_manager_no_comment_row = false;
 
@@ -636,6 +636,7 @@ transient_prompt_context::transient_prompt_context(const bool is_transient)
     m_switching = (is_transient != m_was_transient);
     s_transient_prompt_context = is_transient;
     maybe_apply_border();
+    maybe_apply_colors();
 }
 
 //------------------------------------------------------------------------------
@@ -643,6 +644,13 @@ transient_prompt_context::~transient_prompt_context()
 {
     s_transient_prompt_context = m_was_transient;
     maybe_apply_border();
+    maybe_apply_colors();
+}
+
+//------------------------------------------------------------------------------
+bool transient_prompt_context::is_transient()
+{
+    return s_transient_prompt_context;
 }
 
 //------------------------------------------------------------------------------
@@ -656,6 +664,16 @@ void transient_prompt_context::maybe_apply_border()
     {
         g_tib->set_border(s_border_definition[is_transient].get());
         s_apply_border_definition[is_transient] = false;
+    }
+}
+
+//------------------------------------------------------------------------------
+void transient_prompt_context::maybe_apply_colors()
+{
+    if (m_switching)
+    {
+        void maybe_apply_tib_color_table();
+        maybe_apply_tib_color_table();
     }
 }
 
@@ -1378,7 +1396,6 @@ void defer_clear_lines(uint32 prompt_lines, uint32 input_height, bool transient)
 //------------------------------------------------------------------------------
 extern "C" void reset_display_readline(void)
 {
-    s_transient_prompt_context = false;
     s_display_manager.begin_display();
 
     // Terminal shell integration.
@@ -1799,41 +1816,22 @@ SHORT calc_max_y_scroll_pos(SHORT y)
 }
 
 //------------------------------------------------------------------------------
-void clink_set_normal_border(const tib::border_definition* b)
+void clink_set_border(const tib::border_definition* b, bool transient)
 {
-    s_apply_border_definition[false] = true;
+    s_apply_border_definition[transient] = true;
     if (!b)
-        s_border_definition[false] = nullptr;
+        s_border_definition[transient] = nullptr;
     else
-        s_border_definition[false] = std::make_unique<tib::owned_border_definition>(*b);
+        s_border_definition[transient] = std::make_unique<tib::owned_border_definition>(*b);
 
-    if (g_tib && !s_transient_prompt_context)
-        g_tib->set_border(s_border_definition[false].get());
+    if (g_tib && s_transient_prompt_context == transient)
+        g_tib->set_border(s_border_definition[transient].get());
 }
 
 //------------------------------------------------------------------------------
-const tib::border_definition* clink_get_normal_border()
+const tib::border_definition* clink_get_border(bool transient)
 {
-    return s_border_definition[false].get();
-}
-
-//------------------------------------------------------------------------------
-void clink_set_transient_border(const tib::border_definition* b)
-{
-    s_apply_border_definition[true] = true;
-    if (!b)
-        s_border_definition[true] = nullptr;
-    else
-        s_border_definition[true] = std::make_unique<tib::owned_border_definition>(*b);
-
-    if (g_tib && s_transient_prompt_context)
-        g_tib->set_border(s_border_definition[true].get());
-}
-
-//------------------------------------------------------------------------------
-const tib::border_definition* clink_get_transient_border()
-{
-    return s_border_definition[true].get();
+    return s_border_definition[transient].get();
 }
 
 //------------------------------------------------------------------------------

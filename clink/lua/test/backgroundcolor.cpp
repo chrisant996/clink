@@ -123,7 +123,7 @@ TEST_CASE("Override background color")
 
     MAKE_CLEANUP([](){
         clink_set_override_background(nullptr);
-        clink_set_normal_border(nullptr);
+        clink_set_border(nullptr);
         tib::term_redirect(nullptr);
     });
 
@@ -198,7 +198,7 @@ TEST_CASE("Override background color")
         border.top_right = "}";
         border.left = "[[";
         border.right = "]]";
-        clink_set_normal_border(&border);
+        clink_set_border(&border);
         clink_set_override_background("48;5;17");
 
         // The border is drawn first, then the content.

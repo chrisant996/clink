@@ -867,9 +867,11 @@ force_reload_lua:
             g_track_loaded_files = true;
 #endif
             m_lua = new host_lua;
-            clink_set_normal_border(nullptr);
-            clink_set_transient_border(nullptr);
-            clink_set_override_background(nullptr);
+            for (bool transient : {false, true})
+            {
+                clink_set_border(nullptr, transient);
+                clink_set_override_background(nullptr, transient);
+            }
         }
         if (!m_prompt_filter)
             m_prompt_filter = new prompt_filter(*m_lua);

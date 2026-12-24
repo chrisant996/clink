@@ -1074,18 +1074,64 @@ bad_mode:
 }
 
 //------------------------------------------------------------------------------
-static bool set_border_from_table(lua_State* state, int32 index, bool transient)
+/// -name:  clink.setborder
+/// -ver:   1.99.6
+/// -arg:   [transient:boolean], [border:table]
+/// Sets a border around the input line.
+///
+/// If the <span class="arg">transient</span> argument is omitted or false,
+/// then it sets the border for the normal prompt.  Otherwise it sets the
+/// border for the transient prompt.
+///
+/// The <span class="arg">border</span> table defines a border to be drawn
+/// around the input text, the last line of the prompt, and the right side
+/// prompt.  If <span class="arg">border</span> is nil or omitted or isn't a
+/// table, then the border is cleared.
+///
+/// TODO: document the fields in the border table.
+/// -show:  local left_margin  = "      "
+/// -show:  local right_margin = "  "
+/// -show:  local padding      = " "
+/// -show:
+/// -show:  local rounded_border = {
+/// -show:      topleft     = left_margin..unicode.char(0x256d),
+/// -show:      top         =              unicode.char(0x2500),
+/// -show:      topright    =              unicode.char(0x256e)..right_margin,
+/// -show:
+/// -show:      left        = left_margin..unicode.char(0x2502)..padding,
+/// -show:      right       =     padding..unicode.char(0x2502)..right_margin,
+/// -show:
+/// -show:      bottomleft  = left_margin..unicode.char(0x2570),
+/// -show:      bottom      =              unicode.char(0x2500),
+/// -show:      bottomright =              unicode.char(0x256f)..right_margin,
+/// -show:  }
+/// -show:
+/// -show:  local p = clink.promptfilter()
+/// -show:
+/// -show:  function p:filter()
+/// -show:      -- Apply a border.
+/// -show:      clink.setborder(rounded_border)
+/// -show:      return os.getcwd().."> "
+/// -show:  end
+/// -show:
+/// -show:  function p:transientfilter()
+/// -show:      -- No border for transient prompt.
+/// -show:      clink.setborder(true, nil)
+/// -show:      return "> "
+/// -show:  end
+static int32 set_border(lua_State* state)
 {
-    if (!lua_istable(state, index))
+    const int32 index_transient = lua_istable(state, 1) ? 0 : 1;
+    const int32 index_border = index_transient + 1;
+    const bool transient = (index_transient > 0 && lua_toboolean(state, index_transient));
+
+    if (!lua_istable(state, index_border))
     {
-        if (transient)
-            clink_set_transient_border(nullptr);
-        else
-            clink_set_normal_border(nullptr);
-        return false;
+        clink_set_border(nullptr, transient);
+        return 0;
     }
 
-    lua_pushvalue(state, index);
+    lua_pushvalue(state, index_border);
     int pop_count = 1;
 
     tib::border_definition b;
@@ -1123,102 +1169,35 @@ static bool set_border_from_table(lua_State* state, int32 index, bool transient)
     // b contains borrowed strings from the Lua stack; must finish using b
     // before calling lua_pop.
     const tib::border_definition* border = all_zero_width ? nullptr : &b;
-    if (transient)
-        clink_set_transient_border(border);
-    else
-        clink_set_normal_border(border);
+    clink_set_border(border, transient);
 
     lua_pop(state, pop_count);
-    return true;
-}
-
-//------------------------------------------------------------------------------
-/// -name:  clink.setborder
-/// -ver:   1.99.5
-/// Sets a border around the input line.
-///
-/// TODO: document the capabilities.
-/// -show:  local left_margin  = "      "
-/// -show:  local right_margin = "  "
-/// -show:  local padding      = " "
-/// -show:
-/// -show:  local rounded_border = {
-/// -show:      topleft     = left_margin..unicode.char(0x256d),
-/// -show:      top         =              unicode.char(0x2500),
-/// -show:      topright    =              unicode.char(0x256e)..right_margin,
-/// -show:
-/// -show:      left        = left_margin..unicode.char(0x2502)..padding,
-/// -show:      right       =     padding..unicode.char(0x2502)..right_margin,
-/// -show:
-/// -show:      bottomleft  = left_margin..unicode.char(0x2570),
-/// -show:      bottom      =              unicode.char(0x2500),
-/// -show:      bottomright =              unicode.char(0x256f)..right_margin,
-/// -show:  }
-/// -show:
-/// -show:  local p = clink.promptfilter()
-/// -show:
-/// -show:  function p:filter()
-/// -show:      -- Apply a border.
-/// -show:      clink.setborder(rounded_border)
-/// -show:      return os.getcwd().."> "
-/// -show:  end
-/// -show:
-/// -show:  function p:transientfilter()
-/// -show:      -- No border for transient prompt.
-/// -show:      clink.setborder(nil)
-/// -show:      return "> "
-/// -show:  end
-static int32 set_border(lua_State* state)
-{
-    set_border_from_table(state, 1, false/*transient*/);
     return 0;
 }
 
 //------------------------------------------------------------------------------
-/// -name:  clink.settransientborder
-/// -ver:   1.99.5
-/// Sets a border around the input line during transient prompts.
+/// -name:  clink.getborder
+/// -ver:   1.99.6
+/// -arg:   [transient:boolean]
+/// -ret:   table | nil
+/// Gets the current border, if any.  Returns a table describing the current
+/// border, or nil if there is no border.
 ///
-/// TODO: document the capabilities.
-/// -show:  local left_margin  = "      "
-/// -show:  local right_margin = "  "
-/// -show:  local padding      = " "
-/// -show:
-/// -show:  local rounded_border = {
-/// -show:      topleft     = left_margin..unicode.char(0x256d),
-/// -show:      top         =              unicode.char(0x2500),
-/// -show:      topright    =              unicode.char(0x256e)..right_margin,
-/// -show:
-/// -show:      left        = left_margin..unicode.char(0x2502)..padding,
-/// -show:      right       =     padding..unicode.char(0x2502)..right_margin,
-/// -show:
-/// -show:      bottomleft  = left_margin..unicode.char(0x2570),
-/// -show:      bottom      =              unicode.char(0x2500),
-/// -show:      bottomright =              unicode.char(0x256f)..right_margin,
-/// -show:  }
-/// -show:
-/// -show:  local p = clink.promptfilter()
-/// -show:
-/// -show:  function p:filter()
-/// -show:      -- Apply a border.
-/// -show:      clink.setborder(rounded_border)
-/// -show:      return os.getcwd().."> "
-/// -show:  end
-/// -show:
-/// -show:  function p:transientfilter()
-/// -show:      -- No border for transient prompt.
-/// -show:      clink.settransientborder(nil)
-/// -show:      return "> "
-/// -show:  end
-static int32 set_transient_border(lua_State* state)
+/// If the <span class="arg">transient</span> argument is omitted or false,
+/// then it gets the border for the normal prompt.  Otherwise it gets the
+/// border for the transient prompt.
+///
+/// Refer to <a href="#clink.setborder">clink.setborder()</a> for details
+/// about the border table fields.
+static int32 get_border(lua_State* state)
 {
-    set_border_from_table(state, 1, true/*transient*/);
-    return 0;
-}
+    const int32 index_transient = lua_istable(state, 1) ? 0 : 1;
+    const bool transient = (index_transient > 0 && lua_toboolean(state, index_transient));
 
-//------------------------------------------------------------------------------
-static void push_border_table(lua_State* state, const tib::border_definition& b)
-{
+    const auto b = clink_get_border(transient);
+    if (!b)
+        return 0;
+
     lua_createtable(state, 0, 10);
 
     auto set_string_field = [&](const char* name, const char* value)
@@ -1228,61 +1207,30 @@ static void push_border_table(lua_State* state, const tib::border_definition& b)
         lua_rawset(state, -3);
     };
 
-    set_string_field("topleft", b.top_left);
-    set_string_field("top", b.top);
-    set_string_field("topright", b.top_right);
-    set_string_field("left", b.left);
-    set_string_field("right", b.right);
-    set_string_field("bottomleft", b.bottom_left);
-    set_string_field("bottom", b.bottom);
-    set_string_field("bottomright", b.bottom_right);
+    set_string_field("topleft", b->top_left);
+    set_string_field("top", b->top);
+    set_string_field("topright", b->top_right);
+    set_string_field("left", b->left);
+    set_string_field("right", b->right);
+    set_string_field("bottomleft", b->bottom_left);
+    set_string_field("bottom", b->bottom);
+    set_string_field("bottomright", b->bottom_right);
 
-    set_string_field("left2", b.left_2);
-    set_string_field("right2", b.right_2);
-}
-
-//------------------------------------------------------------------------------
-/// -name:  clink.getborder
-/// -ver:   1.99.5
-/// -ret:   table | nil
-/// Gets the current border, if any.  Returns a table describing the current
-/// border, or nil if there is no border.
-///
-/// TODO: document the capabilities.
-static int32 get_border(lua_State* state)
-{
-    const auto b = clink_get_normal_border();
-    if (!b)
-        return 0;
-
-    push_border_table(state, *b);
-    return 1;
-}
-
-//------------------------------------------------------------------------------
-/// -name:  clink.gettransientborder
-/// -ver:   1.99.5
-/// -ret:   table | nil
-/// Gets the current border for transient prompts, if any.  Returns a table
-/// describing the current border, or nil if there is no border.
-///
-/// TODO: document the capabilities.
-static int32 get_transient_border(lua_State* state)
-{
-    const auto b = clink_get_transient_border();
-    if (!b)
-        return 0;
-
-    push_border_table(state, *b);
+    set_string_field("left2", b->left_2);
+    set_string_field("right2", b->right_2);
     return 1;
 }
 
 //------------------------------------------------------------------------------
 /// -name:  clink.setoverridebackgroundcolor
 /// -ver:   1.99.6
-/// -arg:   [color:string]
+/// -arg:   [transient:boolean], [color:string]
 /// -ret:   string | nil
 /// Overrides the default background color in the input line area.
+///
+/// If the <span class="arg">transient</span> argument is omitted or false,
+/// then it sets the background color for the normal prompt.  Otherwise it
+/// sets the background color for the transient prompt.
 ///
 /// The <span class="arg">color</span> string is
 /// <a href="https://en.wikipedia.org/wiki/ANSI_escape_code#SGR">SGR parameters</a>
@@ -1306,26 +1254,44 @@ static int32 get_transient_border(lua_State* state)
 /// -show:
 /// -show:  -- Restore the previous override, if any.
 /// -show:  clink.setoverridebackgroundcolor(old)
+/// -show:
+/// -show:  clink.setoverridebackgroundcolor("40")          -- Set normal background override.
+/// -show:  clink.setoverridebackgroundcolor(false, "40")   -- Set normal background override.
+/// -show:  clink.setoverridebackgroundcolor(true, "40")    -- Set transient background override.
+/// -show:
+/// -show:  clink.setoverridebackgroundcolor()              -- Clear normal background override.
+/// -show:  clink.setoverridebackgroundcolor(false)         -- Clear normal background override.
+/// -show:  clink.setoverridebackgroundcolor(true)          -- Clear transient background override.
 static int32 set_override_background_color(lua_State* state)
 {
-    const char* color = optstring(state, 1, nullptr);
+    const int32 index_transient = lua_isstring(state, 1) ? 0 : 1;
+    const int32 index_color = index_transient + 1;
+    const bool transient = (index_transient > 0 && lua_toboolean(state, index_transient));
+    const char* color = optstring(state, index_color, nullptr);
 
     // Push the previous override before changing it.
-    lua_pushstring(state, clink_get_override_background());
+    lua_pushstring(state, clink_get_override_background(transient));
 
-    clink_set_override_background(color);
+    clink_set_override_background(color, transient);
     return 1;
 }
 
 //------------------------------------------------------------------------------
 /// -name:  clink.getoverridebackgroundcolor
 /// -ver:   1.99.6
+/// -arg:   [transient:boolean]
 /// -ret:   string | nil
 /// Gets the current override color for the default background color in the
 /// input line area, or nil if there isn't any.
+///
+/// If the <span class="arg">transient</span> argument is omitted or false,
+/// then it gets the background color for the normal prompt.  Otherwise it
+/// gets the background color for the transient prompt.
 static int32 get_override_background_color(lua_State* state)
 {
-    lua_pushstring(state, clink_get_override_background());
+    const int32 index_transient = lua_isstring(state, 1) ? 0 : 1;
+    const bool transient = (index_transient > 0 && lua_toboolean(state, index_transient));
+    lua_pushstring(state, clink_get_override_background(transient));
     return 1;
 }
 
@@ -1672,8 +1638,6 @@ void clink_lua_initialise(lua_state& lua, bool lua_interpreter)
         { 1,    "opensessionstream",      &open_session_stream },
         { 0,    "setborder",              &set_border },
         { 0,    "getborder",              &get_border },
-        { 0,    "settransientborder",     &set_transient_border },
-        { 0,    "gettransientborder",     &get_transient_border },
         { 0,    "setoverridebackgroundcolor", &set_override_background_color },
         { 0,    "getoverridebackgroundcolor", &get_override_background_color },
         // Backward compatibility with the Clink 0.4.8 API.  Clink 1.0.0a1 had

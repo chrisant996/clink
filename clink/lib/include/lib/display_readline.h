@@ -137,10 +137,8 @@ void terminal_fflush_thunk(FILE* stream);
 void init_rl_terminal_thunks();
 
 //------------------------------------------------------------------------------
-void clink_set_normal_border(const tib::border_definition* b);
-const tib::border_definition* clink_get_normal_border();
-void clink_set_transient_border(const tib::border_definition* b);
-const tib::border_definition* clink_get_transient_border();
+void clink_set_border(const tib::border_definition* b, bool transient=false);
+const tib::border_definition* clink_get_border(bool transient=false);
 
 //------------------------------------------------------------------------------
 // Reduces an SGR string to only the parameters for the background color it
@@ -154,9 +152,10 @@ void override_sgr_background(const char* sgr, const char* bg, str_base& out);
 void override_text_background(const char* text, const char* bg, str_base& out);
 
 //------------------------------------------------------------------------------
-void clink_set_override_background(const char* sgr);
-const char* clink_get_override_background(); // Returns nullptr if none.
+void clink_set_override_background(const char* sgr, bool transient=false);
+const char* clink_get_override_background(bool transient=false); // Returns nullptr if none.
 // These return the input pointer if there's no override, otherwise out.c_str().
+// They automatically use the current transient_prompt_context.
 const char* apply_override_background(const char* sgr, str_base& out);
 const char* apply_override_background_to_text(const char* text, str_base& out);
 
@@ -167,8 +166,10 @@ class transient_prompt_context
 public:
                     transient_prompt_context(bool is_transient);
                     ~transient_prompt_context();
+    static bool     is_transient();
 private:
     void            maybe_apply_border();
+    void            maybe_apply_colors();
 private:
     bool            m_was_transient;
     bool            m_switching;

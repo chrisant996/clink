@@ -96,7 +96,7 @@ static std::shared_ptr<tib::key_table> s_vi_movement_bindings;
 static binding_table s_current_table = emacs_table;
 static bool s_current_replace = false;
 
-static str_moveable s_override_background; // Normalized SGR parameters.
+static str_moveable s_override_background[2]; // Normalized SGR parameters {normal, transient}.
 
 //------------------------------------------------------------------------------
 static std::shared_ptr<tib::key_table> get_mouse_bindings();
@@ -893,7 +893,6 @@ const char* get_last_prompt()
 }
 
 //------------------------------------------------------------------------------
-static bool s_suppress_mode_string = false;
 static bool s_left_text_modmark = false;
 
 //------------------------------------------------------------------------------
@@ -921,7 +920,9 @@ void refresh_prompt_mode_string()
             s_left.concat("\x1b[m", 3);
     }
 
-    if (!s_suppress_mode_string)
+    // Only add mode strings in the normal (not transient) prompt.
+    const bool transient = transient_prompt_context::is_transient();
+    if (!transient)
     {
         // Strip the RL_PROMPT_START_IGNORE and RL_PROMPT_END_IGNORE markers.
         if (const char* mode = get_editing_mode_string())
@@ -971,10 +972,14 @@ void init_prompt(const str_base& prompt, const str_base& rprompt)
 }
 
 //------------------------------------------------------------------------------
+static bool s_tib_colors_overridden = false; // Whether the current tib color table has an override applied.
 static void apply_tib_color_table()
 {
     static const char c_normal[] = "\x1b[m";
     std::shared_ptr<tib::color_table> colors = std::make_shared<tib::color_table>();
+
+    const bool transient = transient_prompt_context::is_transient();
+    s_tib_colors_overridden = !s_override_background[transient].empty();
 
     str<64> tmp;
     auto set_color = [&](tib::color_element element, const char* color)
@@ -997,34 +1002,50 @@ static void apply_tib_color_table()
 }
 
 //------------------------------------------------------------------------------
+// Applies the tib color table only if there's an override background color for
+// the current prompt context, or if the current color table was built with one.
+void maybe_apply_tib_color_table()
+{
+    const bool transient = transient_prompt_context::is_transient();
+    if (s_tib_colors_overridden || !s_override_background[transient].empty())
+        apply_tib_color_table();
+}
+
+//------------------------------------------------------------------------------
 const char* apply_override_background(const char* sgr, str_base& out)
 {
-    if (!sgr || s_override_background.empty())
+    if (!sgr)
         return sgr;
-    override_sgr_background(sgr, s_override_background.c_str(), out);
+    const bool transient = transient_prompt_context::is_transient();
+    if (s_override_background[transient].empty())
+        return sgr;
+    override_sgr_background(sgr, s_override_background[transient].c_str(), out);
     return out.c_str();
 }
 
 //------------------------------------------------------------------------------
 const char* apply_override_background_to_text(const char* text, str_base& out)
 {
-    if (!text || !*text || s_override_background.empty())
+    if (!text || !*text)
         return text;
-    override_text_background(text, s_override_background.c_str(), out);
+    const bool transient = transient_prompt_context::is_transient();
+    if (s_override_background[transient].empty())
+        return text;
+    override_text_background(text, s_override_background[transient].c_str(), out);
     return out.c_str();
 }
 
 //------------------------------------------------------------------------------
-void clink_set_override_background(const char* sgr)
+void clink_set_override_background(const char* sgr, bool transient)
 {
     str<> bg;
     normalize_sgr_background(sgr, bg);
-    if (s_override_background.equals(bg.c_str()))
+    if (s_override_background[transient].equals(bg.c_str()))
         return;
 
     {
         dbg_ignore_scope(snapshot, "s_override_background");
-        s_override_background = bg.c_str();
+        s_override_background[transient] = bg.c_str();
     }
 
     // If editing is in progress, update the colors that were already given to
@@ -1039,9 +1060,9 @@ void clink_set_override_background(const char* sgr)
 }
 
 //------------------------------------------------------------------------------
-const char* clink_get_override_background()
+const char* clink_get_override_background(bool transient)
 {
-    return s_override_background.empty() ? nullptr : s_override_background.c_str();
+    return s_override_background[transient].empty() ? nullptr : s_override_background[transient].c_str();
 }
 
 //------------------------------------------------------------------------------
@@ -2857,8 +2878,8 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool _redisp
     fixup_prompt(m_rl_prompt);
     fixup_rprompt(m_rl_rprompt);
 
-    // Make sure no mode strings in the transient prompt.
-    s_suppress_mode_string = transient;
+    // Several things need to behave differently for the transient prompt.
+    transient_prompt_context tpc(transient);
 
     init_prompt(m_rl_prompt, m_rl_rprompt);
 
@@ -2880,15 +2901,8 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool _redisp
         }
         defer_clear_lines(clear_lines, input_height, transient);
 
-        {
-            // Let readline_display know whether it's a transient prompt, so
-            // it can keep the comment row disabled until the display manager
-            // gets reset.
-            transient_prompt_context tpc(transient);
-
-            force_redisplay_readline();
-            display_readline();
-        }
+        force_redisplay_readline();
+        display_readline();
 
         lock_cursor(false);
         if (was_visible)
@@ -3063,7 +3077,6 @@ void rl_module::on_begin_line(const context& context)
     rl_set_rprompt(m_rl_rprompt.length() ? m_rl_rprompt.c_str() : nullptr);
     rl_callback_handler_install(m_rl_prompt.c_str(), handler);
 #else
-    s_suppress_mode_string = false;
     init_prompt(m_rl_prompt, m_rl_rprompt);
     force_redisplay_readline();
     display_readline();
