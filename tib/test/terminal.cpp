@@ -711,6 +711,42 @@ TEST_CASE("Reflowed cursor row")
     }
 }
 
+// Drawing the border must leave the cursor at the origin column, even when no
+// top or left border forces moving the cursor before drawing the input.
+TEST_CASE("Input starts at the origin after drawing the border")
+{
+    tib::cstring output;
+    test_output_stream stream(output);
+
+    tib::border_definition bottom_only;
+    bottom_only.bottom = "=";
+    tib::border_definition right_only;
+    right_only.right = "=";
+
+    for (const auto* border : { &bottom_only, &right_only })
+    {
+        for (int16_t origin : { 1, 4 })
+        {
+            tib::input_box box;
+            box.set_max_width(10);
+            box.set_border(border);
+            box.initialize("abc");
+            box.set_origin(origin);
+            output.clear();
+            box.display();
+
+            const char* const edge = strrchr(output.c_str(), '=');
+            const char* const text = strstr(output.c_str(), "abc");
+            REQUIRE(edge != nullptr);
+            REQUIRE(text != nullptr);
+            REQUIRE(edge < text);
+            const char* const col = strstr(edge, tib::term_col(origin));
+            REQUIRE(col != nullptr);
+            REQUIRE(col < text);
+        }
+    }
+}
+
 TEST_CASE("Soft wraps at the right edge")
 {
     tib::cstring output;

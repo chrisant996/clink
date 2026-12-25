@@ -2981,8 +2981,11 @@ void display_manager::append_border(coord extent)
     }
 
     m_deepest_row = max<int32_t>(m_deepest_row, row + wrapped);
+
+    // Return to the origin, where the caller expects the cursor to be.
     if (extent.y - 1 + wrapped > 0)
         output(term_move_up(extent.y - 1 + wrapped));
+    output(term_col(m_origin.x));
 }
 
 void display_manager::output(const char* s, size_t len)
