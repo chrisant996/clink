@@ -2,6 +2,10 @@
 
 ### Releases from [chrisant996/clink](https://github.com/chrisant996/clink) fork
 
+#### Unreleased
+
+- Improved error reporting in the `oh-my-posh.clinkprompt` script.  Oh-my-posh changed its init script, which defeated the error reporting improvements added in v1.8.4; this restores them.
+
 #### v1.9.38
 
 - Fixed [#920](https://github.com/chrisant996/clink/issues/920); `glob-complete-word` and other globbing completion commands operate against context-sensitive completion generators, but should always operate only against the file system for compatibility with bash.
