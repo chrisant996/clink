@@ -82,7 +82,8 @@ clink.onbeginedit(function()
     end
 end)
 
-local init_script = os.getenv("CLINK_OHMYPOSH_INIT_SCRIPT")
+local keep = os.getenv("CLINK_OHMYPOSH_KEEP_INIT_SCRIPT")
+local init_script = (not keep) and os.getenv("CLINK_OHMYPOSH_INIT_SCRIPT")
 if init_script then
     loadfile(init_script)()
 else
@@ -129,6 +130,22 @@ else
     local loader = table.concat(improvement)
     pattern = pattern:gsub("%(%.%*%)", ".*")
     script = script:gsub(pattern, loader)
+
+    -- Keep a copy of the init script if requested.
+    keep = keep and keep:gsub("^%s+", ""):gsub("%s+$", "") or nil
+    if keep then
+        f, err = io.open(keep, "w")
+        if f then
+            f:write(script)
+            f:close()
+            os.setenv("CLINK_OHMYPOSH_KEEP_INIT_SCRIPT")
+            os.setenv("CLINK_OHMYPOSH_INIT_SCRIPT", keep)
+            -- TODO: fix ohmyposh init script so when loaded as a clinkprompt it
+            -- doesn't halt other prompt filters.
+        else
+            print(string.format("error writing '%s'; %s", outfile, err))
+        end
+    end
 
     -- Load the init script.
     local func, msg = load(script)
