@@ -82,13 +82,14 @@ clink.onbeginedit(function()
     end
 end)
 
-local init_script = os.getenv("CLINK_OHMYPOSH_INIT_SCRIPT")
+local keep = os.getenv("CLINK_OHMYPOSH_KEEP_INIT_SCRIPT")
+local init_script = (not keep) and os.getenv("CLINK_OHMYPOSH_INIT_SCRIPT")
 if init_script then
     loadfile(init_script)()
 else
     os.setenv("POSH_THEME", "")
     local cmdline = make_cmdline('init cmd')
-    log.info("oh-my-posh init command:  "..cmdline)
+    log.info("oh-my-posh init command:  " .. cmdline)
 
     local script
     local f = io.popen(cmdline)
@@ -101,24 +102,52 @@ else
         return
     end
 
+    -- Parse the themefile out of the init script.
+    local pattern = [[load%(io%.open%(['"](.*)['"],%s*['"]r['"]%):read%(\"%*a\"%)%)%(%)]]
+    local themefile = script:match(pattern)
+    if not themefile then
+        local malformed_error = script:match('^echo "(.*)"$')
+        if malformed_error then
+            return "Error running oh-my-posh; " .. malformed_error
+        end
+        log.info("oh-my-posh.clinkprompt:  unable to parse oh-my-post init script:")
+        for _, s in ipairs(string.explode(script, "\n")) do
+            log.info("    " .. s)
+        end
+    end
+
     -- If the script emitted by oh-my-posh doesn't have error handling, then
     -- add some error handling to help troubleshoot invocation errors.
-    local themefile = script:match("^%s*load%(io%.open%('(.*)',%s*\"r\"%):read%(\"%*a\"%)%)%(%)[\r\n%s]*$")
-    if themefile then
-        script = string.format("local file, msg = io.open('%s', \"r\")\n"..
-                               "if file then\n"..
-                               "    load(file:read(\"*a\"))()\n"..
-                               "    file:close()\n"..
-                               "else\n"..
-                               "    error(msg)\n"..
-                               "end", themefile)
+    local improvement = {
+        string.format("local file, msg = io.open('%s', \"r\")", themefile),
+        "if file then",
+        "    load(file:read(\"*a\"))()",
+        "    file:close()",
+        "else",
+        "    error(msg)",
+        "end",
+    }
+    local loader = table.concat(improvement)
+    pattern = pattern:gsub("%(%.%*%)", ".*")
+    script = script:gsub(pattern, loader)
+
+    -- Keep a copy of the init script if requested.
+    keep = keep and keep:gsub("^%s+", ""):gsub("%s+$", "") or nil
+    if keep then
+        f, err = io.open(keep, "w")
+        if f then
+            f:write(script)
+            f:close()
+            os.setenv("CLINK_OHMYPOSH_KEEP_INIT_SCRIPT")
+            os.setenv("CLINK_OHMYPOSH_INIT_SCRIPT", keep)
+            -- TODO: fix ohmyposh init script so when loaded as a clinkprompt it
+            -- doesn't halt other prompt filters.
+        else
+            print(string.format("error writing '%s'; %s", outfile, err))
+        end
     end
 
-    local malformed_error = script:match('^echo "(.*)"$')
-    if malformed_error then
-        return "Error running oh-my-posh; "..malformed_error
-    end
-
+    -- Load the init script.
     local func, msg = load(script)
     if not func then
         local err = "Error trying to load oh-my-posh Lua script:\n"
@@ -126,6 +155,7 @@ else
         return err
     end
 
+    -- Run the loaded init script.
     func()
 end
 
