@@ -111,7 +111,7 @@ TEST_CASE("SGR background color")
 }
 
 //------------------------------------------------------------------------------
-TEST_CASE("Override background color")
+TEST_CASE("Color overrides")
 {
     class recording_terminal_out : public test_terminal_out
     {
@@ -122,7 +122,8 @@ TEST_CASE("Override background color")
     };
 
     MAKE_CLEANUP([](){
-        clink_set_override_background(nullptr);
+        for (bool transient : {false, true})
+            clink_set_color_overrides(nullptr, transient);
         clink_set_border(nullptr);
         tib::term_redirect(nullptr);
     });
@@ -168,13 +169,16 @@ TEST_CASE("Override background color")
 
     SECTION("set and clear while editing")
     {
-        REQUIRE_LUA_DO_STRING(lua, "assert(clink.setoverridebackgroundcolor('0;97;48;5;17') == nil)");
+        REQUIRE_LUA_DO_STRING(lua, "assert(clink.getcoloroverrides() == nil)");
+        REQUIRE_LUA_DO_STRING(lua, "clink.setcoloroverrides({ rpromptbg='45', inputbg='0;97;48;5;17' })");
+        REQUIRE_LUA_DO_STRING(lua, "local t = clink.getcoloroverrides() assert(t.inputbg == '48;5;17' and t.rpromptbg == '45' and t.promptbg == nil)");
+        REQUIRE_LUA_DO_STRING(lua, "assert(clink.getcoloroverrides(true) == nil)");
 
         out.output.clear();
         display_readline();
         // Prompt.
-        REQUIRE(out.has("\x1b[0;48;5;17m\x1b[32mPRO\x1b[0;48;5;17mMPT>"));
-        REQUIRE(out.has("\x1b[33mRI\x1b[0;48;5;17mGHT"));
+        REQUIRE(!out.has("48;5;17mMPT>"));
+        REQUIRE(out.has("\x1b[33mRI\x1b[0;45mGHT"));
         // Custom colors, without and with an explicit background color.
         REQUIRE(out.has("\x1b[0;48;5;17;95mabc"));
         REQUIRE(out.has("\x1b[0;48;5;17;96;41mdef"));
@@ -182,12 +186,58 @@ TEST_CASE("Override background color")
         REQUIRE(g_prompt.equals(prompt.c_str()));
         REQUIRE(g_rprompt.equals(right.c_str()));
 
-        REQUIRE_LUA_DO_STRING(lua, "assert(clink.setoverridebackgroundcolor() == '48;5;17')");
-        REQUIRE_LUA_DO_STRING(lua, "assert(clink.setoverridebackgroundcolor() == nil)");
+        // The table is absolute, not incremental.
+        REQUIRE_LUA_DO_STRING(lua, "clink.setcoloroverrides(false, { promptbg='44' })");
+        REQUIRE_LUA_DO_STRING(lua, "local t = clink.getcoloroverrides() assert(t.inputbg == nil and t.promptbg == '44')");
+        REQUIRE_LUA_DO_STRING(lua, "clink.setcoloroverrides()");
+        REQUIRE_LUA_DO_STRING(lua, "assert(clink.getcoloroverrides() == nil)");
         out.output.clear();
         display_readline();
         REQUIRE(out.has("\x1b[0;95mabc"));
         REQUIRE(!out.has("48;5;17"));
+        REQUIRE(!out.has("\x1b[0;45m"));
+    }
+
+    SECTION("left prompt")
+    {
+        color_overrides overrides;
+        overrides.sparse_bg = "41";
+        overrides.prompt_prefix_bg = "42";
+        overrides.prompt_bg = "44";
+        clink_set_color_overrides(&overrides);
+
+        // Not applied until the prompt is set.
+        redisplay();
+        REQUIRE(out.has("\x1b[32mPRO\x1b[mMPT>"));
+
+        line_editor* editor = tester.get_editor();
+        out.output.clear();
+        editor->set_prompt("\none\x1b[mtwo\nabc\x1b[mdef>", nullptr, true);
+        REQUIRE(g_prompt_prefix.equals("\x1b[0;42m\none\x1b[0;42mtwo\n"));
+        REQUIRE(strstr(g_prompt.c_str(), "\x1b[0;44mabc\x1b[0;44mdef>\x1b[m"));
+        REQUIRE(out.has("\x1b[0;42mtwo"));
+        REQUIRE(out.has("\x1b[0;44mdef>"));
+
+        // The sparse line has its own color.
+        setting* spacing = settings::find("prompt.spacing");
+        REQUIRE(spacing != nullptr);
+        spacing->set("sparse");
+        editor->set_prompt("\none\nabc>", nullptr, true);
+        spacing->set();
+        REQUIRE(strstr(g_prompt_prefix.c_str(), "\x1b[0;41m\n\x1b[m\x1b[0;42mone\n"));
+        REQUIRE(!strstr(g_prompt_prefix.c_str(), "\x1b[0;42m\n"));
+
+        // The transient prompt has separate overrides.
+        color_overrides transient;
+        transient.prompt_bg = "45";
+        clink_set_color_overrides(&transient, true);
+        editor->set_prompt("one\ntwo>", nullptr, true, true);
+        REQUIRE(g_prompt_prefix.equals("one\n"));
+        REQUIRE(strstr(g_prompt.c_str(), "\x1b[0;45mtwo>"));
+
+        // Displaying the transient prompt puts the display manager into
+        // transient mode until the next reset.
+        reset_display_readline();
     }
 
     SECTION("border and hint row are not affected")
@@ -199,7 +249,9 @@ TEST_CASE("Override background color")
         border.left = "[[";
         border.right = "]]";
         clink_set_border(&border);
-        clink_set_override_background("48;5;17");
+        color_overrides overrides;
+        overrides.input_bg = "48;5;17";
+        clink_set_color_overrides(&overrides);
 
         // The border is drawn first, then the content.
         redisplay();

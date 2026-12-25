@@ -152,12 +152,29 @@ void override_sgr_background(const char* sgr, const char* bg, str_base& out);
 void override_text_background(const char* text, const char* bg, str_base& out);
 
 //------------------------------------------------------------------------------
-void clink_set_override_background(const char* sgr, bool transient=false);
-const char* clink_get_override_background(bool transient=false); // Returns nullptr if none.
-// These return the input pointer if there's no override, otherwise out.c_str().
+// Override colors.  Each is SGR parameters that replace the default background
+// color in one area.  Null or empty means there's no override for that area.
+struct color_overrides
+{
+    const char*     sparse_bg = nullptr;        // The blank line added when prompt.spacing = sparse.
+    const char*     prompt_prefix_bg = nullptr; // The multiline prompt prefix, minus the last line.
+    const char*     prompt_bg = nullptr;        // The last line of the prompt.
+    const char*     rprompt_bg = nullptr;       // The right side prompt.
+    const char*     input_bg = nullptr;         // The input area.
+};
+
+// Replaces the color overrides; nullptr clears them.  The prompt overrides
+// are applied by rl_module::set_prompt(), and only take effect the next time
+// a prompt is set.
+void clink_set_color_overrides(const color_overrides* overrides, bool transient=false);
+// Returns false if there are no overrides.  The pointers are valid until the
+// next call to clink_set_color_overrides().
+bool clink_get_color_overrides(color_overrides& out, bool transient=false);
+// These apply the input_bg override.  They return the input pointer if there's
+// no override, otherwise out.c_str().
 // They automatically use the current transient_prompt_context.
-const char* apply_override_background(const char* sgr, str_base& out);
-const char* apply_override_background_to_text(const char* text, str_base& out);
+const char* apply_override_input_background(const char* sgr, str_base& out);
+const char* apply_override_input_background_to_text(const char* text, str_base& out);
 
 //------------------------------------------------------------------------------
 // Transient prompt context.

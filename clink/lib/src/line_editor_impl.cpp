@@ -1152,7 +1152,7 @@ void line_editor_impl::before_display_readline()
     {
         str<> tmp;
         g_tib->set_suggestion_text(suffix.c_str(), suffix.length());
-        g_tib->set_usage_text(apply_override_background_to_text(usage, tmp));
+        g_tib->set_usage_text(apply_override_input_background_to_text(usage, tmp));
     }
     else
     {

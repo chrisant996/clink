@@ -1267,6 +1267,12 @@ int32 display_manager::write_with_clear(const char* text, int32 length)
                 clink_write(tib::term_erase_to_eol());
             if (length > 0)
             {
+                // Reset the color before the final newline, so that if the
+                // terminal scrolls then the new row isn't filled with the
+                // background color from the end of the text.
+                if (remaining <= 0)
+                    clink_write("\x1b[m", 3);
+
                 clink_write(eol, length);
 
                 // Make sure we are at column zero even after a newline,

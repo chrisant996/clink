@@ -27,7 +27,7 @@ local clinkprompt_module = ""           -- Lowercase copy of active_clinkprompt,
 local clinkprompt_dependson = {}        -- Index of clinkprompt module(s) the current module depends on (e.g. "flexprompt").
 local has_old_borders = nil             -- Has remembered borders.
 local old_border = {}                   -- Remembered borders, restored when a clinkprompt is deactivated.
-local old_background_color = {}         -- Remembered background color overrides, restored when a clinkprompt is deactivated.
+local old_color_overrides = {}          -- Remembered color overrides, restored when a clinkprompt is deactivated.
 -- luacheck: pop
 
 --------------------------------------------------------------------------------
@@ -537,27 +537,27 @@ function clink._internal._activate_clinkprompt_module(module)
         end
     end
 
-    -- Restore the old borders and background color override.
+    -- Restore the old borders and color overrides.
     if has_old_borders then
         for _, transient in ipairs({false, true}) do
             clink.setborder(transient, old_border[transient])
-            clink.setoverridebackgroundcolor(transient, old_background_color[transient])
+            clink.setcoloroverrides(transient, old_color_overrides[transient])
         end
         has_old_borders = nil
     end
 
-    -- Init new borders and background color override.
+    -- Init new borders and color overrides.
     if new_clinkprompt ~= "" then
-        -- Remember the old borders and background color override, and clear
-        -- the active border and background color override.
+        -- Remember the old borders and color overrides, and clear the active
+        -- borders and color overrides.
         for _, transient in ipairs({false, true}) do
-            -- Remember the old border and background color override.
+            -- Remember the old border and color overrides.
             old_border[transient] = clink.getborder(transient)
-            old_background_color[transient] = clink.getoverridebackgroundcolor(transient)
-            -- Clear border and background color override; each clinkprompt
-            -- module starts fresh.
+            old_color_overrides[transient] = clink.getcoloroverrides(transient)
+            -- Clear border and color overrides; each clinkprompt module
+            -- starts fresh.
             clink.setborder(transient)
-            clink.setoverridebackgroundcolor(transient)
+            clink.setcoloroverrides(transient)
         end
         has_old_borders = true
     end

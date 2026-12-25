@@ -870,7 +870,7 @@ force_reload_lua:
             for (bool transient : {false, true})
             {
                 clink_set_border(nullptr, transient);
-                clink_set_override_background(nullptr, transient);
+                clink_set_color_overrides(nullptr, transient);
             }
         }
         if (!m_prompt_filter)

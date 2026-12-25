@@ -1074,6 +1074,21 @@ bad_mode:
 }
 
 //------------------------------------------------------------------------------
+static const struct { const char* name; const char* tib::border_definition::* member; } c_border_fields[] =
+{
+    { "topleft",        &tib::border_definition::top_left },
+    { "top",            &tib::border_definition::top },
+    { "topright",       &tib::border_definition::top_right },
+    { "left",           &tib::border_definition::left },
+    { "right",          &tib::border_definition::right },
+    { "bottomleft",     &tib::border_definition::bottom_left },
+    { "bottom",         &tib::border_definition::bottom },
+    { "bottomright",    &tib::border_definition::bottom_right },
+    { "left2",          &tib::border_definition::left_2 },
+    { "right2",         &tib::border_definition::right_2 },
+};
+
+//------------------------------------------------------------------------------
 /// -name:  clink.setborder
 /// -ver:   1.99.6
 /// -arg:   [transient:boolean], [border:table]
@@ -1135,36 +1150,24 @@ static int32 set_border(lua_State* state)
     int pop_count = 1;
 
     tib::border_definition b;
-
     bool all_zero_width = true;
-    auto get_string_field = [&](const char* name, const char*& member)
+    for (const auto& field : c_border_fields)
     {
         ++pop_count;
-        lua_pushstring(state, name);
+        lua_pushstring(state, field.name);
         lua_rawget(state, 0 - pop_count);
         const char* value = lua_tostring(state, -1);
         const uint32 width = value ? cell_count(value, strlen(value)) : 0;
         if (width && width <= 100)
         {
-            member = value;
+            b.*field.member = value;
             all_zero_width = false;
         }
         else
         {
-            member = nullptr;
+            b.*field.member = nullptr;
         }
-    };
-
-    get_string_field("topleft", b.top_left);
-    get_string_field("top", b.top);
-    get_string_field("topright", b.top_right);
-    get_string_field("left", b.left);
-    get_string_field("right", b.right);
-    get_string_field("bottomleft", b.bottom_left);
-    get_string_field("bottom", b.bottom);
-    get_string_field("bottomright", b.bottom_right);
-    get_string_field("left2", b.left_2);
-    get_string_field("right2", b.right_2);
+    }
 
     // b contains borrowed strings from the Lua stack; must finish using b
     // before calling lua_pop.
@@ -1198,100 +1201,151 @@ static int32 get_border(lua_State* state)
     if (!b)
         return 0;
 
-    lua_createtable(state, 0, 10);
-
-    auto set_string_field = [&](const char* name, const char* value)
+    lua_createtable(state, 0, int32(_countof(c_border_fields)));
+    for (const auto& field : c_border_fields)
     {
-        lua_pushstring(state, name);
-        lua_pushstring(state, value);
-        lua_rawset(state, -3);
-    };
-
-    set_string_field("topleft", b->top_left);
-    set_string_field("top", b->top);
-    set_string_field("topright", b->top_right);
-    set_string_field("left", b->left);
-    set_string_field("right", b->right);
-    set_string_field("bottomleft", b->bottom_left);
-    set_string_field("bottom", b->bottom);
-    set_string_field("bottomright", b->bottom_right);
-
-    set_string_field("left2", b->left_2);
-    set_string_field("right2", b->right_2);
+        if (const char* value = b->*field.member)
+        {
+            lua_pushstring(state, field.name);
+            lua_pushstring(state, value);
+            lua_rawset(state, -3);
+        }
+    }
     return 1;
 }
 
 //------------------------------------------------------------------------------
-/// -name:  clink.setoverridebackgroundcolor
-/// -ver:   1.99.6
-/// -arg:   [transient:boolean], [color:string]
-/// -ret:   string | nil
-/// Overrides the default background color in the input line area.
+static const struct { const char* name; const char* color_overrides::* member; } c_color_override_fields[] =
+{
+    { "sparsebg",       &color_overrides::sparse_bg },
+    { "promptprefixbg", &color_overrides::prompt_prefix_bg },
+    { "promptbg",       &color_overrides::prompt_bg },
+    { "rpromptbg",      &color_overrides::rprompt_bg },
+    { "inputbg",        &color_overrides::input_bg },
+};
+
+//------------------------------------------------------------------------------
+/// -name:  clink.setcoloroverrides
+/// -ver:   1.99.7
+/// -arg:   [transient:boolean], [overrides:table]
+/// Overrides the default background color in the prompt and input line.
 ///
 /// If the <span class="arg">transient</span> argument is omitted or false,
-/// then it sets the background color for the normal prompt.  Otherwise it
-/// sets the background color for the transient prompt.
+/// then it sets the overrides for the normal prompt.  Otherwise it sets the
+/// overrides for the transient prompt.
 ///
-/// The <span class="arg">color</span> string is
+/// The <span class="arg">overrides</span> table replaces all of the previous
+/// overrides.  Any fields that are omitted have no override.  If
+/// <span class="arg">overrides</span> is nil or omitted or isn't a table, then
+/// all of the overrides are cleared.  To change only some of the overrides, use
+/// <a href="#clink.getcoloroverrides">clink.getcoloroverrides()</a> to get the
+/// current overrides, modify the table, and set the modified table.
+///
+/// The <span class="arg">overrides</span> table can include any of the
+/// following fields:
+/// -show:  local overrides = {
+/// -show:      sparsebg        = "44", -- The blank line added when the prompt.spacing setting is "sparse".
+/// -show:      promptprefixbg  = "44", -- The multiline prompt prefix, minus its last line.
+/// -show:      promptbg        = "44", -- The last line of the prompt.
+/// -show:      rpromptbg       = "44", -- The right side prompt.
+/// -show:      inputbg         = "44", -- The input area, including messages.
+/// -show:  }
+///
+/// Each field is a string with
 /// <a href="https://en.wikipedia.org/wiki/ANSI_escape_code#SGR">SGR parameters</a>
 /// that specify a background color; anything other than the background color
-/// is ignored.  If <span class="arg">color</span> is nil or omitted or doesn't
-/// specify a background color, then the override is cleared.
+/// is ignored.
 ///
-/// The override applies to the input text, the last line of the prompt, the
-/// right side prompt, and messages, wherever they use the default background
-/// color.  Colors that specify a background color are not affected.  The
-/// override does not apply to the border (see
-/// <a href="#clink.setborder">clink.setborder()</a>), or to anything above or
-/// below the input line.
+/// An override applies wherever its area uses the default background color.
+/// Colors that specify a background color are not affected.  The overrides do
+/// not apply to the border (see
+/// <a href="#clink.setborder">clink.setborder()</a>), or to anything below the
+/// input line.
 ///
-/// Returns the previous override, or nil if there was none.
-/// -show:  -- Use a dark blue background.
-/// -show:  local old = clink.setoverridebackgroundcolor("48;2;30;30;60")
+/// <strong>Note:</strong> The <code>sparsebg</code>,
+/// <code>promptprefixbg</code>, and <code>promptbg</code> overrides are applied
+/// only when the prompt is filtered.  Changing them does not affect a prompt
+/// that is already displayed, until the prompt is filtered again (see
+/// <a href="#clink.refilterprompt">clink.refilterprompt()</a>).  The
+/// <code>rpromptbg</code> and <code>inputbg</code> overrides are applied
+/// whenever the input line is displayed.
+///
+/// The transient prompt never has a sparse blank line, so
+/// <code>sparsebg</code> has no effect on the transient prompt.
+/// -show:  local p = clink.promptfilter()
 /// -show:
-/// -show:  -- Color setting syntax can be converted into SGR parameters.
-/// -show:  clink.setoverridebackgroundcolor(settings.parsecolor("on blue"))
+/// -show:  function p:filter()
+/// -show:      -- Color setting syntax can be converted into SGR parameters.
+/// -show:      local bg = settings.parsecolor("on blue")
+/// -show:      clink.setcoloroverrides({ promptprefixbg=bg, promptbg="48;2;30;30;60" })
+/// -show:  end
 /// -show:
-/// -show:  -- Restore the previous override, if any.
-/// -show:  clink.setoverridebackgroundcolor(old)
+/// -show:  -- Change only the input area.
+/// -show:  local overrides = clink.getcoloroverrides() or {}
+/// -show:  overrides.inputbg = "48;2;30;30;60"
+/// -show:  clink.setcoloroverrides(overrides)
 /// -show:
-/// -show:  clink.setoverridebackgroundcolor("40")          -- Set normal background override.
-/// -show:  clink.setoverridebackgroundcolor(false, "40")   -- Set normal background override.
-/// -show:  clink.setoverridebackgroundcolor(true, "40")    -- Set transient background override.
-/// -show:
-/// -show:  clink.setoverridebackgroundcolor()              -- Clear normal background override.
-/// -show:  clink.setoverridebackgroundcolor(false)         -- Clear normal background override.
-/// -show:  clink.setoverridebackgroundcolor(true)          -- Clear transient background override.
-static int32 set_override_background_color(lua_State* state)
+/// -show:  clink.setcoloroverrides()       -- Clear normal overrides.
+/// -show:  clink.setcoloroverrides(true)   -- Clear transient overrides.
+static int32 set_color_overrides(lua_State* state)
 {
-    const int32 index_transient = lua_isstring(state, 1) ? 0 : 1;
-    const int32 index_color = index_transient + 1;
+    const int32 index_transient = lua_istable(state, 1) ? 0 : 1;
+    const int32 index_overrides = index_transient + 1;
     const bool transient = (index_transient > 0 && lua_toboolean(state, index_transient));
-    const char* color = optstring(state, index_color, nullptr);
 
-    // Push the previous override before changing it.
-    lua_pushstring(state, clink_get_override_background(transient));
+    if (!lua_istable(state, index_overrides))
+    {
+        clink_set_color_overrides(nullptr, transient);
+        return 0;
+    }
 
-    clink_set_override_background(color, transient);
-    return 1;
+    // overrides contains borrowed strings from the Lua stack; must finish
+    // using it before popping them.
+    color_overrides overrides;
+    for (const auto& field : c_color_override_fields)
+    {
+        lua_pushstring(state, field.name);
+        lua_rawget(state, index_overrides);
+        overrides.*field.member = lua_tostring(state, -1);
+    }
+    clink_set_color_overrides(&overrides, transient);
+
+    lua_pop(state, int32(_countof(c_color_override_fields)));
+    return 0;
 }
 
 //------------------------------------------------------------------------------
-/// -name:  clink.getoverridebackgroundcolor
-/// -ver:   1.99.6
+/// -name:  clink.getcoloroverrides
+/// -ver:   1.99.7
 /// -arg:   [transient:boolean]
-/// -ret:   string | nil
-/// Gets the current override color for the default background color in the
-/// input line area, or nil if there isn't any.
+/// -ret:   table | nil
+/// Gets the current color overrides, if any.  Returns a table describing the
+/// current overrides, or nil if there are no overrides.
 ///
 /// If the <span class="arg">transient</span> argument is omitted or false,
-/// then it gets the background color for the normal prompt.  Otherwise it
-/// gets the background color for the transient prompt.
-static int32 get_override_background_color(lua_State* state)
+/// then it gets the overrides for the normal prompt.  Otherwise it gets the
+/// overrides for the transient prompt.
+///
+/// Refer to <a href="#clink.setcoloroverrides">clink.setcoloroverrides()</a>
+/// for details about the table fields.
+static int32 get_color_overrides(lua_State* state)
 {
-    const int32 index_transient = lua_isstring(state, 1) ? 0 : 1;
-    const bool transient = (index_transient > 0 && lua_toboolean(state, index_transient));
-    lua_pushstring(state, clink_get_override_background(transient));
+    const bool transient = lua_toboolean(state, 1);
+
+    color_overrides overrides;
+    if (!clink_get_color_overrides(overrides, transient))
+        return 0;
+
+    lua_createtable(state, 0, int32(_countof(c_color_override_fields)));
+    for (const auto& field : c_color_override_fields)
+    {
+        if (const char* value = overrides.*field.member)
+        {
+            lua_pushstring(state, field.name);
+            lua_pushstring(state, value);
+            lua_rawset(state, -3);
+        }
+    }
     return 1;
 }
 
@@ -1638,8 +1692,8 @@ void clink_lua_initialise(lua_state& lua, bool lua_interpreter)
         { 1,    "opensessionstream",      &open_session_stream },
         { 0,    "setborder",              &set_border },
         { 0,    "getborder",              &get_border },
-        { 0,    "setoverridebackgroundcolor", &set_override_background_color },
-        { 0,    "getoverridebackgroundcolor", &get_override_background_color },
+        { 0,    "setcoloroverrides",      &set_color_overrides },
+        { 0,    "getcoloroverrides",      &get_color_overrides },
         // Backward compatibility with the Clink 0.4.8 API.  Clink 1.0.0a1 had
         // moved these APIs away from "clink.", but backward compatibility
         // requires them here as well.

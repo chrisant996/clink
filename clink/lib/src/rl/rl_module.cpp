@@ -96,7 +96,18 @@ static std::shared_ptr<tib::key_table> s_vi_movement_bindings;
 static binding_table s_current_table = emacs_table;
 static bool s_current_replace = false;
 
-static str_moveable s_override_background[2]; // Normalized SGR parameters {normal, transient}.
+struct owned_color_overrides
+{
+    // Normalized SGR parameters.
+    str_moveable    sparse_bg;
+    str_moveable    prompt_prefix_bg;
+    str_moveable    prompt_bg;
+    str_moveable    rprompt_bg;
+    str_moveable    input_bg;
+};
+
+static owned_color_overrides s_color_overrides[2]; // {normal, transient}
+static str_moveable s_current_prompt_bg; // The prompt_bg that was applied to the current prompt.
 
 //------------------------------------------------------------------------------
 static std::shared_ptr<tib::key_table> get_mouse_bindings();
@@ -620,7 +631,7 @@ const char* rl_module::get_face_def(char face)
 {
     // This includes custom colors applied by word classifiers.
     static str<64> s_out;
-    return apply_override_background(get_original_face_def(face), s_out);
+    return apply_override_input_background(get_original_face_def(face), s_out);
 }
 
 //------------------------------------------------------------------------------
@@ -934,17 +945,33 @@ void refresh_prompt_mode_string()
             }
         }
     }
-    s_left.concat(g_prompt.c_str(), g_prompt.length());
 
-    str<> tmp;
-    g_tib->set_left_text(apply_override_background_to_text(s_left.c_str(), tmp));
+    // The override was already applied to g_prompt by set_prompt().
+    if (!s_left.empty() && !s_current_prompt_bg.empty())
+    {
+        str<> tmp;
+        override_text_background(s_left.c_str(), s_current_prompt_bg.c_str(), tmp);
+        s_left = tmp.c_str();
+    }
+
+    s_left.concat(g_prompt.c_str(), g_prompt.length());
+    g_tib->set_left_text(s_left.c_str());
 }
 
 //------------------------------------------------------------------------------
 static void refresh_right_text()
 {
+    const bool transient = transient_prompt_context::is_transient();
+    const str_base& bg = s_color_overrides[transient].rprompt_bg;
+    if (g_rprompt.empty() || bg.empty())
+    {
+        g_tib->set_right_text(g_rprompt.c_str());
+        return;
+    }
+
     str<> tmp;
-    g_tib->set_right_text(apply_override_background_to_text(g_rprompt.c_str(), tmp));
+    override_text_background(g_rprompt.c_str(), bg.c_str(), tmp);
+    g_tib->set_right_text(tmp.c_str());
 }
 
 //------------------------------------------------------------------------------
@@ -979,12 +1006,12 @@ static void apply_tib_color_table()
     std::shared_ptr<tib::color_table> colors = std::make_shared<tib::color_table>();
 
     const bool transient = transient_prompt_context::is_transient();
-    s_tib_colors_overridden = !s_override_background[transient].empty();
+    s_tib_colors_overridden = !s_color_overrides[transient].input_bg.empty();
 
     str<64> tmp;
     auto set_color = [&](tib::color_element element, const char* color)
     {
-        colors->set_color(element, apply_override_background(color, tmp));
+        colors->set_color(element, apply_override_input_background(color, tmp));
     };
 
     // The border definition owns the border's colors, so the background color
@@ -1007,62 +1034,146 @@ static void apply_tib_color_table()
 void maybe_apply_tib_color_table()
 {
     const bool transient = transient_prompt_context::is_transient();
-    if (s_tib_colors_overridden || !s_override_background[transient].empty())
+    if (s_tib_colors_overridden || !s_color_overrides[transient].input_bg.empty())
         apply_tib_color_table();
 }
 
 //------------------------------------------------------------------------------
-const char* apply_override_background(const char* sgr, str_base& out)
+const char* apply_override_input_background(const char* sgr, str_base& out)
 {
     if (!sgr)
         return sgr;
     const bool transient = transient_prompt_context::is_transient();
-    if (s_override_background[transient].empty())
+    if (s_color_overrides[transient].input_bg.empty())
         return sgr;
-    override_sgr_background(sgr, s_override_background[transient].c_str(), out);
+    override_sgr_background(sgr, s_color_overrides[transient].input_bg.c_str(), out);
     return out.c_str();
 }
 
 //------------------------------------------------------------------------------
-const char* apply_override_background_to_text(const char* text, str_base& out)
+const char* apply_override_input_background_to_text(const char* text, str_base& out)
 {
     if (!text || !*text)
         return text;
     const bool transient = transient_prompt_context::is_transient();
-    if (s_override_background[transient].empty())
+    if (s_color_overrides[transient].input_bg.empty())
         return text;
-    override_text_background(text, s_override_background[transient].c_str(), out);
+    override_text_background(text, s_color_overrides[transient].input_bg.c_str(), out);
     return out.c_str();
 }
 
 //------------------------------------------------------------------------------
-void clink_set_override_background(const char* sgr, bool transient)
+// Applies the left side prompt overrides to the prompt string.
+static void apply_prompt_overrides(str_base& prompt, bool transient)
+{
+    const owned_color_overrides& overrides = s_color_overrides[transient];
+    if (overrides.sparse_bg.empty() && overrides.prompt_prefix_bg.empty() && overrides.prompt_bg.empty())
+        return;
+
+    static const char c_normal[] = "\x1b[m";
+    const char* text = prompt.c_str();
+    const char* last_line = strrchr(text, '\n');
+    last_line = last_line ? last_line + 1 : text;
+
+    str<> out;
+    str<> tmp;
+
+    // When prompt.spacing is sparse, the host inserts a newline at the
+    // beginning of the prompt (but not in the transient prompt).
+    if (!transient && *text == '\n' && is_sparse_prompt_spacing())
+    {
+        if (overrides.sparse_bg.empty())
+            out << "\n";
+        else
+            out << "\x1b[0;" << overrides.sparse_bg.c_str() << "m\n" << c_normal;
+        ++text;
+    }
+
+    if (text < last_line)
+    {
+        str<> prefix;
+        prefix.concat(text, int32(last_line - text));
+        if (overrides.prompt_prefix_bg.empty())
+        {
+            out << prefix.c_str();
+        }
+        else
+        {
+            override_text_background(prefix.c_str(), overrides.prompt_prefix_bg.c_str(), tmp);
+            out << tmp.c_str() << c_normal;
+        }
+    }
+
+    if (overrides.prompt_bg.empty())
+    {
+        out << last_line;
+    }
+    else
+    {
+        override_text_background(last_line, overrides.prompt_bg.c_str(), tmp);
+        out << tmp.c_str();
+    }
+
+    prompt = out.c_str();
+}
+
+//------------------------------------------------------------------------------
+static bool set_override(str_moveable& member, const char* sgr)
 {
     str<> bg;
     normalize_sgr_background(sgr, bg);
-    if (s_override_background[transient].equals(bg.c_str()))
-        return;
+    if (member.equals(bg.c_str()))
+        return false;
 
-    {
-        dbg_ignore_scope(snapshot, "s_override_background");
-        s_override_background[transient] = bg.c_str();
-    }
+    dbg_ignore_scope(snapshot, "s_color_overrides");
+    member = bg.c_str();
+    return true;
+}
+
+//------------------------------------------------------------------------------
+void clink_set_color_overrides(const color_overrides* _overrides, bool transient)
+{
+    const color_overrides none;
+    const color_overrides& overrides = _overrides ? *_overrides : none;
+    owned_color_overrides& owned = s_color_overrides[transient];
+
+    // These take effect the next time set_prompt() is called.
+    set_override(owned.sparse_bg, overrides.sparse_bg);
+    set_override(owned.prompt_prefix_bg, overrides.prompt_prefix_bg);
+    set_override(owned.prompt_bg, overrides.prompt_bg);
+
+    const bool rprompt_changed = set_override(owned.rprompt_bg, overrides.rprompt_bg);
+    const bool input_changed = set_override(owned.input_bg, overrides.input_bg);
 
     // If editing is in progress, update the colors that were already given to
     // tib.  Otherwise on_begin_line() takes care of it.
-    if (g_tib && g_rl_buffer)
+    if ((rprompt_changed || input_changed) && g_tib && g_rl_buffer)
     {
         apply_tib_color_table();
-        refresh_prompt_mode_string();
         refresh_right_text();
         want_redisplay_readline();
     }
 }
 
 //------------------------------------------------------------------------------
-const char* clink_get_override_background(bool transient)
+bool clink_get_color_overrides(color_overrides& out, bool transient)
 {
-    return s_override_background[transient].empty() ? nullptr : s_override_background[transient].c_str();
+    const owned_color_overrides& owned = s_color_overrides[transient];
+    bool any = false;
+    auto get = [&any](const str_base& member) -> const char*
+    {
+        if (member.empty())
+            return nullptr;
+        any = true;
+        return member.c_str();
+    };
+
+    out.sparse_bg = get(owned.sparse_bg);
+    out.prompt_prefix_bg = get(owned.prompt_prefix_bg);
+    out.prompt_bg = get(owned.prompt_bg);
+    out.rprompt_bg = get(owned.rprompt_bg);
+    out.input_bg = get(owned.input_bg);
+    return any;
 }
 
 //------------------------------------------------------------------------------
@@ -2808,6 +2919,7 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool _redisp
     m_rl_prompt.clear();
     m_rl_rprompt.clear();
 
+    str_moveable left;
     {
         str<16> tmp;
         const char* prompt_color = build_color_sequence(g_color_prompt, tmp, true);
@@ -2819,8 +2931,8 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool _redisp
                 leading_newlines.concat(prompt, 1);
                 ++prompt;
             }
-            m_rl_prompt.concat(leading_newlines.c_str(), leading_newlines.length());
-            m_rl_prompt.concat(prompt_color);
+            left.concat(leading_newlines.c_str(), leading_newlines.length());
+            left.concat(prompt_color);
             if (rprompt)
                 m_rl_rprompt.concat(prompt_color);
         }
@@ -2830,7 +2942,9 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool _redisp
     const ansi_handler term = get_current_ansi_handler();
     if (term != ansi_handler::conemu && term != ansi_handler::winterminal)
         flags |= ecma48_processor_flags::apply_title;
-    ecma48_processor(prompt, &m_rl_prompt, nullptr/*cell_count*/, flags);
+    left.concat(prompt);
+    apply_prompt_overrides(left, transient);
+    ecma48_processor(left.c_str(), &m_rl_prompt, nullptr/*cell_count*/, flags);
     if (rprompt)
         ecma48_processor(rprompt, &m_rl_rprompt, nullptr/*cell_count*/, flags);
 
@@ -2873,6 +2987,13 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool _redisp
     // Larger scope than the others to affect rl_forced_update_display().
 // TODO-TIB: this won't correctly remove the comment row -- won't it?  Why not?
     rollback<bool> dmncr(g_display_manager_no_comment_row, transient || g_display_manager_no_comment_row);
+
+    // Remember which override was applied to the prompt, so that the modmark
+    // and editing mode string can match it.
+    {
+        dbg_ignore_scope(snapshot, "s_current_prompt_bg");
+        s_current_prompt_bg = s_color_overrides[transient].prompt_bg.c_str();
+    }
 
     // Update the prompt.
     fixup_prompt(m_rl_prompt);

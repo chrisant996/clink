@@ -13,7 +13,7 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 
 ### Scenarios
 - [x] Make sure it's possible to consistently use a different background color for all Clink output, versus command output.  It's another way to "frame" command output.
-- [x] Maybe have a way to supersede `color.*` settings, so a custom prompt (or custom theme?) can cohesively control colors without writing them to the `clink_settings` file.  Or maybe just a way to override the SGR default background color...?  _[Added `clink.setoverridebackgroundcolor()`]_
+- [x] Maybe have a way to supersede `color.*` settings, so a custom prompt (or custom theme?) can cohesively control colors without writing them to the `clink_settings` file.  Or maybe just a way to override the SGR default background color...?  _[Added `clink.setcoloroverrides()`]_
 - [x] Make sure an animated prompt doesn't cause the suggestion list header to flicker.
 - [x] Make sure it's possible to easily apply different kinds of borders around the Clink input line.
 
