@@ -44,6 +44,20 @@ TEST_CASE("Select complete")
         tester.run();
     }
 
+    SECTION("No matches")
+    {
+        tester.set_input("kjahsdf" DO_COMPLETE);
+        tester.set_expected_output("kjahsdf");
+        tester.run();
+    }
+
+    SECTION("No matches after previous completion")
+    {
+        tester.set_input("x" DO_COMPLETE "kjahsdf" DO_COMPLETE);
+        tester.set_expected_output("xyz kjahsdf");
+        tester.run();
+    }
+
     SECTION("Accept first")
     {
         tester.set_input("ab" DO_COMPLETE "\r");

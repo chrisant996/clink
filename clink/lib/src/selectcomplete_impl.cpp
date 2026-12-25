@@ -1246,7 +1246,7 @@ void selectcomplete_impl::init_matches()
     const char* needle = m_needle.c_str();
     if (g_match_expand_abbrev.get() && !m_matches.get_match_count())
     {
-        tmp.concat(m_buffer->get_buffer() + m_anchor, m_point - m_anchor);
+        tmp.concat(m_buffer->get_buffer() + m_anchor, m_buffer->get_cursor() - m_anchor);
 
         if (rl_complete_with_tilde_expansion && tmp.c_str()[0] == '~')
         {
