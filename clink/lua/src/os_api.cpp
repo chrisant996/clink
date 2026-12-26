@@ -3185,6 +3185,23 @@ os_stringresult:
 }
 
 //------------------------------------------------------------------------------
+// Replaces os.exit() in the standalone interpreter so that the terminal can
+// be ended before static finalizers run.
+static int32 interpreter_exit(lua_State* state)
+{
+    const int32 status = (lua_isboolean(state, 1) ?
+                          (lua_toboolean(state, 1) ? EXIT_SUCCESS : EXIT_FAILURE) :
+                          luaL_optint(state, 1, EXIT_SUCCESS));
+
+    // Close Lua first, since finalizers can use the terminal.
+    if (lua_toboolean(state, 2))
+        lua_close(state);
+
+    uninit_terminal();
+    exit(status);
+}
+
+//------------------------------------------------------------------------------
 void os_lua_initialise(lua_state& lua, bool interpreter)
 {
     static const struct {
@@ -3254,13 +3271,14 @@ void os_lua_initialise(lua_state& lua, bool interpreter)
         lua_rawset(state, -3);
     }
 
-    if (!interpreter)
-    {
-        // Disallow direct os.exit() calls from Lua scripts inside Clink.
-        lua_pushliteral(state, "exit");
+    // Disallow direct os.exit() calls from Lua scripts inside Clink.  In the
+    // standalone interpreter, os.exit() must end the terminal first.
+    lua_pushliteral(state, "exit");
+    if (interpreter)
+        lua_pushcfunction(state, &interpreter_exit);
+    else
         lua_pushnil(state);
-        lua_rawset(state, -3);
-    }
+    lua_rawset(state, -3);
 
     lua_pop(state, 1);
 }
