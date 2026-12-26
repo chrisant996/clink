@@ -21,8 +21,7 @@ bool g_show_hide_cursor = true;
 bool g_bracketed_paste = false;
 #endif
 
-static terminal_host s_default_host;
-static terminal_host* s_host = &s_default_host;
+static terminal_host* s_host = nullptr;     // Null means no custom host.
 bool g_term_log_read_key = false;
 bool g_term_input_trace = false;
 
@@ -481,18 +480,20 @@ terminal_out* terminal_host::new_terminal_out()
 void set_terminal_host(terminal_host* host)
 {
     assert(!s_term_began);
-    s_host = host ? host : &s_default_host;
+    s_host = host;
 }
 
 void term_input_trace(const char* event, int32_t value, size_t count)
 {
     assert(g_term_input_trace);
+    assert(s_host);
     s_host->on_input_trace(event, value, count);
 }
 
 void term_log_read_key(int32_t key, const char* src)
 {
     assert(g_term_log_read_key);
+    assert(s_host);
     s_host->on_read_key(key, src);
 }
 
@@ -526,10 +527,10 @@ void term_begin()
         assert(!s_terminal_in);
         assert(!s_terminal_out);
         assert(!s_terminal_old_out);
-        s_terminal_in = s_host->new_terminal_in(s_pushed);
-        s_terminal_out = s_host->new_terminal_out();
-        g_term_log_read_key = s_host->wants_read_key_log();
-        g_term_input_trace = s_host->wants_input_trace();
+        s_terminal_in = s_host ? s_host->new_terminal_in(s_pushed) : new_basic_terminal_in(s_pushed);
+        s_terminal_out = s_host ? s_host->new_terminal_out() : new_basic_terminal_out();
+        g_term_log_read_key = s_host && s_host->wants_read_key_log();
+        g_term_input_trace = s_host && s_host->wants_input_trace();
     }
 
     ++s_term_began;
@@ -584,7 +585,8 @@ void term_end()
         if (s_terminal_old_out)
             term_redirect(nullptr);
 
-        s_host->on_terminal_end();
+        if (s_host)
+            s_host->on_terminal_end();
         g_term_log_read_key = false;
         g_term_input_trace = false;
 
@@ -877,8 +879,16 @@ public:
     ~auto_term_end()
     {
         s_term_ended = true;
+        // A custom host, or things it uses, may have already been destroyed.
+        // So it's the host's responsibility to end the terminal before exit.
         if (!s_term_zombie)
-            term_sigint();
+        {
+            // The host didn't end the terminal, so the cursor could stay hidden,
+            // console modes might not be restored, etc.
+            assert(!s_host || !s_term_began);
+            if (!s_host)
+                term_sigint();
+        }
     }
 };
 

@@ -97,7 +97,13 @@ public:
     log_read_key_func_t m_log_read_key = nullptr;
 };
 
-void install_test_terminal();
+class test_terminal_scope
+{
+public:
+                        test_terminal_scope();
+                        ~test_terminal_scope();
+};
+
 test_terminal_host& get_test_terminal_host();
 
 class dispatcher_tester : public tib::dispatcher_target

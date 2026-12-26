@@ -93,8 +93,12 @@ public:
 };
 
 // The host owns the terminal_host object, which must outlive any terminal
-// created through it.  Pass nullptr to restore the default.  Must not be
-// called while a terminal is active.
+// created through it.  Pass nullptr for no custom host, which uses tib's
+// stock behavior.  Must not be called while a terminal is active.
+//
+// When there is a custom host, the program must call term_end() or
+// term_sigint() before it exits.  Tib automatically ends a terminal that's
+// still active during exit only when there is no custom host.
 void set_terminal_host(terminal_host* host);
 
 void term_begin();

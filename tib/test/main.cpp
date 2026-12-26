@@ -46,8 +46,7 @@ int main(int argc, char** argv)
     test::g_use_gui_assertions = _isatty(_fileno(stdout));
 
     tib::set_test_harness();
-    install_test_terminal();
-    tib::term_begin();
+    test_terminal_scope term_scope;
 
     bool list = false;
     bool times = false;

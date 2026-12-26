@@ -10,6 +10,28 @@
 #include "tib_private.h"
 #include <assert.h>
 
+static test_terminal_host s_test_terminal_host;
+
+// BUGBUG: there's no reason for this to be a global function; move it into
+// test_terminal_scope if absolutely required, but also I'm skeptical about
+// whether tests truly need this.
+test_terminal_host& get_test_terminal_host()
+{
+    return s_test_terminal_host;
+}
+
+test_terminal_scope::test_terminal_scope()
+{
+    tib::set_terminal_host(&s_test_terminal_host);
+    tib::term_begin();
+}
+
+test_terminal_scope::~test_terminal_scope()
+{
+    tib::term_end();
+    tib::set_terminal_host(nullptr);
+}
+
 tib::terminal_in* test_terminal_host::new_terminal_in(tib::pushed_input& pushed)
 {
     return new test_terminal_in(pushed);
@@ -24,13 +46,6 @@ void test_terminal_host::on_read_key(int32_t key, const char* src) noexcept
 {
     if (m_log_read_key)
         m_log_read_key(key, src);
-}
-
-static test_terminal_host s_test_terminal_host;
-
-test_terminal_host& get_test_terminal_host()
-{
-    return s_test_terminal_host;
 }
 
 test_terminal_in* test_terminal_in::s_instance = nullptr;
@@ -161,11 +176,6 @@ test_output_stream::~test_output_stream()
 uint32_t test_output_stream::get_ding_count() const noexcept
 {
     return m_terminal->m_ding_count;
-}
-
-void install_test_terminal()
-{
-    tib::set_terminal_host(&s_test_terminal_host);
 }
 
 bool add_binding(tib::key_table& table, const char* sequence, const char* name)
