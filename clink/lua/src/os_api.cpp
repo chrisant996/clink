@@ -3185,7 +3185,7 @@ os_stringresult:
 }
 
 //------------------------------------------------------------------------------
-void os_lua_initialise(lua_state& lua)
+void os_lua_initialise(lua_state& lua, bool interpreter)
 {
     static const struct {
         const char* name;
@@ -3251,6 +3251,14 @@ void os_lua_initialise(lua_state& lua)
     {
         lua_pushstring(state, method.name);
         lua_pushcfunction(state, method.method);
+        lua_rawset(state, -3);
+    }
+
+    if (!interpreter)
+    {
+        // Disallow direct os.exit() calls from Lua scripts inside Clink.
+        lua_pushliteral(state, "exit");
+        lua_pushnil(state);
         lua_rawset(state, -3);
     }
 

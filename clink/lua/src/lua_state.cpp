@@ -105,7 +105,7 @@ extern setting_bool g_debug_log_output_callstacks;
 void internal_lua_initialise(lua_state&, bool lua_interpreter=false);
 void internal_lua_revoke(lua_state&);
 void clink_lua_initialise(lua_state&, bool lua_interpreter=false);
-void os_lua_initialise(lua_state&);
+void os_lua_initialise(lua_state&, bool lua_interpreter=false);
 void io_lua_initialise(lua_state&);
 void console_lua_initialise(lua_state&, bool lua_interpreter=false);
 void path_lua_initialise(lua_state&);
@@ -388,7 +388,7 @@ void lua_state::initialise(lua_state_flags flags)
     // Initialize API namespaces.
     internal_lua_initialise(self, interpreter);
     clink_lua_initialise(self, interpreter);
-    os_lua_initialise(self);
+    os_lua_initialise(self, interpreter);
     io_lua_initialise(self);
     console_lua_initialise(self, interpreter);
     path_lua_initialise(self);
