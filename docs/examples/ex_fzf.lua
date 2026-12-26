@@ -8,7 +8,7 @@ local function get_fzf()
     if not command or command == "" then
         command = "fzf.exe"
     else
-        command = os.getshortname(command)
+        command = os.getshortpathname(command)
     end
     if height and height ~= "" then
         command = command..' --height '..height
