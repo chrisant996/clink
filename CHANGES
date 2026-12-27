@@ -2,8 +2,9 @@
 
 ### Releases from [chrisant996/clink](https://github.com/chrisant996/clink) fork
 
-#### Unreleased
+#### v1.9.39
 
+- Reset completions and suggestions when an argmatcher is loaded.  This fixes a race condition that can happen if a computer takes a while to search the system PATH variable, which allowed stale completions and suggestions to be used briefly.
 - Improved error reporting in the `oh-my-posh.clinkprompt` script.  Oh-my-posh changed its init script, which defeated the error reporting improvements added in v1.8.4; this restores them.
 
 #### v1.9.38
