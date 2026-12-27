@@ -5,4 +5,6 @@ tags
 *.log
 *.patch
 
+tools/clinkver_data.lua
+
 !.vscode
