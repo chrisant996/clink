@@ -914,7 +914,12 @@ void display_manager::display()
     // The last line of the prompt is handled by tib in set_left_text().
     int32 prompt_prefix_lines = 0;
     if (prompt_prefix && *prompt_prefix && forced_display)
+    {
         prompt_prefix_lines = write_with_clear(prompt_prefix, strlen(prompt_prefix));
+        // The prompt prefix may have a different number of lines than before,
+        // which moves tib's origin row.
+        g_tib->reset_origin_row();
+    }
 
 // TODO-TIB: how to fit this into the display optimizations properly?
     // Let the application have a chance to do processing; for example to parse
@@ -1089,6 +1094,7 @@ void display_manager::display()
             // Go back up to the end of the display, where tib expects the
             // cursor to be after move_to_end_of_display().
             clink_write(tib::term_move_up(delta));
+            g_tib->move_to_caret_position();
         }
         clear_suggestion_list = true;
         s_defer_erase_extra_lines = 0;

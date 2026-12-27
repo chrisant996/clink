@@ -12,6 +12,11 @@
 #include "history_list.h"
 
 #include <core/array.h>
+#include <lib/display_readline.h>
+#include <terminal/terminal.h>
+
+#include <string>
+#include <vector>
 
 //------------------------------------------------------------------------------
 #define CTRL_A "\x01"
@@ -572,4 +577,191 @@ TEST_CASE("yank history argument")
     tester.set_expected_output(expected);
     tester.run();
     REQUIRE(list->get_index() == index);
+}
+
+//------------------------------------------------------------------------------
+// Emulates enough of a terminal to verify what ends up on the screen.  The
+// cursor starts on the bottom row.
+class screen_terminal_out : public test_terminal_out
+{
+public:
+    screen_terminal_out(int32 rows) : m_rows(rows), m_y(rows - 1) {}
+
+    void write(const char* text, size_t length) noexcept override
+    {
+        for (const char* const end = text + length; text < end;)
+        {
+            const char c = *(text++);
+            if (c == '\r')
+                m_x = 0;
+            else if (c == '\n')
+                line_feed();
+            else if (c == '\b')
+                m_x = max<int32>(m_x - 1, 0);
+            else if (c == '\x1b' && text < end && *text == '[')
+            {
+                ++text;
+                int32 n = 0;
+                while (text < end && !(*text >= '@' && *text <= '~'))
+                {
+                    if (*text >= '0' && *text <= '9')
+                        n = n * 10 + (*text - '0');
+                    ++text;
+                }
+                if (text < end)
+                    csi(*(text++), n);
+            }
+            else if (c == '\x1b' && text < end && *text == ']')
+            {
+                while (text < end && *text != '\a' && *text != '\\')
+                    ++text;
+                if (text < end)
+                    ++text;
+            }
+            else if (uint8(c) >= ' ')
+            {
+                std::string& row = m_rows[m_y];
+                if (row.length() <= size_t(m_x))
+                    row.resize(m_x + 1, ' ');
+                row[m_x++] = c;
+            }
+        }
+    }
+
+    // Returns the text of a row, counting up from the bottom row.
+    std::string from_bottom(int32 index) const
+    {
+        std::string row = m_rows[m_rows.size() - 1 - index];
+        while (!row.empty() && row.back() == ' ')
+            row.pop_back();
+        return row;
+    }
+
+    int32 cursor_from_bottom() const { return int32(m_rows.size()) - 1 - m_y; }
+
+    void dump() const
+    {
+        for (const auto& row : m_rows)
+            printf("|%s\n", row.c_str());
+        printf("cursor %d,%d\n", m_x, m_y);
+    }
+
+private:
+    void line_feed()
+    {
+        // Windows consoles return to the first column on LF, by default.
+        m_x = 0;
+        if (m_y + 1 < int32(m_rows.size()))
+        {
+            ++m_y;
+            return;
+        }
+        m_rows.erase(m_rows.begin());
+        m_rows.emplace_back();
+    }
+
+    void csi(char final, int32 n)
+    {
+        std::string& row = m_rows[m_y];
+        switch (final)
+        {
+        case 'A':   m_y = max<int32>(m_y - max<int32>(n, 1), 0); break;
+        case 'B':   m_y = min<int32>(m_y + max<int32>(n, 1), int32(m_rows.size()) - 1); break;
+        case 'G':   m_x = max<int32>(n, 1) - 1; break;
+        case 'K':   row.resize(min<size_t>(row.length(), m_x)); break;
+        case 'J':
+            row.resize(min<size_t>(row.length(), m_x));
+            for (size_t i = m_y + 1; i < m_rows.size(); ++i)
+                m_rows[i].clear();
+            break;
+        }
+    }
+
+    std::vector<std::string> m_rows;
+    int32 m_x = 0;
+    int32 m_y = 0;
+};
+
+//------------------------------------------------------------------------------
+TEST_CASE("Prompt height changes at bottom of terminal")
+{
+    line_editor::desc desc(nullptr);
+    line_editor_tester tester(desc, "&|", nullptr);
+    tester.feed_input("abc");
+
+    screen_terminal_out screen(12);
+    // Must run before screen is destroyed, since tester uses the terminal in
+    // its destructor.
+    MAKE_CLEANUP([](){
+        clink_set_border(nullptr);
+        reset_display_readline();
+        tib::term_redirect(nullptr);
+    });
+    tib::term_redirect(&screen);
+
+    // The short borders keep the rows easy to compare.
+    tib::border_definition border;
+    border.top = "=";
+    border.bottom = "-";
+
+    line_editor* const editor = tester.get_editor();
+
+    // An earlier test may have enabled the suggestion list, which hides hints.
+    setting* const hide_hints = settings::find("suggestionlist.hide_hints");
+    hide_hints->set("false");
+    MAKE_CLEANUP([hide_hints](){ hide_hints->set(); });
+
+    for (const bool use_border : { false, true })
+    {
+        clink_set_border(use_border ? &border : nullptr);
+        reset_display_readline();
+        editor->set_prompt("one\n>", nullptr, true);
+        force_comment_row("HINT");
+
+        static const char* const c_prompts[] =
+        {
+            "one\ntwo\n>",
+            "one\ntwo\nthree\nfour\n>",
+            "one\ntwo\n>",
+            ">",
+            "one\ntwo\nthree\n>",
+        };
+
+        for (const char* prompt : c_prompts)
+        {
+            editor->set_prompt(prompt, nullptr, true);
+
+            // Find the hint row; the prompt can move up when it shrinks.
+            int32 hint = 0;
+            while (hint < 11 && screen.from_bottom(hint) != "HINT")
+                ++hint;
+
+            auto dump = [&]() { printf("border %d, prompt '%s'\n", use_border, prompt); screen.dump(); };
+            REQUIRE(screen.from_bottom(hint) == "HINT", dump);
+            for (int32 i = 0; i < hint; ++i)
+                REQUIRE(screen.from_bottom(i).empty(), dump);
+
+            int32 row = hint + 1;
+            if (use_border)
+                REQUIRE(screen.from_bottom(row++).substr(0, 4) == "----", dump);
+            REQUIRE(screen.cursor_from_bottom() == row, dump);
+            REQUIRE(screen.from_bottom(row++).substr(0, 4) == ">abc", dump);
+            if (use_border)
+                REQUIRE(screen.from_bottom(row++).substr(0, 4) == "====", dump);
+
+            // The rows of the prompt prefix are above the input.
+            std::vector<std::string> prefix;
+            const char* begin = prompt;
+            for (const char* p = prompt; *p; ++p)
+            {
+                if (*p == '\n')
+                {
+                    prefix.emplace_back(begin, p - begin);
+                    begin = p + 1;
+                }
+            }
+            for (size_t i = prefix.size(); i--;)
+                REQUIRE(screen.from_bottom(row++) == prefix[i], dump);
+        }
+    }
 }
