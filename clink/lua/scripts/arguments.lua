@@ -2951,10 +2951,11 @@ local function _has_argmatcher(command_word, quoted, no_cmd)
 
     -- Don't invoke the recognizer while generating matches from history, as
     -- that could be excessively expensive (could queue thousands of lookups).
-    local recognized
+    local recognized, pending
     if not (internal.co_state._argmatcher_fromhistory and internal.co_state._argmatcher_fromhistory.argmatcher) then
         -- Pass true because argmatcher lookups always treat ^ literally.
-        local _, _, file = clink.recognizecommand(command_word, true)
+        local _, ready, file = clink.recognizecommand(command_word, true)
+        pending = (ready == false)
         if file then
             command_word = clink.lower(file)
             recognized = file
@@ -2962,6 +2963,12 @@ local function _has_argmatcher(command_word, quoted, no_cmd)
     end
 
     local argmatcher = _is_argmatcher_loaded(command_word, quoted, no_cmd)
+
+    -- Recognition can finish after an auto-suggestion has generated fallback
+    -- matches.  Let the next completion try the on-demand argmatcher again.
+    if not argmatcher and pending and internal.co_state._current_builder then
+        internal.co_state._current_builder:setvolatile()
+    end
 
     -- If an argmatcher isn't loaded, look for a Lua script by that name in one
     -- of the completions directories.  If found, load it and check again.
