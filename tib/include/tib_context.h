@@ -310,6 +310,7 @@ public:
     bool                is_displayed() const;
     void                display();
     void                force_redisplay();
+    void                reset_origin_row();
     void                move_to_origin(bool force_left_edge=false);
     void                move_to_caret_position(bool force_column=false);
     void                move_to_end_of_display(bool cr=false);

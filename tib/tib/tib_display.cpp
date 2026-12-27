@@ -1342,6 +1342,17 @@ void display_manager::force_redisplay()
     m_force_redisplay = true;
 }
 
+void display_manager::reset_origin_row()
+{
+    // m_deepest_row is relative to the origin, so rows it covered might not
+    // exist relative to the new origin, e.g. if they would fall past the new
+    // bottom of the terminal.  Only the cursor's row is certain.
+    m_deepest_row = max<int32_t>(m_relative_cursor.y, 0);
+
+    // The screen no longer matches m_displayed, so no rows can be reused.
+    force_redisplay();
+}
+
 void display_manager::print_text_with_faces(coord& cursor, const char* t, const char* f, size_t len)
 {
     static const char c_hyperlink[] = "\x1b]8;;";

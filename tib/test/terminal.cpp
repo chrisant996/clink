@@ -821,6 +821,41 @@ TEST_CASE("Soft wraps at the right edge")
     }
 }
 
+TEST_CASE("Origin moved by the host")
+{
+    tib::cstring output;
+    test_output_stream stream(output);
+
+    tib::input_box box;
+    box.set_max_width(8);
+    box.initialize("abc");
+    tib::additional_display_line line;
+    line.text.set("hint");
+    line.width = 4;
+    box.set_additional_lines({ line });
+    box.set_origin(1);
+    box.display();
+    REQUIRE(box.get_extent().y == 2);
+
+    // The rows exist already, so CUD moves down.
+    output.clear();
+    box.force_redisplay();
+    box.display();
+    REQUIRE(count_crlf(output) == 0);
+    REQUIRE(count_rows_down(output) == 1);
+
+    // The rows might not exist below the new origin, so CRLF moves down.
+    box.move_to_origin();
+    box.reset_origin_row();
+    output.clear();
+    box.display();
+    REQUIRE(strstr(output.c_str(), "abc") != nullptr);
+    REQUIRE(strstr(output.c_str(), "hint") != nullptr);
+    REQUIRE(count_crlf(output) == 1);
+    REQUIRE(count_rows_down(output) == 1);
+    REQUIRE(box.get_relative_cursor().y == 0);
+}
+
 TEST_CASE("Base background color")
 {
     tib::cstring output;

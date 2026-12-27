@@ -300,6 +300,14 @@ public:
     bool                is_displayed() const;
     bool                display();
     void                force_redisplay();
+
+    // Call this after moving the origin row down without set_origin() or
+    // begin_display(), e.g. after printing more rows above it.  Otherwise at
+    // the bottom of the terminal the display can fail to scroll, and rows can
+    // overwrite each other.  This forgets which rows exist below the cursor,
+    // and forces the next display() to redraw everything.
+    void                reset_origin_row();
+
     void                move_to_origin(bool force_left_edge=false);
     void                move_to_end_of_display(bool cr=false);
     void                move_to_caret_position(bool force_column=false);

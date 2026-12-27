@@ -901,6 +901,11 @@ void editor_context::force_redisplay()
     m_display.force_redisplay();
 }
 
+void editor_context::reset_origin_row()
+{
+    m_display.reset_origin_row();
+}
+
 void editor_context::move_to_origin(bool force_left_edge)
 {
     m_display.move_to_origin(force_left_edge);
