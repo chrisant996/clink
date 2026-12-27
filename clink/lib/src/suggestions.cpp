@@ -302,6 +302,9 @@ bool suggestion_manager::get_visible(str_base& out, bool* includes_hint) const
 //------------------------------------------------------------------------------
 bool suggestion_manager::has_suggestion() const
 {
+    if (!g_autosuggest_enable.get())
+        return false;
+
     str<> tmp;
     return get_visible(tmp);
 }
