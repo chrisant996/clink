@@ -334,8 +334,10 @@ void host_invalidate_matches()
 {
     reset_generate_matches();
     clear_suggestion();
-    if (s_editor)
-        s_editor->try_suggest();
+    // Force collecting words again even though the input line hasn't changed,
+    // because argmatchers can influence word breaks.  This also triggers
+    // generating a new suggestion.
+    force_update_internal(false);
 }
 
 
