@@ -1317,9 +1317,9 @@ static int32 mark_deprecated_argmatcher(lua_State* state)
 }
 
 //------------------------------------------------------------------------------
-static int32 signal_delayed_init(lua_State* state)
+static int32 signal_argmatcher_changed(lua_State* state)
 {
-    lua_input_idle::signal_delayed_init();
+    lua_input_idle::signal_argmatcher_changed();
     return 0;
 }
 
@@ -1668,7 +1668,7 @@ void internal_lua_initialise(lua_state& lua, bool lua_interpreter)
         { 0,    "kick_idle",                &kick_idle },
         { 0,    "_recognize_command",       &recognize_command },
         { 0,    "_mark_deprecated_argmatcher", &mark_deprecated_argmatcher },
-        { 0,    "_signal_delayed_init",     &signal_delayed_init },
+        { 0,    "_signal_argmatcher_changed", &signal_argmatcher_changed },
         { 0,    "_signal_reclassifyline",   &signal_reclassify_line },
         { 0,    "_get_cmd_commands",        &get_cmd_commands },
         { 0,    "is_cmd_command",           &is_cmd_command },

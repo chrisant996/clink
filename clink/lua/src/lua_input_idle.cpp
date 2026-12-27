@@ -32,7 +32,7 @@ void kick_idle()
 }
 
 //------------------------------------------------------------------------------
-bool lua_input_idle::s_signaled_delayed_init = false;
+bool lua_input_idle::s_signaled_argmatcher_changed = false;
 bool lua_input_idle::s_signaled_reclassify = false;
 static bool s_refilter_after_terminal_resize = false;
 static DWORD s_terminal_resized = 0;    // Tick count of most recent resize.
@@ -58,7 +58,7 @@ lua_input_idle::~lua_input_idle()
 //------------------------------------------------------------------------------
 void lua_input_idle::reset()
 {
-    s_signaled_delayed_init = false;
+    s_signaled_argmatcher_changed = false;
     s_signaled_reclassify = false;
 
     m_enabled = true;
@@ -213,20 +213,24 @@ void lua_input_idle::on_idle()
             resume_coroutines();
     }
 
-    if (s_signaled_delayed_init)
+    if (s_signaled_argmatcher_changed)
     {
-        s_signaled_delayed_init = false;
-        // Argmatcher delayinit functions are executed in a background
-        // coroutine.  This means TAB may be pressed before the delayinit
-        // finishes, in which case a menu-complete style of completion
-        // function will generate 0 matches.
+        s_signaled_argmatcher_changed = false;
+        // When an argmatcher is loaded or a delayinit function runs (which
+        // may happen in a background coroutine), then any parsed line_state
+        // or cached matches may be stale.  They need to be invalidated so
+        // that auto-suggestions or pressing TAB produce proper results.
         //
         // NOTE:  Clearing _rl_last_func is NOT viable; it breaks many things,
         // including backward-search-history.
         //
-        // I dont't see a way to automagically reset all custom completion
+        // I don't see a way to automagically reset all custom completion
         // commands without accidentally affecting other things.  So, this
         // will have to directly reset only the menu-complete commands.
+        //
+        // FUTURE:  a special event could be added that commands could respond
+        // to, but designing that should wait until there's a concrete case to
+        // consider.
         reset_menu_completion();
         host_invalidate_matches();
     }
@@ -252,9 +256,17 @@ void lua_input_idle::kick()
 }
 
 //------------------------------------------------------------------------------
-void lua_input_idle::signal_delayed_init()
+void lua_input_idle::signal_argmatcher_changed()
 {
-    s_signaled_delayed_init = true;
+    s_signaled_argmatcher_changed = true;
+
+    // Wake idle so that on_idle() can respond to the signal and discard
+    // the words, matches, and suggestion that were based on the old state of
+    // the argmatcher, and trigger parsing the input line and generating
+    // suggestions again.
+    HANDLE h = get_idle_event();
+    if (h)
+        SetEvent(h);
 }
 
 //------------------------------------------------------------------------------

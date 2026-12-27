@@ -284,6 +284,9 @@ bool suggestion_manager::get_visible(str_base& suffix, const char** usage, uint1
 //------------------------------------------------------------------------------
 bool suggestion_manager::has_suggestion() const
 {
+    if (!g_autosuggest_enable.get())
+        return false;
+
     str<> tmp;
     return get_visible(tmp, nullptr, nullptr);
 }

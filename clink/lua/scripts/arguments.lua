@@ -149,7 +149,7 @@ local function do_delayed_init(list, matcher, arg_index)
             list.delayinit = nil
             -- If originally started from not-main, then reclassify.
             if async_delayinit then
-                internal._signal_delayed_init()
+                internal._signal_argmatcher_changed()
                 clink.reclassifyline()
             end
         end)
@@ -214,7 +214,7 @@ local function do_onuse_callback(argmatcher, command_word)
             argmatcher._onuse_coroutine = nil
             _clear_onuse_coroutine[argmatcher] = nil
             if async_delayinit then
-                internal._signal_delayed_init()
+                internal._signal_argmatcher_changed()
                 clink.reclassifyline()
             end
         end)
@@ -2967,6 +2967,12 @@ local function _has_argmatcher(command_word, quoted, no_cmd)
     -- of the completions directories.  If found, load it and check again.
     if not argmatcher and not loaded_argmatchers[command_word] and recognized then
         argmatcher = attempt_load_argmatcher(command_word, quoted, no_cmd)
+        if argmatcher then
+            -- Loading an argmatcher can change how the input line is parsed and
+            -- what completions are available, so anything that was collected or
+            -- generated before it was loaded needs to be reset.
+            internal._signal_argmatcher_changed()
+        end
     end
 
     if argmatcher and not (internal.co_state._argmatcher_fromhistory and internal.co_state._argmatcher_fromhistory.argmatcher) then
