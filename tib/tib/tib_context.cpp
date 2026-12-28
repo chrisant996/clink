@@ -870,10 +870,10 @@ int32_t editor_context::go(void* cookie)
 }
 #endif
 
-void editor_context::begin_display()
+void editor_context::begin_new_display()
 {
     inc_change_counter();
-    m_display.begin_display();
+    m_display.begin_new_display();
 }
 
 void editor_context::invalidate()

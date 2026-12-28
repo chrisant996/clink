@@ -1261,7 +1261,7 @@ void display_manager::ensure_left()
     assert(selection.get_caret() >= m_presentation.m_left);
 }
 
-void display_manager::begin_display()
+void display_manager::begin_new_display()
 {
     memset(&s_build, 0, sizeof(s_build));
     memset(&s_display, 0, sizeof(s_display));
@@ -2032,7 +2032,7 @@ void display_manager::end_display_lf()
     m_pending_wrap_display = nullptr;
 #endif
 
-    // Completed output belongs to the terminal until begin_display().
+    // Completed output belongs to the terminal until begin_new_display().
     m_display_ended = true;
     output("\n");
 }

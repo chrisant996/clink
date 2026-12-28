@@ -304,7 +304,7 @@ public:
     void                clear_auto_deactivate_mark();
 
     // Display.
-    void                begin_display();
+    void                begin_new_display();
     void                invalidate();
     void                invalidate_border();
     bool                is_displayed() const;

@@ -255,7 +255,7 @@ static bool ends_with_lf(const tib::cstring& output)
 
 TEST_CASE("End display")
 {
-    SECTION("preserves input and requires a fresh begin_display")
+    SECTION("preserves input and requires a fresh begin_new_display")
     {
         tib::cstring output;
         test_output_stream stream(output);
@@ -276,7 +276,7 @@ TEST_CASE("End display")
         box.force_redisplay();
         box.display();
         REQUIRE(output.empty());
-        box.begin_display();
+        box.begin_new_display();
         box.display();
         REQUIRE(strstr(output.c_str(), "abc") != nullptr);
     }
@@ -479,7 +479,7 @@ TEST_CASE("End display")
         REQUIRE(strstr(output.c_str(), "\x1b[3;1H") != nullptr);
         REQUIRE(count_crlf(output) == 1);
         REQUIRE(strstr(output.c_str(), "abc") == nullptr);
-        box.begin_display();
+        box.begin_new_display();
         box.set_origin(1, 8);
         box.display();
         REQUIRE(box.get_extent().y == 3);
@@ -513,7 +513,7 @@ TEST_CASE("End display")
         box.set_additional_lines({ line });
         box.end_display_lf();
         REQUIRE(strstr(output.c_str(), "status") == nullptr);
-        box.begin_display();
+        box.begin_new_display();
         output.clear();
         box.display();
         REQUIRE(strstr(output.c_str(), "status") != nullptr);

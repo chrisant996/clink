@@ -160,7 +160,7 @@ static int32_t print_parameter_result(tib::editor_context& ctx, int32_t, const c
     tib::term_out(text.c_str(), text.length());
     tib::term_out("\r\n", 2);
     ctx.set_origin(origin_x);
-    ctx.begin_display();
+    ctx.begin_new_display();
     return 0;
 }
 
@@ -878,7 +878,7 @@ no_border:
             tib->clear_error_messages();
             if (origin_x > 0)
                 tib->set_origin(origin_x);  // Cleared by end_display_lf().
-            tib->begin_display();
+            tib->begin_new_display();
         }
 
         if (!s_show_keys)

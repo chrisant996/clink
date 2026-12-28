@@ -294,7 +294,7 @@ public:
     bool                get_pos_from_screen(uint32_t x, uint32_t y, textpos_t& pos, screen_scroll_info* scroll=nullptr);
     void                suppress_auto_horizontal_scroll(const selection_state& selection);
 
-    void                begin_display();
+    void                begin_new_display();
     void                invalidate() { m_invalidated = true; }
     void                invalidate_border() { m_invalidated = true; m_border_dirty = true; }
     bool                is_displayed() const;
@@ -302,10 +302,10 @@ public:
     void                force_redisplay();
 
     // Call this after moving the origin row down without set_origin() or
-    // begin_display(), e.g. after printing more rows above it.  Otherwise at
-    // the bottom of the terminal the display can fail to scroll, and rows can
-    // overwrite each other.  This forgets which rows exist below the cursor,
-    // and forces the next display() to redraw everything.
+    // begin_new_display(), e.g. after printing more rows above it.  Otherwise
+    // at the bottom of the terminal the display can fail to scroll, and rows
+    // can overwrite each other.  This forgets which rows exist below the
+    // cursor, and forces the next display() to redraw everything.
     void                reset_origin_row();
 
     void                move_to_origin(bool force_left_edge=false);
