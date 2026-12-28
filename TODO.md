@@ -12,8 +12,6 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 ### Soon
 - [ ] Explore whether clink.setborder() by itself results in a redisplay, and whether that needs a fix.
 - [ ] Explore whether setting a new prompt that differs only by escape codes results in a redisplay, and whether that needs a fix.
-- [x] `analyze_measured_widths()` doesn't account for the OSC codes that perform string insertion, e.g. for environment variables.  _[These should work correctly due to the `ecma48_processor()` call in `rl_module::set_prompt()`.]_
-- [x] Some width measurements probably don't account for the OSC codes that perform string insertion, e.g. for environment variables.  _[These should work correctly due to the `ecma48_processor()` call in `rl_module::set_prompt()`.]_
 
 ### Scenarios
 - [x] Make sure it's possible to consistently use a different background color for all Clink output, versus command output.  It's another way to "frame" command output.
