@@ -11,6 +11,7 @@
 #include <core/settings.h>
 #include <core/os.h>
 #include <lua/lua_match_generator.h>
+#include <lua/lua_hinter.h>
 #include <lua/lua_word_classifier.h>
 #include <lua/lua_script_loader.h>
 #include <lua/lua_state.h>
@@ -631,4 +632,126 @@ TEST_CASE("Lua word classification")
     }
 
     AddConsoleAliasW(const_cast<wchar_t*>(L"dkalias"), nullptr, host);
+}
+
+//------------------------------------------------------------------------------
+extern int32 g_prompt_refilter;
+
+//------------------------------------------------------------------------------
+TEST_CASE("Refilter prompt is blocked during display")
+{
+    lua_state lua;
+    lua_word_classifier classifier(lua);
+    lua_hinter hinter(lua);
+    const char* script = "\
+        _classified = 0 \
+        _hinted = 0 \
+        local c = clink.classifier(1) \
+        function c:classify(commands) \
+            _classified = _classified + 1 \
+            clink.refilterprompt() \
+        end \
+        local h = clink.hinter(1) \
+        function h:gethint(line_state) \
+            _hinted = _hinted + 1 \
+            clink.refilterprompt() \
+        end \
+    ";
+    REQUIRE_LUA_DO_STRING(lua, script);
+
+    line_editor::desc desc(nullptr);
+    line_editor_tester tester(desc, "&|", nullptr);
+    tester.get_editor()->set_classifier(classifier);
+    tester.get_editor()->set_hinter(hinter);
+
+    setting* const show_hints = settings::find("comment_row.show_hints");
+    show_hints->set("true");
+    MAKE_CLEANUP([show_hints](){ show_hints->set(); });
+
+    const int32 before = g_prompt_refilter;
+    tester.feed_input("abc");
+    REQUIRE_LUA_DO_STRING(lua, "assert(_classified > 0) assert(_hinted > 0)");
+    REQUIRE(g_prompt_refilter == before);
+
+    // It isn't blocked otherwise.
+    REQUIRE_LUA_DO_STRING(lua, "clink.refilterprompt()");
+    REQUIRE(g_prompt_refilter == before + 1);
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("Commands and popups are blocked during display")
+{
+    lua_state lua;
+    lua_word_classifier classifier(lua);
+    lua_hinter hinter(lua);
+    // An empty popup list returns without showing a popup, if it's allowed.
+    const char* script = "\
+        _allowed = {} \
+        local function try(who) \
+            _allowed[who..'_invoke'] = pcall(rl.invokecommand, 'beginning-of-line') \
+            _allowed[who..'_popup'] = pcall(clink.popuplist, 'title', {}) \
+        end \
+        local c = clink.classifier(1) \
+        function c:classify(commands) \
+            if _in_luafunc then try('classifier') end \
+        end \
+        local h = clink.hinter(1) \
+        function h:gethint(line_state) \
+            if _in_luafunc then try('hinter') end \
+        end \
+        function test_luafunc(rl_buffer) \
+            _in_luafunc = true \
+            rl_buffer:insert('x') \
+            rl_buffer:refreshline() \
+            _in_luafunc = false \
+            try('luafunc') \
+        end \
+    ";
+    REQUIRE_LUA_DO_STRING(lua, script);
+
+    line_editor::desc desc(nullptr);
+    line_editor_tester tester(desc, "&|", nullptr);
+    tester.get_editor()->set_classifier(classifier);
+    tester.get_editor()->set_hinter(hinter);
+
+    setting* const show_hints = settings::find("comment_row.show_hints");
+    show_hints->set("true");
+    MAKE_CLEANUP([show_hints](){ show_hints->set(); });
+
+    tester.feed_input("abc");
+    REQUIRE(lua.call_lua_rl_global_function("test_luafunc", nullptr));
+
+    REQUIRE_LUA_DO_STRING(lua, "assert(_allowed.classifier_invoke == false)");
+    REQUIRE_LUA_DO_STRING(lua, "assert(_allowed.classifier_popup == false)");
+    REQUIRE_LUA_DO_STRING(lua, "assert(_allowed.hinter_invoke == false)");
+    REQUIRE_LUA_DO_STRING(lua, "assert(_allowed.hinter_popup == false)");
+    // The luafunc itself isn't blocked.
+    REQUIRE_LUA_DO_STRING(lua, "assert(_allowed.luafunc_invoke == true)");
+    REQUIRE_LUA_DO_STRING(lua, "assert(_allowed.luafunc_popup == true)");
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("Commands and popups are blocked in coroutines")
+{
+    lua_state lua;
+    const char* script = "\
+        _errors = {} \
+        function test_luafunc(rl_buffer) \
+            local c = coroutine.create(function() \
+                local _ \
+                _, _errors.invoke = pcall(rl.invokecommand, 'beginning-of-line') \
+                _, _errors.popup = pcall(clink.popuplist, 'title', {}) \
+            end) \
+            assert(coroutine.resume(c)) \
+        end \
+    ";
+    REQUIRE_LUA_DO_STRING(lua, script);
+
+    line_editor::desc desc(nullptr);
+    line_editor_tester tester(desc, "&|", nullptr);
+    tester.feed_input("abc");
+    REQUIRE(lua.call_lua_rl_global_function("test_luafunc", nullptr));
+
+    REQUIRE_LUA_DO_STRING(lua, "assert(tostring(_errors.invoke):find('only be used in the main coroutine'))");
+    REQUIRE_LUA_DO_STRING(lua, "assert(tostring(_errors.popup):find('only be used in the main coroutine'))");
 }

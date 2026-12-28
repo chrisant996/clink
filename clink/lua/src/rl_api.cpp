@@ -608,13 +608,19 @@ static int32 invoke_command(lua_State* state)
 {
     LUA_ONLYONMAIN(state, "rl.invokecommand");
 
-    if (!lua_state::is_in_luafunc())
+    // Only allowed in a luafunc.
+    //
+    // BUGBUG:  If a luafunc triggers callbacks then rl.invokecommand() ends
+    // up allowed inside the callbacks.  That's not desired behavior, but
+    // blocking it requires catching every callback path that could get hit.
+    // For now, this just catches classifiers and hinters during display.
+    bool allow = (lua_state::is_in_luafunc() &&
+                  !is_display_readline_busy());
+    if (!allow)
     {
 #ifdef DEBUG
         str<16> tmp;
-        const bool allow = (os::get_env("DEBUG_UNRESTRICTED_RL_INVOKECOMMAND", tmp) && atoi(tmp.c_str()) > 0);
-#else
-        const bool allow = false;
+        allow = (os::get_env("DEBUG_UNRESTRICTED_RL_INVOKECOMMAND", tmp) && atoi(tmp.c_str()) > 0);
 #endif
         if (!allow)
             return luaL_error(state, LUA_QL("rl.invokecommand") " may only be used in a " LUA_QL("luafunc:") " key binding");

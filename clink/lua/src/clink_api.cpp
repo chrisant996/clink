@@ -574,7 +574,12 @@ static bool popup_del_callback(int32 index)
 
 static int32 popup_list(lua_State* state)
 {
-    if (!lua_state::is_in_luafunc() && !lua_state::is_in_onfiltermatches() && !lua_state::is_interpreter())
+    LUA_ONLYONMAIN(state, "clink.popuplist");
+
+    if (is_display_readline_busy() ||
+        (!lua_state::is_in_luafunc() &&
+         !lua_state::is_in_onfiltermatches() &&
+         !lua_state::is_interpreter()))
         return luaL_error(state, "use of " LUA_QL("clink.popuplist") " is restricted");
 
     enum arg_indices { makevaluesonebased, argTitle, argItems, argIndex, argDelCallback};
@@ -1385,6 +1390,13 @@ static int32 refilter_prompt(lua_State* state)
 {
     if (g_filtering_in_progress)
         return luaL_error(state, LUA_QL("clink.refilterprompt") " may not be used within a prompt filter");
+
+    // Classifiers and hinters run in the middle of updating the display.
+    // Refiltering the prompt would move the cursor out from under it.
+    // There's no conceivable reason where it would make sense for them to
+    // trigger a refilter.
+    if (is_display_readline_busy())
+        return 0;
 
     // If a conhost console is scrolled, then suppress refiltering until the
     // console is no longer scrolled.

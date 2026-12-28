@@ -55,6 +55,7 @@ struct input_area_columns
     int32           right_border;   // Width of the right border column.
 };
 
+bool is_display_readline_busy();
 extern "C" void reset_display_readline(void);
 void move_to_caret_position(bool force_column=false);
 extern "C" void move_to_end_of_display(int cr);

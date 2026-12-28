@@ -726,6 +726,13 @@ private:
 
 //------------------------------------------------------------------------------
 static display_manager s_display_manager;
+static bool s_busy = false;
+
+//------------------------------------------------------------------------------
+bool is_display_readline_busy()
+{
+    return s_busy;
+}
 
 //------------------------------------------------------------------------------
 void display_manager::begin_new_display()
@@ -791,8 +798,6 @@ void display_manager::clear_to_end_of_screen_on_next_display()
 //------------------------------------------------------------------------------
 void display_manager::display()
 {
-    static bool s_busy = false;
-
     // Handle a pending terminal resize first; it redisplays from the top of
     // the prompt.
     if (!s_busy && s_display_manager.is_initialized() && !clink_is_signaled())
