@@ -688,7 +688,7 @@ public:
     bool                is_initialized() const { return m_initialized; }
     bool                is_displayed() const { return is_initialized() && s_displayed; }
 
-    void                begin_display();
+    void                begin_new_display();
     void                display();
     void                clear_comment_row();
     void                end_prompt_lf();
@@ -728,7 +728,7 @@ private:
 static display_manager s_display_manager;
 
 //------------------------------------------------------------------------------
-void display_manager::begin_display()
+void display_manager::begin_new_display()
 {
     // This must not move the cursor.  This resets the display_manager for a
     // new display, but the caller owns positioning the cursor appropriately.
@@ -758,7 +758,7 @@ void display_manager::begin_display()
     m_modal_input = false;
 
     g_tib->set_origin(1);
-    g_tib->begin_display();
+    g_tib->begin_new_display();
 
     if (!g_tib->get_length())
         history_free_expansions(&m_histexpand);
@@ -1408,7 +1408,7 @@ void defer_clear_lines(uint32 prompt_lines, uint32 input_height, bool transient)
 //------------------------------------------------------------------------------
 extern "C" void reset_display_readline(void)
 {
-    s_display_manager.begin_display();
+    s_display_manager.begin_new_display();
 
     // Terminal shell integration.
     terminal_end_command();
@@ -1809,7 +1809,7 @@ void resize_readline_display(const char* prompt, const line_buffer& buffer, cons
     // and of what it displayed.  The prompt prefix is redisplayed from here,
     // and tib's origin becomes the row after it.
     g_tib->set_origin(1);
-    g_tib->begin_display();
+    g_tib->begin_new_display();
 
     // Clear to end of screen.
     clear_to_end_of_screen();
