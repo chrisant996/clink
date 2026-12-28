@@ -2952,6 +2952,11 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool _redisp
     if (rprompt)
         m_rl_rprompt.concat("\x1b[m");
 
+    // This must happen before comparing to the previous prompt, which has
+    // already been fixed up.
+    fixup_prompt(m_rl_prompt);
+    fixup_rprompt(m_rl_rprompt);
+
     // Remember the prompt so the host can retrieve it.
     {
         dbg_ignore_scope(snapshot, "s_last_prompt");
@@ -2994,10 +2999,6 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool _redisp
         dbg_ignore_scope(snapshot, "s_current_prompt_bg");
         s_current_prompt_bg = s_color_overrides[transient].prompt_bg.c_str();
     }
-
-    // Update the prompt.
-    fixup_prompt(m_rl_prompt);
-    fixup_rprompt(m_rl_rprompt);
 
     // Several things need to behave differently for the transient prompt.
     transient_prompt_context tpc(transient);
