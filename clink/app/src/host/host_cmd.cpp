@@ -755,21 +755,8 @@ LReturnReal:
         }
         else if (!check_dequeue_flag(flags, dequeue_flags::hide_prompt))
         {
-            // Show the most recent prompt.  But first strip any 0x01 and 0x02
-            // characters that may be present.
+            // Show the most recent prompt.
             str<> prompt(get_last_prompt());
-            char const* read = prompt.c_str();
-            char* write = prompt.data();
-            while (*read)
-            {
-                if (*read != 0x01 && *read != 0x02)
-                {
-                    *write = *read;
-                    ++write;
-                }
-                ++read;
-            }
-            *write = '\0';
 
             hc->adjust_prompt_spacing();
 

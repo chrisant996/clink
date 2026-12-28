@@ -765,3 +765,81 @@ TEST_CASE("Prompt height changes at bottom of terminal")
         }
     }
 }
+
+//------------------------------------------------------------------------------
+TEST_CASE("Set prompt")
+{
+    class recording_terminal_out : public test_terminal_out
+    {
+    public:
+        void write(const char* text, size_t length) noexcept override { output.append(text, length); }
+        bool has(const char* text) const { return output.find(text) != std::string::npos; }
+        std::string output;
+    };
+
+    line_editor::desc desc(nullptr);
+    line_editor_tester tester(desc, "&|", nullptr);
+    tester.feed_input("abc");
+
+    recording_terminal_out out;
+    // Must run before out is destroyed, since tester uses the terminal in its
+    // destructor.
+    MAKE_CLEANUP([](){
+        clink_set_color_overrides(nullptr);
+        reset_display_readline();
+        tib::term_redirect(nullptr);
+    });
+    tib::term_redirect(&out);
+
+    line_editor* const editor = tester.get_editor();
+    auto dump = [&]() { printf("%s\n", out.output.c_str()); };
+
+    static const char c_prompt[] = "\x1b[32mone\x1b[m\n\x1b[33mtwo>";
+    static const char c_rprompt[] = "\x1b[34mright";
+    editor->set_prompt(c_prompt, c_rprompt, true);
+    REQUIRE(out.has("one"), dump);
+    REQUIRE(out.has("two>"), dump);
+    REQUIRE(out.has("right"), dump);
+    out.output.clear();
+
+    SECTION("same prompt")
+    {
+        editor->set_prompt(c_prompt, c_rprompt, true);
+        REQUIRE(out.output.empty(), dump);
+    }
+
+    SECTION("different color")
+    {
+        editor->set_prompt("\x1b[32mone\x1b[m\n\x1b[35mtwo>", c_rprompt, true);
+        REQUIRE(out.has("one"), dump);
+        REQUIRE(out.has("\x1b[35mtwo>"), dump);
+    }
+
+    SECTION("different right prompt")
+    {
+        editor->set_prompt(c_prompt, "\x1b[34mother", true);
+        REQUIRE(out.has("two>"), dump);
+        REQUIRE(out.has("other"), dump);
+    }
+
+    SECTION("markers are stripped")
+    {
+        // Scripts may still use Readline's convention for marking escape
+        // codes.  The prompt is the same except for the markers.
+        editor->set_prompt("\001\x1b[32m\002one\001\x1b[m\002\n\001\x1b[33m\002two>", "\001\x1b[34m\002right", true);
+        REQUIRE(out.output.empty(), dump);
+        REQUIRE(!strpbrk(g_prompt_prefix.c_str(), "\001\002"));
+        REQUIRE(!strpbrk(g_prompt.c_str(), "\001\002"));
+        REQUIRE(!strpbrk(g_rprompt.c_str(), "\001\002"));
+        REQUIRE(!strpbrk(get_last_prompt(), "\001\002"));
+    }
+
+    SECTION("same prompt but different prompt background")
+    {
+        color_overrides overrides;
+        overrides.prompt_bg = "44";
+        clink_set_color_overrides(&overrides);
+        editor->set_prompt(c_prompt, c_rprompt, true);
+        REQUIRE(out.has("\x1b[0;44m"), dump);
+    }
+}

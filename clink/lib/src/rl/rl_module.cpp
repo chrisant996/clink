@@ -2905,9 +2905,6 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool _redisp
     const bool redisplay = _redisplay && (g_rl_buffer && term_active());
     assertimplies(transient, redisplay);
 
-    // Readline needs to be told about parts of the prompt that aren't visible
-    // by enclosing them in a pair of 0x01/0x02 chars.
-
     str<> prev_prompt;
     str<> prev_rprompt;
     if (redisplay)
@@ -2938,7 +2935,7 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool _redisp
         }
     }
 
-    ecma48_processor_flags flags = ecma48_processor_flags::bracket;
+    ecma48_processor_flags flags = ecma48_processor_flags::none;
     const ansi_handler term = get_current_ansi_handler();
     if (term != ansi_handler::conemu && term != ansi_handler::winterminal)
         flags |= ecma48_processor_flags::apply_title;

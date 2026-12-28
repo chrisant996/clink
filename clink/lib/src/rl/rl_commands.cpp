@@ -3839,21 +3839,23 @@ static void analyze_char_widths(const char* s, std::vector<alert_char>& cjk)
     if (!s)
         return;
 
-    bool ignoring = false;
-    str_iter iter(s);
-    while (true)
+    // Escape codes can contain arbitrary text (e.g. titles or hyperlinks), but
+    // only displayed text is relevant.
+    ecma48_state state;
+    ecma48_iter code_iter(s, state);
+    while (const ecma48_code& code = code_iter.next())
     {
-        const char* const text = iter.get_pointer();
-        const int32 c = iter.next();
-        if (!c)
-            break;
+        if (code.get_type() != ecma48_code::type_chars)
+            continue;
 
-        if (c == RL_PROMPT_START_IGNORE && !ignoring)
-            ignoring = true;
-        else if (c == RL_PROMPT_END_IGNORE && ignoring)
-            ignoring = false;
-        else if (!ignoring)
+        str_iter iter(code.get_pointer(), code.get_length());
+        while (true)
         {
+            const char* const text = iter.get_pointer();
+            const int32 c = iter.next();
+            if (!c)
+                break;
+
             const int32 kind = test_ambiguous_width_char(c);
             if (kind)
             {
@@ -3883,21 +3885,26 @@ static void analyze_measured_widths(const char* s, std::vector<alert_char>& wide
         return false;
     };
 
-    bool ignoring = false;
-    str_iter iter(s);
-    while (true)
+    // Escape codes can contain arbitrary text (e.g. titles or hyperlinks), but
+    // only displayed text is relevant.
+    ecma48_state state;
+    ecma48_iter code_iter(s, state);
+    while (const ecma48_code& code = code_iter.next())
     {
-        const char* const text = iter.get_pointer();
-        const int32 c = iter.next();
-        if (!c)
-            break;
+        if (code.get_type() != ecma48_code::type_chars)
+            continue;
 
-        if (c == RL_PROMPT_START_IGNORE && !ignoring)
-            ignoring = true;
-        else if (c == RL_PROMPT_END_IGNORE && ignoring)
-            ignoring = false;
-        else if (!ignoring && c >= 0x80)
+        str_iter iter(code.get_pointer(), code.get_length());
+        while (true)
         {
+            const char* const text = iter.get_pointer();
+            const int32 c = iter.next();
+            if (!c)
+                break;
+
+            if (c < 0x80)
+                continue;
+
             int32 width;
             if (get_measured_wcwidth(c, width) && width >= 2 && !contains(wide, c))
             {
