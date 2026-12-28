@@ -2968,7 +2968,6 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool _redisp
 
     // Erase the existing prompt.
     int32 was_visible = false;
-    int32 clear_lines = 0;
     if (redisplay)
     {
         was_visible = !tib::display_accumulator::active() && cursor_style(0, -1, -1);
@@ -2979,11 +2978,6 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool _redisp
         // Erase comment row if present and transient prompt.
         if (transient)
             clear_comment_row();
-
-        // Count the number of lines the prompt takes to display.
-        int32 lines = count_prompt_lines(g_prompt_prefix.c_str());
-
-        clear_lines = lines;
     }
 
     // Larger scope than the others to affect rl_forced_update_display().
@@ -3008,17 +3002,10 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool _redisp
         assert(m_active);
 
         g_prompt_redisplay++;
-        // Get the input height before reset_display_readline() clears it.
-        const int32 input_height = get_input_height();
-        if (transient)
-        {
-            // Resetting assumes the cursor is at the origin, and afterwards
-            // defer_clear_lines() can't move to the origin, so first move to
-            // the origin.
-            g_tib->move_to_origin(true);
-            reset_display_readline();
-        }
-        defer_clear_lines(clear_lines, input_height, transient);
+
+        // This is safe after init_prompt() has replaced the prompt, because
+        // this measures the already-displayed prompt, not the new prompt.
+        defer_clear_lines(transient);
 
         force_redisplay_readline();
         display_readline();

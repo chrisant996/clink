@@ -97,6 +97,12 @@ static const probe_case c_cases[] =
     { "two_rows_cr", "Two rows through the last column, each followed by CR CRLF.",
         [](int32 w) { return repeat('J', w) + "\r\r\n" + repeat('K', w) + "\r\r\n" + "marker"; } },
 
+    { "trail_fit", "Row ending with spaces, one cell short of the last column, then CRLF.",
+        [](int32 w) { return "abc" + repeat(' ', w - 4) + "\r\n" + "marker"; } },
+
+    { "trail_wrap", "Row ending with spaces that wrap naturally (w+7 cells), then CRLF.",
+        [](int32 w) { return "abc" + repeat(' ', w + 4) + "\r\n" + "marker"; } },
+
     { "border_solid", "Border box with a non-space right edge; cursor inside the box.",
         [](int32 w) {
             return "+" + repeat('-', w - 2) + "+\r\r\n" +
@@ -687,6 +693,7 @@ static const dyn_prompt c_dyn_prompts[] =
 {
     { "short",  [](int32) { return std::string(c_marker) + " short prefix\nsecond prefix line\n$ "; } },
     { "exact",  [](int32 w) { return std::string(c_marker) + repeat('=', w - 7) + "\nsecond prefix line\n$ "; } },
+    { "spaces", [](int32 w) { return std::string(c_marker) + " prefix" + repeat(' ', w - 15) + "\nsecond prefix line\n$ "; } },
     { "long",   [](int32 w) { return std::string(c_marker) + repeat('=', w + 3) + "\nsecond prefix line\n$ "; } },
 };
 

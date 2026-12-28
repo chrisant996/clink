@@ -843,3 +843,187 @@ TEST_CASE("Set prompt")
         REQUIRE(out.has("\x1b[0;44m"), dump);
     }
 }
+
+//------------------------------------------------------------------------------
+TEST_CASE("Count prompt lines")
+{
+    const int32 width = 40;
+    auto text = [](int32 n, char c='x') { return std::string(n, c); };
+    auto count = [width](const std::string& s) { return count_prompt_lines(s.c_str(), width, width); };
+
+    REQUIRE(count_prompt_lines(nullptr, width, width) == 0);
+    REQUIRE(count("") == 0);
+    REQUIRE(count("\n") == 1);
+    REQUIRE(count("\n\n") == 2);
+    REQUIRE(count("one\r\ntwo\n") == 2);
+
+    // Wrapping.
+    REQUIRE(count(text(width) + "\n") == 1);
+    REQUIRE(count(text(width + 1) + "\n") == 2);
+    REQUIRE(count(text(width * 2) + "\n") == 2);
+    REQUIRE(count(text(width * 2 + 1) + "\n") == 3);
+
+    // Trailing spaces can wrap.
+    REQUIRE(count("one" + text(width - 3, ' ') + "\n") == 1);
+    REQUIRE(count("one" + text(width - 2, ' ') + "\n") == 2);
+
+    // Text after the last newline.
+    REQUIRE(count("one\ntwo") == 1);
+    REQUIRE(count("one\n" + text(width)) == 1);
+    REQUIRE(count("one\n" + text(width + 1)) == 2);
+
+    // Escape codes don't take any space.
+    REQUIRE(count("\x1b[32m" + text(width) + "\x1b[m\n") == 1);
+    REQUIRE(count("\x1b]0;" + text(width) + "\a" + text(width) + "\n") == 1);
+
+    // A wide character that doesn't fit at the end of a row wraps.
+    REQUIRE(count(text(width - 2) + "\xe4\xb8\xad\n") == 1);
+    REQUIRE(count(text(width - 1) + "\xe4\xb8\xad\n") == 2);
+
+    // Tabs.
+    REQUIRE(count("\t" + text(width - 8) + "\n") == 1);
+    REQUIRE(count("\t" + text(width - 7) + "\n") == 2);
+
+    // Reflow.  The expected values match what "clink reflowtest" observed.
+    auto reflow = [width](const std::string& s, int32 new_width) { return count_prompt_lines(s.c_str(), width, new_width); };
+    REQUIRE(reflow("\n\n", 35) == 2);
+    REQUIRE(reflow(text(39) + "\n", 35) == 2);
+    REQUIRE(reflow(text(39) + "\n", 50) == 1);
+    REQUIRE(reflow(text(47) + "\n", 35) == 2);
+    REQUIRE(reflow(text(47) + "\n", 50) == 1);
+
+    // Reflow discards spaces before a newline.
+    REQUIRE(reflow("abc" + text(36, ' ') + "\n", 35) == 1);
+    REQUIRE(reflow("abc" + text(36, ' ') + "\n", 50) == 1);
+
+    // Reflow keeps spaces in a row that wrapped.
+    REQUIRE(reflow("abc" + text(44, ' ') + "\n", 35) == 2);
+    REQUIRE(reflow("abc" + text(44, ' ') + "\n", 50) == 1);
+    REQUIRE(reflow(text(40) + text(7, ' ') + "\n", 35) == 2);
+    REQUIRE(reflow(text(40) + text(7, ' ') + "\n", 50) == 1);
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("Prompt height changes below output")
+{
+    line_editor::desc desc(nullptr);
+    line_editor_tester tester(desc, "&|", nullptr);
+    tester.feed_input("abc");
+
+    screen_terminal_out screen(12);
+    // Must run before screen is destroyed, since tester uses the terminal in
+    // its destructor.
+    MAKE_CLEANUP([](){
+        reset_display_readline();
+        tib::term_redirect(nullptr);
+    });
+    tib::term_redirect(&screen);
+
+    line_editor* const editor = tester.get_editor();
+    reset_display_readline();
+    clink_write("out1\nout2\n", 10);
+
+    struct prompt_rows
+    {
+        const char* prompt;
+        std::vector<const char*> rows;      // From the bottom up.
+    };
+
+    const prompt_rows c_prompts[] =
+    {
+        { "a1\n>",              { ">abc", "a1" } },
+        { "b1\nb2\nb3\nb4\n>",  { ">abc", "b4", "b3", "b2", "b1" } },
+        { "c1\nc2\n>",          { ">abc", "c2", "c1" } },
+        { ">",                  { ">abc" } },
+        { "d1\nd2\nd3\n>",      { ">abc", "d3", "d2", "d1" } },
+    };
+
+    for (const auto& p : c_prompts)
+    {
+        editor->set_prompt(p.prompt, nullptr, true);
+
+        auto dump = [&]() { printf("prompt '%s'\n", p.prompt); screen.dump(); };
+
+        // The prompt can move up when it shrinks.
+        int32 row = 0;
+        while (row < 11 && screen.from_bottom(row).empty())
+            ++row;
+
+        for (const char* expected : p.rows)
+            REQUIRE(screen.from_bottom(row++) == expected, dump);
+
+        // Nothing is left over from the old prompt, and no output is lost.
+        REQUIRE(screen.from_bottom(row++) == "out2", dump);
+        REQUIRE(screen.from_bottom(row++) == "out1", dump);
+        REQUIRE(screen.from_bottom(row++) == "", dump);
+    }
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("Redisplay after output")
+{
+    line_editor::desc desc(nullptr);
+    line_editor_tester tester(desc, "&|", nullptr);
+    tester.feed_input("abc");
+
+    screen_terminal_out screen(12);
+    // Must run before screen is destroyed, since tester uses the terminal in
+    // its destructor.
+    MAKE_CLEANUP([](){
+        reset_display_readline();
+        tib::term_redirect(nullptr);
+    });
+    tib::term_redirect(&screen);
+
+    line_editor* const editor = tester.get_editor();
+    reset_display_readline();
+    editor->set_prompt("one\ntwo\n>", nullptr, true);
+
+    auto dump = [&]() { screen.dump(); };
+    auto verify = [&](std::initializer_list<const char*> rows)
+    {
+        int32 row = 0;
+        for (const char* expected : rows)
+            REQUIRE(screen.from_bottom(row++) == expected, dump);
+    };
+
+    // The same as what rl_buffer:refreshline() does.
+    auto refresh = []() {
+        defer_clear_lines(false);
+        force_redisplay_readline();
+        display_readline();
+    };
+
+    verify({ ">abc", "two", "one", "" });
+
+    SECTION("still displayed")
+    {
+        refresh();
+        verify({ ">abc", "two", "one", "" });
+    }
+
+    SECTION("transient")
+    {
+        editor->set_prompt("four\n$", nullptr, true, true);
+        int32 row = 0;
+        while (row < 11 && screen.from_bottom(row).empty())
+            ++row;
+        REQUIRE(screen.from_bottom(row) == "$abc", dump);
+        REQUIRE(screen.from_bottom(row + 1) == "four", dump);
+        REQUIRE(screen.from_bottom(row + 2) == "", dump);
+    }
+
+    SECTION("prompt ended")
+    {
+        // The same as using rl_buffer:beginoutput(), print(), and
+        // rl_buffer:refreshline().
+        end_prompt(1);
+        clink_write("diag1\ndiag2\n", 12);
+        refresh();
+        verify({ ">abc", "two", "one", "diag2", "diag1", ">abc", "two", "one", "" });
+
+        // Now it's displayed again.
+        refresh();
+        verify({ ">abc", "two", "one", "diag2", "diag1", ">abc", "two", "one", "" });
+    }
+}

@@ -697,6 +697,7 @@ public:
     void                set_history_expansions(history_expansion* list);
     void                force_comment_row(const char* text);
     int32               measure(int32* prefix_rows=nullptr);
+    int32               measure_displayed_prefix() const;
 
     void                on_terminal_resize();
 #ifdef DEBUG
@@ -711,6 +712,9 @@ private:
     history_expansion*  m_histexpand = nullptr;
     bool                m_clear_to_end_of_screen_on_next_display = false;
     bool                m_is_transient = false;
+
+    str_moveable        m_displayed_prefix; // Prompt prefix that's on the screen, if any.
+    int32               m_displayed_prefix_screen_width = 0; // Terminal width when it was displayed.
 
     bool                m_has_comment_row_text = false;
     str_moveable        m_comment_row;
@@ -756,6 +760,9 @@ void display_manager::begin_new_display()
 
     m_clear_to_end_of_screen_on_next_display = false;
     m_is_transient = false;
+
+    m_displayed_prefix.clear();
+    m_displayed_prefix_screen_width = 0;
 
     m_has_comment_row_text = false;
     m_comment_row.clear();
@@ -918,12 +925,18 @@ void display_manager::display()
     // caller is responsible for positioning the cursor appropriately already.
     // The last line of the prompt is handled by tib in set_left_text().
     int32 prompt_prefix_lines = 0;
-    if (prompt_prefix && *prompt_prefix && forced_display)
+    if (forced_display)
     {
-        prompt_prefix_lines = write_with_clear(prompt_prefix, strlen(prompt_prefix));
-        // The prompt prefix may have a different number of lines than before,
-        // which moves tib's origin row.
-        g_tib->reset_origin_row();
+        dbg_ignore_scope(snapshot, "display_readline");
+        m_displayed_prefix = prompt_prefix;
+        m_displayed_prefix_screen_width = _rl_screenwidth;
+        if (prompt_prefix && *prompt_prefix)
+        {
+            prompt_prefix_lines = write_with_clear(prompt_prefix, strlen(prompt_prefix));
+            // The prompt prefix may have a different number of lines than
+            // before, which moves tib's origin row.
+            g_tib->reset_origin_row();
+        }
     }
 
 // TODO-TIB: how to fit this into the display optimizations properly?
@@ -1145,31 +1158,48 @@ void display_manager::force_comment_row(const char* text)
 }
 
 //------------------------------------------------------------------------------
-// Returns the number of rows that the lines in text take after the terminal
-// reflows them to width.  Each line feed ends a hard row, so each line takes
-// as many rows as its cells through its last non-blank cell need, and at least
-// one row.  Text after the last line feed isn't counted.
-static int32 measure_reflowed_lines(const char* text, int32 width)
+// Counts the number of screen lines that text takes after it's displayed in a
+// terminal that is width columns wide, and then the terminal is resized to be
+// new_width columns wide.
+//
+// When the width changes, the terminal reflows the text.  Rows that wrapped
+// are rejoined, and they keep their full width even if they end with spaces.
+// But spaces at the end of a row that ends with a newline are discarded.
+// This can be observed with "clink reflowtest".
+//
+// Note:  This only counts whole lines; i.e. caused by newline or wrapping.
+int32 count_prompt_lines(const char* text, int32 width, int32 new_width)
 {
-    assert(width > 0);
+    if (!text || !*text)
+        return 0;
 
-    int32 rows = 0;
-    int32 col = 0;
-    int32 used = 0;
+    assert(width > 0);
+    assert(new_width > 0);
+
+    int32 lines = 0;
+    int32 wrapped = 0;  // Rows before the current row, in the same line.
+    int32 cells = 0;    // Cells in the current row.
+    int32 used = 0;     // Cells through the last non-space in the current row.
 
     ecma48_state state;
     ecma48_iter iter(text, state);
-    while (const ecma48_code &code = iter.next())
+    while (const ecma48_code& code = iter.next())
     {
         switch (code.get_type())
         {
         case ecma48_code::type_chars:
-            for (wcwidth_iter i(code.get_pointer(), code.get_length()); i.more();)
+            for (wcwidth_iter i(code.get_pointer(), code.get_length()); const uint32 c = i.next();)
             {
-                const uint32 c = i.next();
-                col += i.character_wcwidth_onectrl();
+                const int32 w = i.character_wcwidth_onectrl();
+                if (cells + w > width)
+                {
+                    wrapped++;
+                    cells = 0;
+                    used = 0;
+                }
+                cells += w;
                 if (c != ' ')
-                    used = max<int32>(used, col);
+                    used = max<int32>(used, cells);
             }
             break;
 
@@ -1177,26 +1207,31 @@ static int32 measure_reflowed_lines(const char* text, int32 width)
             switch (code.get_code())
             {
             case ecma48_code::c0_lf:
-                rows += max<int32>(1, (used + width - 1) / width);
-                col = 0;
+                if (width == new_width)
+                    lines += wrapped + 1;
+                else
+                    lines += max<int32>(1, (wrapped * width + used + new_width - 1) / new_width);
+                wrapped = 0;
+                cells = 0;
                 used = 0;
                 break;
             case ecma48_code::c0_cr:
-                col = 0;
+                cells = 0;
                 break;
             case ecma48_code::c0_ht:
-                col += 8 - (col & 7);
+                cells = min<int32>(cells + 8 - (cells & 7), width);
                 break;
             case ecma48_code::c0_bs:
-                if (col > 0)
-                    --col;
+                if (cells > 0)
+                    --cells;
                 break;
             }
             break;
         }
     }
 
-    return rows;
+    // Text after the last newline only counts if it wrapped.
+    return lines + wrapped;
 }
 
 //------------------------------------------------------------------------------
@@ -1208,13 +1243,9 @@ int32 display_manager::measure(int32* prefix_rows)
 {
     assert(m_initialized);
 
-    // FUTURE:  Ideally this would remember what prompt it displayed and use
-    // that here, rather than using whatever is the current prompt content.
-    const char* prompt_prefix = g_prompt_prefix.c_str();
-
     // Measure the prompt prefix.  It ends with a line feed, so tib's origin
     // row is the row after it.
-    int32 rows = measure_reflowed_lines(prompt_prefix, _rl_screenwidth);
+    int32 rows = measure_displayed_prefix();
     if (prefix_rows)
         *prefix_rows = rows;
 
@@ -1223,6 +1254,16 @@ int32 display_manager::measure(int32* prefix_rows)
     rows += g_tib->get_reflowed_cursor_row(int16(_rl_screenwidth));
 
     return rows;
+}
+
+//------------------------------------------------------------------------------
+// Returns the number of rows the already-displayed prompt prefix takes on the
+// screen, or 0 if it hasn't been displayed yet.  This uses what was displayed
+// instead of g_prompt_prefix, because the prompt can be changed or ended
+// before this is called.
+int32 display_manager::measure_displayed_prefix() const
+{
+    return count_prompt_lines(m_displayed_prefix.c_str(), m_displayed_prefix_screen_width, _rl_screenwidth);
 }
 
 //------------------------------------------------------------------------------
@@ -1326,74 +1367,19 @@ extern "C" void clear_comment_row()
 }
 
 //------------------------------------------------------------------------------
-// This counts the number of screen lines needed to draw prompt_prefix.
-//
-// Why:  The prompt string is expanded into a prefix and the last line of the
-// prompt.  The prefix is drawn only once.  To asynchronously filter the
-// prompt again after it's already been displayed, it's necessary to draw the
-// prefix again.  To do that, it's necessary to know how many lines to move
-// up to reach the beginning of the prompt prefix.
-//
-// Note:  This only counts whole lines; i.e. caused by newline or wrapping.
-int32 count_prompt_lines(const char* prompt_prefix)
+// Moves the cursor to the top of the displayed prompt, and prepares for the
+// next display to clear the lines that were displayed.
+void defer_clear_lines(bool transient)
 {
-    if (!prompt_prefix || !*prompt_prefix)
-        return 0;
+    // Measure first, because resetting forgets what is displayed.
+    const int32 prompt_lines = s_display_manager.measure_displayed_prefix();
+    const int32 input_height = get_input_height();
 
-    assert(_rl_screenwidth > 0);
-    int32 width = _rl_screenwidth;
-
-    int32 lines = 0;
-    int32 cells = 0;
-    bool ignore = false;
-
-    str<> bracketed;
-    ecma48_processor_flags flags = ecma48_processor_flags::bracket;
-    ecma48_processor(prompt_prefix, &bracketed, nullptr/*cell_count*/, flags);
-
-    wcwidth_iter iter(bracketed.c_str(), bracketed.length());
-    while (int32 c = iter.next())
-    {
-        if (ignore)
-        {
-            if (c == RL_PROMPT_END_IGNORE)
-                ignore = false;
-            continue;
-        }
-        if (c == RL_PROMPT_START_IGNORE)
-        {
-            ignore = true;
-            continue;
-        }
-
-        if (c == '\r')
-        {
-            cells = 0;
-            continue;
-        }
-        if (c == '\n')
-        {
-            lines++;
-            cells = 0;
-            continue;
-        }
-
-        int32 w = iter.character_wcwidth_onectrl();
-        if (cells + w > width)
-        {
-            lines++;
-            cells = 0;
-        }
-        cells += w;
-    }
-
-    return lines;
-}
-
-//------------------------------------------------------------------------------
-void defer_clear_lines(uint32 prompt_lines, uint32 input_height, bool transient)
-{
+    // Move before resetting, otherwise the origin gets lost.
     g_tib->move_to_origin(true);
+    if (transient)
+        reset_display_readline();
+
     if (prompt_lines > 0)
         clink_write(tib::term_move_up(prompt_lines));
 

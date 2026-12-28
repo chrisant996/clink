@@ -268,11 +268,9 @@ int32 rl_buffer_lua::begin_output(lua_State* state)
 /// Redraws the input line.
 int32 rl_buffer_lua::refresh_line(lua_State* state)
 {
-    // Get height of prompt.
-    const int32 lines = count_prompt_lines(g_prompt_prefix.c_str());
-
-    // Move up to top of prompt and prepare to clear subsequent lines.
-    defer_clear_lines(lines, get_input_height(), false);
+    // Move up to the top of the displayed prompt and prepare to clear
+    // subsequent lines.
+    defer_clear_lines(false);
 
     // Force a full redraw.  For example, fzf clears at least part of the
     // input buffer display, and rl_buffer:refreshline() is used to fix the

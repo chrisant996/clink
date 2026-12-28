@@ -1016,8 +1016,8 @@ static int32 get_prompt_info(lua_State* state)
     const char* prefix = g_prompt_prefix.c_str();
     const char* prompt = g_prompt.c_str();
 
-    int32 prefix_lines = count_prompt_lines(prefix);
-    int32 prompt_lines = count_prompt_lines(prompt);
+    int32 prefix_lines = count_prompt_lines(prefix, _rl_screenwidth, _rl_screenwidth);
+    int32 prompt_lines = count_prompt_lines(prompt, _rl_screenwidth, _rl_screenwidth);
 
     lua_pushliteral(state, "promptprefix");
     lua_pushstring(state, prefix);
