@@ -3389,11 +3389,10 @@ rl_module::dispatch_status rl_module::run_dispatch(const context& context, Fn&& 
     if (!m_done && g_tib->is_done())
         done();
 
-    // Using `rl.invokecommand()` inside a "luafunc:" key binding should
-    // set rl_last_func to reflect the last function that was invoked.
-    // However, since Readline doesn't set rl_last_func until AFTER the
-    // invoked function or macro returns, setting rl_last_func won't
-    // "stick" unless it's set after rl_callback_read_char() returns.
+    // tib doesn't set the last command for a "luafunc:" key binding.  While
+    // the Lua function runs, rl.getlastcommand() needs to report what was
+    // invoked before it, so updating the last command and last luafunc is
+    // deferred until after the function returns.
     apply_pending_lastfunc();
 
     s_matches = nullptr;

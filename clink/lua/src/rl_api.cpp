@@ -682,8 +682,8 @@ static int32 invoke_command(lua_State* state)
     const auto resolved = make_named_command_binding(command);
     const auto err = func(*g_tib, 0, command, &resolved);
 
-    // Set rl_last_func, unless the invoked command already set rl_last_func.
-    // For example, clink-select-complete needs to override it if activation
+    // Set the last command, unless the invoked command already did.  For
+    // example, clink-select-complete needs to override it if activation
     // fails, to ensure it can prompt the next time activation is attempted.
     if (counter == get_last_func_override_counter())
     {
