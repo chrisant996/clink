@@ -3257,6 +3257,7 @@ int32_t clear_display(tib::editor_context& ctx, int32_t key, const char* name, c
 
     reset_display_readline();
     refresh_input_line();
+    ctx.clear_auto_deactivate_mark();
     return 0;
 }
 
@@ -3271,6 +3272,7 @@ int32_t clear_screen(tib::editor_context& ctx, int32_t key, const char* name, co
 
     reset_display_readline();
     refresh_input_line();
+    ctx.clear_auto_deactivate_mark();
     return 0;
 }
 
