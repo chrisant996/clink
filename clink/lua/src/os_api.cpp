@@ -2591,7 +2591,7 @@ static int32 get_net_connection_name(lua_State *state)
 ///
 /// This function has no effect if the
 /// <code><a href="#lua_debug">lua.debug</a></code> Clink setting is off.
-/// -show:  clink.debugprint("my variable = "..myvar)
+/// -show:  os.debugprint("my variable = "..myvar)
 static int32 debug_print(lua_State *state)
 {
     str<> out;

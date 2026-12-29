@@ -104,7 +104,7 @@ function clink._internal._classify(commands, test)
                         local row = tonumber(params[1]) or -1
                         local sleep = (tonumber(params[2]) or 0) / 1000
                         if row < 1 then
-                            clink.debugprint(msg)
+                            os.debugprint(msg)
                         else
                             num_stops = num_stops + 1
                             clink.print(string.format("\x1b[s\x1b[%uH\x1b[K%s [%u]\x1b[u", row, msg, num_stops), NONL)
