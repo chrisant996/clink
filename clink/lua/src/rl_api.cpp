@@ -1062,6 +1062,35 @@ static int32 get_prompt_info(lua_State* state)
 }
 
 //------------------------------------------------------------------------------
+/// -name:  rl.forgetdisplay
+/// -ver:   1.99.8
+/// -arg:   [marker_text:string]
+/// This is intended to help when printing diagnostic output while debugging a
+/// Lua script in Clink.  It forces Clink to forget its knowledge about where
+/// the prompt and input line are on the screen, which both prevents the input
+/// line display from becoming garbled after printing diagnostic output and
+/// also prevents Clink from printing over the diagnostic text.
+///
+/// If the optional <span class="arg">marker_text</span> is included, Clink
+/// prints the marker text plus a newline on its own line immediately before
+/// it displays the fresh prompt.  This can help distinguish between what was
+/// left over on the screen versus what is from new display.  If this is
+/// called more than once before the next display update, only the most recent
+/// <span class="arg">marker_text</span> is printed.
+///
+/// This doesn't move the cursor or erase anything, so the output begins
+/// wherever the cursor happens to be, which is usually in the input line.
+/// -show:  local function dbgprint(...)
+/// -show:      print(...)
+/// -show:      rl.forgetdisplay("---- new display ----")
+/// -show:  end
+static int32 api_forget_display(lua_State* state)
+{
+    forget_display(optstring(state, 1, nullptr));
+    return 0;
+}
+
+//------------------------------------------------------------------------------
 /// -name:  rl.insertmode
 /// -ver:   1.2.50
 /// -arg:   [insert:boolean]
@@ -1683,6 +1712,7 @@ void rl_lua_initialise(lua_state& lua, bool lua_interpreter)
         { 1, "getkeybindings",          &get_key_bindings },
         { 1, "getcommandbindings",      &get_command_bindings },
         { 0, "getpromptinfo",           &get_prompt_info },
+        { 0, "forgetdisplay",           &api_forget_display },
         { 0, "insertmode",              &getset_insert_mode },
         { 0, "ismodifiedline",          &is_modified_line },
         { 1, "getmatchcolor",           &get_match_color },

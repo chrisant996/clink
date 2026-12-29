@@ -56,7 +56,6 @@ struct input_area_columns
 };
 
 bool is_display_readline_busy();
-extern "C" void reset_display_readline(void);
 void move_to_caret_position(bool force_column=false);
 extern "C" void move_to_end_of_display(int cr);
 int get_input_height();
@@ -64,17 +63,10 @@ void get_input_area_columns(input_area_columns& area);
 void get_inner_input_columns(int32& left, int32& width);
 int get_relative_cursor_row();
 int get_relative_cursor_column();
-void end_prompt(int32 crlf=1);
-void refresh_input_line();
 void refresh_terminal_size();
 void clear_to_end_of_screen_on_next_display();
-void display_readline();
-void want_redisplay_readline();
-void maybe_redisplay_readline();
-void force_redisplay_readline();
 void set_history_expansions(history_expansion* list=nullptr);
 void force_comment_row(const char* text);
-void resize_readline_display(const char* prompt, const line_buffer& buffer, const char* _prompt, const char* _rprompt);
 bool translate_xy_to_readline(uint32 x, uint32 y, int32& pos, bool clip=false);
 COORD measure_readline_display(const char* prompt=nullptr, const char* buffer=nullptr);
 COORD measure_readline_display(const char* prompt, const char* buffer, size_t len);
@@ -85,6 +77,91 @@ int32 count_prompt_lines(const char* text, int32 width, int32 new_width);
 void defer_clear_lines(bool transient);
 
 extern bool g_display_manager_no_comment_row;
+
+//------------------------------------------------------------------------------
+// All the various ways of resetting or beginning a new prompt and input line
+// display, explained:
+
+// Finishes the current prompt and input line:  applies the transient prompt
+// (if any), erases the comment row, and moves the cursor to the end of the
+// display.  Then nothing is considered displayed, so output can be printed
+// safely.
+//
+//      crlf > 0    Also moves to a new line.
+//      crlf == 0   Leaves the cursor at the end of the display.
+//      crlf < 0    Also moves to a new line, and nothing more can be
+//                  displayed until the next input line begins.  This is for
+//                  when the input line has been accepted.
+//
+// Call this before a command or script prints output while editing.  To show
+// the prompt again afterwards, call force_redisplay_readline().
+void end_prompt(int32 crlf=1);
+
+// Resets the display state so that nothing is considered displayed, and the
+// next display starts at the cursor.  This doesn't move the cursor or erase
+// anything.
+//
+// Call this after the cursor is already where the next display should start;
+// e.g. when beginning a new input line, or after clearing the screen.  To
+// print output below the current input line, call end_prompt() instead.
+extern "C" void reset_display_readline(void);
+
+// Forgets where the prompt and input line are on the screen, without moving
+// the cursor or erasing anything, and makes the next display print a whole
+// new prompt at the cursor.  This is intended for use when printing debugging
+// strings; it prevents the next display from overwriting the diagnostic
+// output, and prevents the next display from being garbled.  It is not for
+// use by any normal release code.
+void forget_display(const char* marker_text=nullptr);
+
+//------------------------------------------------------------------------------
+// All the various ways of triggering updating the display, explained:
+
+// Updates the display immediately, only printing what changed.  This may run
+// Lua scripts, e.g. to classify the input line.  This does nothing if a
+// display is already in progress, or if a signal (e.g. Ctrl-Break) is being
+// handled.
+void display_readline();
+
+// Updates the display only if want_redisplay_readline() was called, otherwise
+// this does nothing.  This flushes explicit requests for deferred redisplay,
+// but does not otherwise cause a redisplay.
+void maybe_redisplay_readline();
+
+// Requests a display update, but doesn't update it yet.  The update happens
+// in the next display_readline() or maybe_redisplay_readline().  There are
+// some code paths that only redisplay if one has been specifically requested,
+// avoiding the full analysis of deducing whether anything changed.  This is
+// part of optimizing performance of display updates, since even to check
+// whether anything changed, it's necessary to run Lua code:  word breaker,
+// argmatchers, classifiers, hinters.  It's advantageous to avoid those when
+// unnecessary.
+void want_redisplay_readline();
+
+// Makes the next display print everything, including all lines of the prompt,
+// even if nothing changed.  This doesn't update the display yet, and doesn't
+// move the cursor.  A caller is responsible for making sure the cursor is at
+// the right place to start a new prompt.
+void force_redisplay_readline();
+
+// Same as display_readline(), but also keeps the current command from
+// deactivating the mark.  This doesn't force printing everything; for that,
+// call force_redisplay_readline() first.
+//
+// Call this from commands that only refresh the display, so that they don't
+// affect the selected region.
+void refresh_input_line();
+
+// Responds to the terminal being resized:  figures out where the terminal's
+// reflow moved the top of the prompt, erases from there to the end of the
+// screen, and displays the prompt and input line again.
+//
+// Only call this in response to a terminal resize.  Resizes are deferred
+// until they settle, so to handle a pending one early, call
+// flush_pending_terminal_resize() instead.
+void resize_readline_display(const char* prompt, const line_buffer& buffer, const char* _prompt, const char* _rprompt);
+
+
 
 //------------------------------------------------------------------------------
 #define DOC_HYPERLINK_AUTOSUGGEST "https://chrisant996.github.io/clink/clink.html#gettingstarted_autosuggest"

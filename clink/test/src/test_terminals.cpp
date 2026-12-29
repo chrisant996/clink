@@ -113,6 +113,19 @@ void test_terminal_in::push_input(const char* input, size_t length)
 
 
 //------------------------------------------------------------------------------
+const test_terminal_out* test_terminal_out::s_cursor_source = nullptr;
+
+//------------------------------------------------------------------------------
+bool test_terminal_out::get_cursor_pos(int16& x, int16& y) const
+{
+    if (s_cursor_source && s_cursor_source != this)
+        return s_cursor_source->get_cursor_pos(x, y);
+    x = 0;
+    y = 0;
+    return false;
+}
+
+//------------------------------------------------------------------------------
 void test_terminal_out::write(const char* chars, size_t length) noexcept
 {
     if (m_capture_command_output && !is_display_readline_displayed())

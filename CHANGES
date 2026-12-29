@@ -6,6 +6,7 @@
 
 - Added [clink.setborder()](#clink.setborder) and [clink.getborder()](#clink.getborder) to set or clear a border around the input line.
 - Added [clink.setcoloroverrides()](#clink.setcoloroverrides) and [clink.getcoloroverrides()](#clink.getcoloroverrides) to override the default background color in the prompt and input line.
+- Added [rl.forgetdisplay()](#rl.forgetdisplay) so scripts that print diagnostic output can make Clink display a fresh prompt and input line, instead of overwriting the output.
 
 #### Changed
 

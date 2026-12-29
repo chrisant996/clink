@@ -3001,6 +3001,11 @@ void rl_module::set_prompt(const char* prompt, const char* rprompt, bool _redisp
     {
         assert(m_active);
 
+        // This isn't quite accurate -- it's inside the redisplay check so
+        // multiple set_prompt() calls with redisplay=false don't increment it
+        // multiple times, but it misses a later display_readline call that
+        // finishes what set_prompt() started.  I don't want to add complexity
+        // just for this edge case; the measurement is good enough for now.
         g_prompt_redisplay++;
 
         // This is safe after init_prompt() has replaced the prompt, because

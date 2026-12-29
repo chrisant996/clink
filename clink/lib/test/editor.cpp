@@ -13,10 +13,14 @@
 
 #include <core/array.h>
 #include <lib/display_readline.h>
+#include <lib/line_buffer.h>
+#include <lib/word_classifier.h>
 #include <terminal/terminal.h>
 
 #include <string>
 #include <vector>
+
+extern line_buffer* g_rl_buffer;
 
 //------------------------------------------------------------------------------
 #define CTRL_A "\x01"
@@ -637,6 +641,13 @@ public:
         return row;
     }
 
+    bool get_cursor_pos(int16& x, int16& y) const override
+    {
+        x = int16(m_x);
+        y = int16(m_y);
+        return true;
+    }
+
     int32 cursor_from_bottom() const { return int32(m_rows.size()) - 1 - m_y; }
 
     void dump() const
@@ -1025,5 +1036,204 @@ TEST_CASE("Redisplay after output")
         // Now it's displayed again.
         refresh();
         verify({ ">abc", "two", "one", "diag2", "diag1", ">abc", "two", "one", "" });
+    }
+}
+
+//------------------------------------------------------------------------------
+class printing_classifier : public word_classifier
+{
+public:
+    void classify(const line_states& lines, word_classifications& classifications, bool test) override
+    {
+        if (m_text)
+        {
+            clink_write(m_text, int32(strlen(m_text)));
+            forget_display();
+            m_text = nullptr;
+        }
+    }
+
+    const char* m_text = nullptr;
+};
+
+//------------------------------------------------------------------------------
+TEST_CASE("Forget display")
+{
+    line_editor::desc desc(nullptr);
+    line_editor_tester tester(desc, "&|", nullptr);
+    tester.feed_input("abc");
+
+    printing_classifier classifier;
+    line_editor* const editor = tester.get_editor();
+
+    screen_terminal_out screen(12);
+    // Must run before screen is destroyed, since tester uses the terminal in
+    // its destructor.
+    MAKE_CLEANUP([](){
+        reset_display_readline();
+        test_terminal_out::set_cursor_source(nullptr);
+        tib::term_redirect(nullptr);
+    });
+    tib::term_redirect(&screen);
+    test_terminal_out::set_cursor_source(&screen);
+
+    reset_display_readline();
+    editor->set_prompt("one\ntwo\n>", nullptr, true);
+
+    auto dump = [&]() { screen.dump(); };
+    auto print = [](const char* text) { clink_write(text, int32(strlen(text))); };
+
+    // Verifies the rows from the bottom up, ignoring blank rows at the bottom.
+    auto verify = [&](std::initializer_list<const char*> rows)
+    {
+        int32 row = 0;
+        while (row < 11 && screen.from_bottom(row).empty())
+            ++row;
+        REQUIRE(screen.cursor_from_bottom() == row, dump);
+        for (const char* expected : rows)
+            REQUIRE(screen.from_bottom(row++) == expected, dump);
+    };
+
+    verify({ ">abc", "two", "one" });
+
+    SECTION("print then forget")
+    {
+        print("\ndiag1\ndiag2\n");
+        forget_display();
+        maybe_redisplay_readline();
+        verify({ ">abc", "two", "one", "diag2", "diag1", ">abc", "two", "one" });
+
+        // Later updates are normal again.
+        g_tib->insert_text("d");
+        display_readline();
+        verify({ ">abcd", "two", "one", "diag2", "diag1", ">abc" });
+    }
+
+    SECTION("forget then print")
+    {
+        forget_display();
+        print("\ndiag1\ndiag2\n");
+        maybe_redisplay_readline();
+        verify({ ">abc", "two", "one", "diag2", "diag1", ">abc" });
+    }
+
+    SECTION("text")
+    {
+        print("\ndiag");
+        forget_display("old marker");
+        forget_display("marker");
+        forget_display();
+        maybe_redisplay_readline();
+        verify({ ">abc", "two", "one", "marker", "diag", ">abc" });
+
+        // The text is only printed once.
+        forget_display();
+        maybe_redisplay_readline();
+        verify({ ">abc", "two", "one", ">abc", "two", "one", "marker" });
+    }
+
+    SECTION("no line feed")
+    {
+        print("\ndiag");
+        forget_display();
+        maybe_redisplay_readline();
+        verify({ ">abc", "two", "one", "diag", ">abc" });
+    }
+
+    SECTION("prompt refilter")
+    {
+        print("\ndiag1\ndiag2\ndiag3\n");
+        forget_display();
+        editor->set_prompt("three\n>", nullptr, true);
+        verify({ ">abc", "three", "diag3", "diag2", "diag1", ">abc" });
+    }
+
+    SECTION("transient prompt")
+    {
+        print("\ndiag1\ndiag2\ndiag3\n");
+        forget_display();
+        editor->set_prompt("$", nullptr, true, true);
+        verify({ "$abc", "diag3", "diag2", "diag1", ">abc" });
+    }
+
+    SECTION("end prompt")
+    {
+        print("\ndiag1\ndiag2\ndiag3\n");
+        forget_display();
+        end_prompt(1);
+        force_redisplay_readline();
+        display_readline();
+        verify({ ">abc", "two", "one", "", "diag3", "diag2", "diag1", ">abc" });
+    }
+
+    SECTION("resize")
+    {
+        print("\ndiag1\ndiag2\ndiag3\n");
+        forget_display();
+        resize_readline_display(g_prompt.c_str(), *g_rl_buffer, g_prompt.c_str(), g_rprompt.c_str());
+        verify({ ">abc", "two", "one", "diag3", "diag2", "diag1", ">abc" });
+    }
+
+    SECTION("resize with no line feed")
+    {
+        print("\ndiag");
+        forget_display();
+        resize_readline_display(g_prompt.c_str(), *g_rl_buffer, g_prompt.c_str(), g_rprompt.c_str());
+        verify({ ">abc", "two", "one", "diag", ">abc" });
+    }
+
+    SECTION("resize with nothing printed")
+    {
+        forget_display();
+        resize_readline_display(g_prompt.c_str(), *g_rl_buffer, g_prompt.c_str(), g_rprompt.c_str());
+        verify({ ">abc", "two", "one", ">abc", "two", "one" });
+    }
+
+    SECTION("resize after prompt ended")
+    {
+        // The display isn't forgotten, but nothing is displayed.
+        end_prompt(1);
+        print("diag");
+        resize_readline_display(g_prompt.c_str(), *g_rl_buffer, g_prompt.c_str(), g_rprompt.c_str());
+        verify({ ">abc", "two", "one", "diag", ">abc" });
+    }
+
+    SECTION("transient prompt with no line feed")
+    {
+        print("\ndiag");
+        forget_display();
+        editor->set_prompt("$", nullptr, true, true);
+        verify({ "$abc", "diag", ">abc" });
+    }
+
+    SECTION("prompt already ended")
+    {
+        end_prompt(1);
+        print("diag");
+        forget_display("marker");
+
+        // The same as what rl_buffer:refreshline() does.
+        defer_clear_lines(false);
+        force_redisplay_readline();
+        display_readline();
+        verify({ ">abc", "two", "one", "marker", "diag", ">abc" });
+    }
+
+    SECTION("classifier during resize")
+    {
+        editor->set_classifier(classifier);
+        g_tib->insert_text("d");
+        classifier.m_text = "diag1\ndiag2\n";
+        resize_readline_display(g_prompt.c_str(), *g_rl_buffer, g_prompt.c_str(), g_rprompt.c_str());
+        verify({ ">abcd", "two", "one", "diag2", "diag1", "" });
+    }
+
+    SECTION("classifier")
+    {
+        editor->set_classifier(classifier);
+        g_tib->insert_text("d");
+        classifier.m_text = "\ndiag1\ndiag2\n";
+        display_readline();
+        verify({ ">abcd", "two", "one", "diag2", "diag1", ">abc" });
     }
 }

@@ -89,9 +89,11 @@ static uint32 s_defer_clear_lines = 0;
 static uint32 s_defer_erase_extra_lines = 0;
 static bool s_want_redisplay = false;
 static bool s_force_redisplay = false;
+static bool s_force_fresh_display = false;
 static bool s_ever_input_hint = false;
 static bool s_transient_prompt_context = false;
 static bool s_displayed = false;
+static str_moveable s_marker_text_for_next_display;
 
 static bool s_apply_border_definition[2] = {}; // {normal, transient}
 static std::unique_ptr<tib::owned_border_definition> s_border_definition[2]; // {normal, transient}
@@ -803,6 +805,47 @@ void display_manager::clear_to_end_of_screen_on_next_display()
 }
 
 //------------------------------------------------------------------------------
+// Returns whether the cursor is in the first column.  If the cursor position
+// isn't available, this returns false, because an extra blank line is better
+// than overwriting output.
+static bool is_first_column()
+{
+    assert(!tib::display_accumulator::active());
+
+    // Flush stdout first so that the cursor position is accurate.
+    fflush(stdout);
+
+    COORD cursor;
+    if (!term_get_cursor_pos(cursor.X, cursor.Y) || cursor.X > 0)
+        return false;
+
+    return true;
+}
+
+//------------------------------------------------------------------------------
+// If forget_display() was called, this prepares for displaying the whole
+// prompt at the cursor position.
+static void prepare_fresh_display()
+{
+    assert(!tib::display_accumulator::active());
+
+    assert(s_force_fresh_display);
+    s_force_fresh_display = false;
+
+    if (!is_first_column())
+        clink_write("\n", 1);
+
+    if (!s_marker_text_for_next_display.empty())
+    {
+        s_marker_text_for_next_display.concat("\n");
+        clink_write(s_marker_text_for_next_display.c_str(), s_marker_text_for_next_display.length());
+        s_marker_text_for_next_display.clear();
+    }
+
+    force_redisplay_readline();
+}
+
+//------------------------------------------------------------------------------
 void display_manager::display()
 {
     // Handle a pending terminal resize first; it redisplays from the top of
@@ -861,6 +904,15 @@ void display_manager::display()
 #ifdef DEBUG
     tib::g_can_optimize_display_lines = !dbg_get_env_int("DEBUG_NOOPT_UPDATE_LINE");
 #endif
+
+// TODO-TIB: how to fit this into the display optimizations properly?
+    // Let the application have a chance to do processing; for example to parse
+    // the input line and update font faces for the line.  This can run Lua
+    // scripts, which can print output and call forget_display().  So this
+    // must happen before anything is displayed.
+    before_display_readline();
+    if (s_force_fresh_display)
+        prepare_fresh_display();
 
     tib::display_accumulator coalesce;
 
@@ -938,11 +990,6 @@ void display_manager::display()
             g_tib->reset_origin_row();
         }
     }
-
-// TODO-TIB: how to fit this into the display optimizations properly?
-    // Let the application have a chance to do processing; for example to parse
-    // the input line and update font faces for the line.
-    before_display_readline();
 
     // Modmark.  The modmark is part of the left text, so update the left text
     // if the modification state has changed.
@@ -1367,6 +1414,31 @@ extern "C" void clear_comment_row()
 }
 
 //------------------------------------------------------------------------------
+// The optional marker_text is printed immediately before the fresh prompt is
+// displayed, with a newline added.
+void forget_display(const char* marker_text)
+{
+    s_force_fresh_display = true;
+    s_want_redisplay = true;
+    if (marker_text)
+    {
+        dbg_ignore_scope(snapshot, "display_readline");
+        s_marker_text_for_next_display = marker_text;
+    }
+
+    // Forget the old display now, so that nothing can move the cursor relative
+    // to it and overwrite the output.  This doesn't move the cursor.  If the
+    // prompt has been ended then the old display is already forgotten, and
+    // begin_new_display() would wrongly mark the prompt as displayed again.
+    if (s_display_manager.is_displayed())
+    {
+        s_defer_clear_lines = 0;
+        s_defer_erase_extra_lines = 0;
+        s_display_manager.begin_new_display();
+    }
+}
+
+//------------------------------------------------------------------------------
 // Moves the cursor to the top of the displayed prompt, and prepares for the
 // next display to clear the lines that were displayed.
 void defer_clear_lines(bool transient)
@@ -1724,18 +1796,17 @@ void resize_readline_display(const char* prompt, const line_buffer& buffer, cons
     // Clink tries to put the cursor on the original top row, compensating for
     // terminal wrapping behavior, and redisplay the prompt and input buffer.
     //
-    // DISCLAIMER:  Windows captures various details about output it received in
-    // order to improve its line wrapping behavior.  Those supplemental details
-    // are not available outside conhost itself, and its wrapping algorithm is
-    // complex and inconsistent, so there's no reliable way for Clink to predict
-    // the actual exact wrapping that will occur.
-
-    // Coalesce all output in this scope into a single WriteConsoleW call.
-    // This avoids the vast majority of race conditions that can occur between
-    // the OS async terminal resize and cursor movement while refreshing the
-    // display.  The result is near-perfect resize behavior; but perfection is
-    // beyond reach, due to the inherent async execution.
-    tib::display_accumulator coalesce;
+    // DISCLAIMER:  Windows captures various details about output it received
+    // in order to improve its line wrapping behavior.  Those supplemental
+    // details are not available outside of conhost itself, so there's no
+    // reliable way for Clink to predict the actual exact wrapping that will
+    // occur.  However, based on extensive empirical testing, it seems that
+    // the rules are fairly simple and hinge on whether \n was printed on the
+    // line.  Clink is careful about when/whether \n gets printed, and waits
+    // until a certain threshold of idle (no more resizes) before responding
+    // to a resize.  This strategy enables Clink to predict line lengths very
+    // accurately and dodge asynchronous race conditions, resulting in near
+    // perfect response to terminal resize.
 
 // TODO-TIB: update tib.
     // Update Readline's perception of the terminal dimensions.
@@ -1791,10 +1862,30 @@ void resize_readline_display(const char* prompt, const line_buffer& buffer, cons
     }
 #endif
 
-    // Move cursor to where the top line should be.
-    if (cursor_line > 0)
-        clink_write(tib::term_move_up(cursor_line));
-    clink_write("\r", 1);
+    // Coalesce these into a single WriteConsoleW call to help minimize
+    // collision with async terminal resize.
+    {
+        const bool need_newline = !is_first_column();
+
+        tib::display_accumulator coalesce;
+
+        // Move cursor to where the top line should be.  If nothing is
+        // displayed, then skip moving the cursor.
+        if (g_tib->is_displayed())
+        {
+            if (cursor_line > 0)
+                clink_write(tib::term_move_up(cursor_line));
+            clink_write("\r", 1);
+        }
+        else
+        {
+            if (need_newline)
+                clink_write("\n", 1);
+        }
+
+        // Clear to end of screen.
+        clear_to_end_of_screen();
+    }
 
     // The cursor was moved without tib, so reset tib's tracking of the cursor
     // and of what it displayed.  The prompt prefix is redisplayed from here,
@@ -1802,8 +1893,7 @@ void resize_readline_display(const char* prompt, const line_buffer& buffer, cons
     g_tib->set_origin(1);
     g_tib->begin_new_display();
 
-    // Clear to end of screen.
-    clear_to_end_of_screen();
+    // Refresh the display.
     g_prompt_redisplay++;
     force_redisplay_readline();
     display_readline();
