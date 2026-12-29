@@ -11,7 +11,6 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 - [ ] Explore whether clink.setborder() by itself results in a redisplay, and whether that needs a fix.
   - [ ] When a luafunc calls clink.setborder(), the last prompt line disappears from the input row until the next prompt.
 - [ ] Explore whether setting a new prompt that differs only by escape codes results in a redisplay, and whether that needs a fix.
-- [ ] `fzf.lua` and `fzf_rg.lua` clear from the cursor position onward, which garbles the display when there's a border or background color or rprompt.
 
 ### Scenarios
 - [x] Make sure it's possible to consistently use a different background color for all Clink output, versus command output.  It's another way to "frame" command output.
