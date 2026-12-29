@@ -39,6 +39,7 @@ public:
     bool            has_mode() const { return bool(m_mode->get_handle()); }
     bool            test_frozen();
     void            refresh_display(bool clear=false);
+    void            force_redisplay();
     bool            accepts_mouse_input(mouse_input_type type) const;
     void            hide_suggestion_list();
 
@@ -145,4 +146,5 @@ private:
 bool is_suggestion_list_enabled();
 void update_suggestion_list_display(bool clear=false);
 void notify_suggestion_list_cleared();
+void force_suggestion_list_redisplay();
 void hide_suggestion_list();

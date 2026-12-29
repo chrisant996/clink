@@ -3373,11 +3373,15 @@ rl_module::dispatch_status rl_module::run_dispatch(const context& context, Fn&& 
     if (g_tib->count_error_messages())
     {
         end_prompt(true/*crlf*/);
-        puts("");
+
+        str<> out;
+        out << "\n";
         for (int32 i = 0; const char* msg = g_tib->get_error_message(i); ++i)
-            puts(msg);
-        puts("");
+            out << msg << "\n";
+        out << "\n";
         g_tib->clear_error_messages();
+
+        clink_write(out.c_str(), out.length());
     }
 
     // This is the analog of the rl_callback_handler_install handler, which

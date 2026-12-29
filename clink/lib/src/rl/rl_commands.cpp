@@ -11,6 +11,7 @@
 #include "rl_vi_mode.h"
 #include "doskey.h"
 #include "textlist_impl.h"
+#include "suggestionlist_impl.h"
 #include "history_db.h"
 #include "history_list.h"
 #include "ellipsify.h"
@@ -3200,9 +3201,15 @@ int32_t re_read_init_file(tib::editor_context& ctx, int32_t key, const char* nam
 //------------------------------------------------------------------------------
 int32_t refresh_line(tib::editor_context& ctx, int32_t key, const char* name, const tib::resolved_binding* resolved) noexcept
 {
-    force_redisplay_readline();
-    display_readline();
-    g_tib->clear_auto_deactivate_mark();
+    // Force redrawing the last line of the prompt and the input line, in case
+    // something else overwrote them.  Don't use force_redisplay_readline();
+    // it also prints the prompt prefix, which is only appropriate when the
+    // cursor is where a new prompt should start.
+    ctx.force_redisplay();
+    force_suggestion_list_redisplay();
+    want_redisplay_readline();
+    maybe_redisplay_readline();
+    ctx.clear_auto_deactivate_mark();
     return 0;
 }
 
@@ -3256,7 +3263,7 @@ int32_t clear_display(tib::editor_context& ctx, int32_t key, const char* name, c
     tib::term_out(CSI(H) CSI(2J) CSI(3J));
 
     reset_display_readline();
-    refresh_input_line();
+    rl_forced_update_display();
     ctx.clear_auto_deactivate_mark();
     return 0;
 }
@@ -3271,7 +3278,7 @@ int32_t clear_screen(tib::editor_context& ctx, int32_t key, const char* name, co
     tib::term_out(CSI(H) CSI(2J));
 
     reset_display_readline();
-    refresh_input_line();
+    rl_forced_update_display();
     ctx.clear_auto_deactivate_mark();
     return 0;
 }

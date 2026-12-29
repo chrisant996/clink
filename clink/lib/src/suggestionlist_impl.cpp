@@ -1621,6 +1621,13 @@ void suggestionlist_impl::refresh_display(bool clear)
 }
 
 //------------------------------------------------------------------------------
+void suggestionlist_impl::force_redisplay()
+{
+    if (is_active() && !m_any_displayed.empty())
+        m_clear_display = true;
+}
+
+//------------------------------------------------------------------------------
 bool suggestionlist_impl::accepts_mouse_input(mouse_input_type type) const
 {
     if (!m_mouse_offset_valid)
@@ -1755,6 +1762,16 @@ void update_suggestion_list_display(bool clear)
         return;
 
     s_suggestionlist->refresh_display(clear);
+}
+
+//------------------------------------------------------------------------------
+// Makes the next display redraw the whole suggestion list, if it's visible.
+void force_suggestion_list_redisplay()
+{
+    if (!s_suggestionlist)
+        return;
+
+    s_suggestionlist->force_redisplay();
 }
 
 //------------------------------------------------------------------------------

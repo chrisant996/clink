@@ -5,7 +5,6 @@ _This todo list describes ChrisAnt996's current intended roadmap for Clink's fut
 # IMPROVEMENTS
 
 ### Next
-- [ ] Ctrl-L loses all but the last line of a multi-line prompt.
 - Is it worth having a way to override the background color with a Clink setting?  That could lead to even more confusion than the current approach causes.
 
 ### Soon

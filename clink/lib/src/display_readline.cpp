@@ -773,6 +773,8 @@ void display_manager::begin_new_display()
 
     m_modal_input = false;
 
+    s_force_redisplay = true; // Make sure the prompt prefix gets redrawn.
+
     g_tib->set_origin(1);
     g_tib->begin_new_display();
 

@@ -5,16 +5,20 @@
 #include "clatch.h" // (so that VSCode can parse the macros, since it parses the wrong pch.h file)
 
 #include "line_editor_tester.h"
+#include "line_editor_integration.h"
 #include "editor_module.h"
 #include "line_state.h"
 #include "word_collector.h"
 #include "rl_integration.h"
 #include "history_list.h"
+#include "suggestions.h"
 
 #include <core/array.h>
+#include <core/settings.h>
 #include <lib/display_readline.h>
 #include <lib/line_buffer.h>
 #include <lib/word_classifier.h>
+#include <lua/lua_state.h>
 #include <terminal/terminal.h>
 
 #include <string>
@@ -32,6 +36,7 @@ extern line_buffer* g_rl_buffer;
 #define CTRL_Q "\x11"
 #define CTRL_U "\x15"
 #define CTRL_X "\x18"
+#undef ESC // Readline defines it as a character.
 #define ESC    "\x1b"
 
 //------------------------------------------------------------------------------
@@ -648,6 +653,18 @@ public:
         return true;
     }
 
+    // Returns the text of the rows from the top row through the last row that
+    // isn't blank.
+    std::vector<std::string> get_rows_text() const
+    {
+        std::vector<std::string> rows;
+        for (int32 i = int32(m_rows.size()); i--;)
+            rows.emplace_back(from_bottom(i));
+        while (!rows.empty() && rows.back().empty())
+            rows.pop_back();
+        return rows;
+    }
+
     int32 cursor_from_bottom() const { return int32(m_rows.size()) - 1 - m_y; }
 
     void dump() const
@@ -679,8 +696,17 @@ private:
         case 'A':   m_y = max<int32>(m_y - max<int32>(n, 1), 0); break;
         case 'B':   m_y = min<int32>(m_y + max<int32>(n, 1), int32(m_rows.size()) - 1); break;
         case 'G':   m_x = max<int32>(n, 1) - 1; break;
+        case 'H':   assert(!n); m_x = m_y = 0; break; // Only supports home.
         case 'K':   row.resize(min<size_t>(row.length(), m_x)); break;
         case 'J':
+            if (n == 3)
+                break; // There's no scrollback to clear.
+            if (n == 2)
+            {
+                for (auto& r : m_rows)
+                    r.clear();
+                break;
+            }
             row.resize(min<size_t>(row.length(), m_x));
             for (size_t i = m_y + 1; i < m_rows.size(); ++i)
                 m_rows[i].clear();
@@ -1235,5 +1261,247 @@ TEST_CASE("Forget display")
         classifier.m_text = "\ndiag1\ndiag2\n";
         display_readline();
         verify({ ">abcd", "two", "one", "diag2", "diag1", ">abc" });
+    }
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("Redraw commands")
+{
+    typedef std::vector<std::string> rows;
+
+    lua_state lua;
+    line_editor::desc desc(nullptr);
+    line_editor_tester tester(desc, "&|", nullptr);
+    tester.feed_input("abc");
+
+    // Must happen after the editor has started, because that resets the key
+    // tables.
+    clink_bind("\\eZ", "redraw-current-line", emacs_table);
+    clink_bind("\\eY", "clear-screen", emacs_table);
+    clink_bind("\\eX", "clear-display", emacs_table);
+    clink_bind("\\eW", "print-last-kbd-macro", emacs_table);
+
+    screen_terminal_out screen(16);
+    // Must run before screen is destroyed, since tester uses the terminal in
+    // its destructor.
+    MAKE_CLEANUP([](){
+        for (const char* key : { "\\eZ", "\\eY", "\\eX", "\\eW", "\\eV" })
+            clink_bind(key, nullptr, emacs_table);
+        clink_set_border(nullptr);
+        reset_display_readline();
+        tib::term_redirect(nullptr);
+    });
+    tib::term_redirect(&screen);
+
+    auto dump = [&]() { screen.dump(); };
+    auto print = [](const char* text) { clink_write(text, int32(strlen(text))); };
+
+    // Start with the prompt at the top of the screen.
+    auto start = [&](const char* prompt) {
+        print("\x1b[H\x1b[2J");
+        reset_display_readline();
+        tester.get_editor()->set_prompt(prompt, nullptr, false/*redisplay*/);
+        force_redisplay_readline();
+        display_readline();
+    };
+
+    start("one\ntwo\n>");
+    REQUIRE(screen.get_rows_text() == rows({ "one", "two", ">abc" }), dump);
+
+    SECTION("clear")
+    {
+        for (const char* key : { "\x1bY", "\x1bX" })
+        {
+            // Print a new prompt below some output.
+            end_prompt(1);
+            print("output\n");
+            force_redisplay_readline();
+            display_readline();
+            REQUIRE(screen.get_rows_text() == rows({ "one", "two", ">abc", "output", "one", "two", ">abc" }), dump);
+
+            tester.feed_input(key);
+            REQUIRE(screen.get_rows_text() == rows({ "one", "two", ">abc" }), dump);
+        }
+    }
+
+    SECTION("clear with numeric argument only refreshes")
+    {
+        end_prompt(1);
+        print("output\n");
+        force_redisplay_readline();
+        display_readline();
+        const rows before = screen.get_rows_text();
+
+        tester.feed_input("\x1b" "1\x1bY");
+        REQUIRE(screen.get_rows_text() == before, dump);
+    }
+
+    SECTION("refresh")
+    {
+        tib::border_definition border;
+        border.top = "=";
+        border.bottom = "-";
+
+        for (const bool use_border : { false, true })
+        {
+            clink_set_border(use_border ? &border : nullptr);
+            start("one\ntwo\n>");
+
+            const rows before = screen.get_rows_text();
+            const int32 cursor = screen.cursor_from_bottom();
+            REQUIRE(before.size() == (use_border ? 5 : 3), dump);
+
+            // Nothing changes, and the prompt isn't duplicated.
+            tester.feed_input("\x1bZ");
+            REQUIRE(screen.get_rows_text() == before, dump);
+            REQUIRE(screen.cursor_from_bottom() == cursor, dump);
+
+            // It repairs the input row if something else overwrote it.  The
+            // cursor must return to where the display expects it to be.
+            print("\rXXXXXXXXXX\x1b[5G");
+            REQUIRE(screen.get_rows_text() != before, dump);
+            tester.feed_input("\x1bZ");
+            REQUIRE(screen.get_rows_text() == before, dump);
+            REQUIRE(screen.cursor_from_bottom() == cursor, dump);
+        }
+    }
+
+    SECTION("mark stays active")
+    {
+        g_tib->set_mark(1);
+
+        // Verify that a command normally deactivates the mark.
+        g_tib->set_mark_active(true);
+        tester.feed_input(CTRL_E);
+        REQUIRE(!g_tib->is_mark_active());
+
+        for (const char* key : { "\x1bY", "\x1bX", "\x1bZ" })
+        {
+            g_tib->set_mark_active(true);
+            tester.feed_input(key);
+            REQUIRE(g_tib->is_mark_active());
+
+            tester.feed_input(CTRL_E);
+            REQUIRE(!g_tib->is_mark_active());
+        }
+    }
+
+    SECTION("whole prompt after command output")
+    {
+        // The command only ends the prompt and prints; it doesn't request a
+        // redisplay.
+        tester.feed_input(CTRL_X "(d" CTRL_X ")");
+        REQUIRE(screen.get_rows_text() == rows({ "one", "two", ">abcd" }), dump);
+        tester.feed_input("\x1bW");
+        REQUIRE(screen.get_rows_text() == rows({ "one", "two", ">abcd", "d", "one", "two", ">abcd" }), dump);
+    }
+
+    SECTION("whole prompt after error messages")
+    {
+        // A macro that invokes itself reports an error.
+        clink_bind_macro("\\eV", "\\eV", emacs_table);
+        tester.feed_input("\x1bV");
+        rows actual = screen.get_rows_text();
+        REQUIRE(actual.size() == 9, dump);
+        REQUIRE(actual[4].find("Maximum macro execution depth exceeded") == 0, dump);
+        actual[4] = "MESSAGE";
+        REQUIRE(actual == rows({ "one", "two", ">abc", "", "MESSAGE", "", "one", "two", ">abc" }), dump);
+    }
+
+    SECTION("luafunc output isn't interrupted by the prompt")
+    {
+        // rl.invokecommand() can redisplay if a redisplay has been requested,
+        // but rl_buffer:beginoutput() must not request one.
+        REQUIRE_LUA_DO_STRING(lua, "\
+            function test_output(rl_buffer) \
+                rl_buffer:beginoutput() \
+                clink.print('out1') \
+                rl.invokecommand('beginning-of-line') \
+                clink.print('out2') \
+            end \
+        ");
+        REQUIRE(lua.call_lua_rl_global_function("test_output", nullptr));
+        REQUIRE(screen.get_rows_text() == rows({ "one", "two", ">abc", "out1", "out2" }), dump);
+        display_readline();
+        REQUIRE(screen.get_rows_text() == rows({ "one", "two", ">abc", "out1", "out2", "one", "two", ">abc" }), dump);
+    }
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("Refresh redraws suggestion list")
+{
+    setting* const autosuggest = settings::find("autosuggest.enable");
+    REQUIRE(autosuggest);
+    str_moveable previous_autosuggest;
+    autosuggest->get(previous_autosuggest);
+    REQUIRE(autosuggest->set("true"));
+    MAKE_CLEANUP([&]() { autosuggest->set(previous_autosuggest.c_str()); });
+
+    line_editor_tester tester;
+    REQUIRE(tester.get_editor()->update());
+    clink_bind("\\eZ", "redraw-current-line", emacs_table);
+
+    screen_terminal_out screen(16);
+    // Must run before screen is destroyed, since tester uses the terminal in
+    // its destructor.
+    MAKE_CLEANUP([](){
+        clink_bind("\\eZ", nullptr, emacs_table);
+        reset_display_readline();
+        tib::term_redirect(nullptr);
+    });
+    tib::term_redirect(&screen);
+
+    reset_display_readline();
+    tester.get_editor()->set_prompt("one\ntwo\n>", nullptr, false/*redisplay*/);
+    force_redisplay_readline();
+    display_readline();
+
+    // An earlier test may have activated the suggestion list, and it stays
+    // activated for later tests.  So restore it afterwards.
+    tester.feed_input("ab");
+    const bool was_active = is_suggestion_list_active(true/*even_if_hidden*/);
+    auto toggle = [&]() { tester.feed_input("\x1bOQ"); };
+    MAKE_CLEANUP([&]() {
+        if (is_suggestion_list_active(true/*even_if_hidden*/) != was_active)
+            toggle();
+    });
+    if (!was_active)
+        toggle();
+    REQUIRE(is_suggestion_list_active(false/*even_if_hidden*/));
+
+    auto dump = [&]() { screen.dump(); };
+
+    // Refreshing doesn't make an empty list appear.
+    REQUIRE(get_suggestion_list_height() == 0);
+    tester.feed_input("\x1bZ");
+    REQUIRE(get_suggestion_list_height() == 0);
+
+    suggestions list;
+    list.set_line("ab");
+    list.add("abc one", 0, "test", -1, 0, nullptr, -1);
+    list.add("abc two", 0, "test", -1, 0, nullptr, -1);
+    set_suggestions("ab", 0, &list);
+
+    // First with no selected suggestion, then with a selected suggestion.
+    for (const char* key : { "", "\x1b[B" })
+    {
+        tester.feed_input(key);
+        REQUIRE(get_suggestion_list_height() == 3); // Header and two items.
+
+        const std::vector<std::string> before = screen.get_rows_text();
+        const int32 cursor = screen.cursor_from_bottom();
+
+        // Overwrite the list, and return the cursor to where it was.
+        int16 x, y;
+        REQUIRE(screen.get_cursor_pos(x, y));
+        str<> junk;
+        junk.format("\nXXXXXXXXXX\nXXXXXXXXXX\nXXXXXXXXXX\x1b[3A\x1b[%dG", x + 1);
+        clink_write(junk.c_str(), junk.length());
+        REQUIRE(screen.get_rows_text() != before, dump);
+        REQUIRE(screen.cursor_from_bottom() == cursor, dump);
+
+        tester.feed_input("\x1bZ");
+        REQUIRE(screen.get_rows_text() == before, dump);
+        REQUIRE(screen.cursor_from_bottom() == cursor, dump);
     }
 }
