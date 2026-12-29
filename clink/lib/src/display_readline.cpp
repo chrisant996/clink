@@ -89,7 +89,7 @@ static uint32 s_defer_clear_lines = 0;
 static uint32 s_defer_erase_extra_lines = 0;
 static bool s_want_redisplay = false;
 static bool s_force_redisplay = false;
-static bool s_force_fresh_display = false;
+static bool s_force_fresh_display_after_debugging = false;
 static bool s_ever_input_hint = false;
 static bool s_transient_prompt_context = false;
 static bool s_displayed = false;
@@ -825,12 +825,12 @@ static bool is_first_column()
 //------------------------------------------------------------------------------
 // If forget_display() was called, this prepares for displaying the whole
 // prompt at the cursor position.
-static void prepare_fresh_display()
+static void prepare_fresh_display_after_debugging()
 {
     assert(!tib::display_accumulator::active());
 
-    assert(s_force_fresh_display);
-    s_force_fresh_display = false;
+    assert(s_force_fresh_display_after_debugging);
+    s_force_fresh_display_after_debugging = false;
 
     if (!is_first_column())
         clink_write("\n", 1);
@@ -911,8 +911,8 @@ void display_manager::display()
     // scripts, which can print output and call forget_display().  So this
     // must happen before anything is displayed.
     before_display_readline();
-    if (s_force_fresh_display)
-        prepare_fresh_display();
+    if (s_force_fresh_display_after_debugging)
+        prepare_fresh_display_after_debugging();
 
     tib::display_accumulator coalesce;
 
@@ -1418,7 +1418,7 @@ extern "C" void clear_comment_row()
 // displayed, with a newline added.
 void forget_display(const char* marker_text)
 {
-    s_force_fresh_display = true;
+    s_force_fresh_display_after_debugging = true;
     s_want_redisplay = true;
     if (marker_text)
     {
