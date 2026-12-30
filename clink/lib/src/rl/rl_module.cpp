@@ -2719,6 +2719,16 @@ void initialise_readline(bool no_user, bool preserve_editing_mode)
         rl_postinit();
     }
 
+// TODO-TIB: this exists to work around rl_initialize(); it is not expected to
+// continue to exist in the long term.
+#ifdef TIB_TODO
+#else
+    // rl_initialize() gets the size from the console, so replace it with the
+    // size of the active terminal.
+    if (term_active())
+        refresh_terminal_size();
+#endif
+
     // Save/restore the original config variable values so that reloading the
     // inputrc doesn't have lingering or config variables values.
     const auto editing_mode = rl_editing_mode;

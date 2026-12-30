@@ -14,17 +14,22 @@
 #include "suggestions.h"
 
 #include <core/array.h>
+#include <core/os.h>
 #include <core/settings.h>
 #include <lib/display_readline.h>
 #include <lib/line_buffer.h>
 #include <lib/word_classifier.h>
 #include <lua/lua_state.h>
 #include <terminal/terminal.h>
+#include <terminal/terminal_host.h>
 
 #include <string>
 #include <vector>
 
 extern line_buffer* g_rl_buffer;
+
+extern "C" int _rl_screenwidth;
+extern "C" int _rl_screenheight;
 
 //------------------------------------------------------------------------------
 #define CTRL_A "\x01"
@@ -801,6 +806,54 @@ TEST_CASE("Prompt height changes at bottom of terminal")
                 REQUIRE(screen.from_bottom(row++) == prefix[i], dump);
         }
     }
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("Terminal size")
+{
+    // Everything must use the size of the active terminal, not the size of the
+    // console the tests are running in.  These sizes are unusual so they won't
+    // match the console by accident.
+    test_terminal_out::set_size(97, 33);
+    MAKE_CLEANUP([](){ test_terminal_out::set_size(); });
+
+    line_editor::desc desc(nullptr);
+    line_editor_tester tester(desc, "&|", nullptr);
+
+    auto verify = [](int32 columns, int32 rows)
+    {
+        const tib::coord size = tib::get_terminal_size();
+        auto dump = [&]()
+        {
+            printf("expected %dx%d, term %dx%d, tib %dx%d, readline %dx%d\n", columns, rows,
+                   term_get_columns(), term_get_rows(), size.x, size.y, _rl_screenwidth, _rl_screenheight);
+        };
+        REQUIRE(term_get_columns() == columns, dump);
+        REQUIRE(term_get_rows() == rows, dump);
+        REQUIRE(size.x == columns, dump);
+        REQUIRE(size.y == rows, dump);
+        REQUIRE(_rl_screenwidth == columns, dump);
+        REQUIRE(_rl_screenheight == rows, dump);
+
+        str<> value;
+        REQUIRE(os::get_env("COLUMNS", value));
+        REQUIRE(atoi(value.c_str()) == columns);
+        REQUIRE(os::get_env("LINES", value));
+        REQUIRE(atoi(value.c_str()) == rows);
+    };
+
+    verify(97, 33);
+
+    tester.feed_input("abc");
+    force_redisplay_readline();
+    display_readline();
+    REQUIRE(g_tib->get_term_size().x == 97);
+    REQUIRE(g_tib->get_term_size().y == 33);
+
+    // The terminal is resized.
+    test_terminal_out::set_size(61, 19);
+    refresh_terminal_size();
+    verify(61, 19);
 }
 
 //------------------------------------------------------------------------------

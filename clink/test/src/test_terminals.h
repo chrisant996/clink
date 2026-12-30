@@ -50,8 +50,8 @@ public:
     virtual void    begin() override {}
     virtual void    end() override {}
     virtual void    write(const char* chars, size_t length) noexcept override;
-    virtual int32   get_columns() const override { return 80; }
-    virtual int32   get_rows() const override { return max<int32>(25, uint32(m_lines.size())); }
+    virtual int32   get_columns() const override { return s_columns; }
+    virtual int32   get_rows() const override { return max<int32>(s_rows, uint32(m_lines.size())); }
     virtual int32   get_top() const override { return 0; }
     virtual bool    get_cursor_pos(int16& x, int16& y) const override;
     virtual bool    get_line_text(int32 line, str_base& out) const;
@@ -59,6 +59,10 @@ public:
     virtual int32   line_has_color(int32 line, const BYTE* attrs, int32 num_attrs, BYTE mask=0xff) const { return false; }
     virtual int32   find_line(int32 starting_line, int32 distance, const char* text, find_line_mode mode, const BYTE* attrs=nullptr, int32 num_attrs=0, BYTE mask=0xff) const { return 0; }
     virtual void    set_attributes(const attributes attr) {}
+
+    // The size applies to all test terminals, so that it can be set before a
+    // terminal session begins.
+    static void     set_size(int32 columns=c_default_columns, int32 rows=c_default_rows) { s_columns = columns; s_rows = rows; }
 
     void            set_line_text(int32 line, const char* text);
     void            capture_command_output(bool capture);
@@ -69,6 +73,10 @@ public:
     static void     set_cursor_source(const test_terminal_out* source) { s_cursor_source = source; }
 
 private:
+    static const int32 c_default_columns = 80;
+    static const int32 c_default_rows = 25;
+    static int32    s_columns;
+    static int32    s_rows;
     static const test_terminal_out* s_cursor_source;
     std::vector<str_moveable> m_lines;
     str_moveable    m_output;

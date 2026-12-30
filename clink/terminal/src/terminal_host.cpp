@@ -141,6 +141,22 @@ void clink_terminal_host::on_terminal_end() noexcept
 }
 
 //------------------------------------------------------------------------------
+tib::coord clink_terminal_host::get_terminal_size() const
+{
+    // This doesn't use term_get_columns() and term_get_rows() because they
+    // flush accumulated output, but tib can call this while it's accumulating
+    // output for a display.
+    const terminal_out* const out = get_active_terminal_out();
+    if (!out)
+        return tib::terminal_host::get_terminal_size();
+
+    tib::coord size;
+    size.x = int16(out->get_columns());
+    size.y = int16(out->get_rows());
+    return size;
+}
+
+//------------------------------------------------------------------------------
 bool clink_terminal_host::wants_read_key_log() const noexcept
 {
     return g_debug_log_terminal.get();

@@ -477,6 +477,16 @@ terminal_out* terminal_host::new_terminal_out()
     return new_basic_terminal_out();
 }
 
+coord terminal_host::get_terminal_size() const
+{
+    return get_real_terminal_size();
+}
+
+coord get_terminal_size()
+{
+    return s_host ? s_host->get_terminal_size() : get_real_terminal_size();
+}
+
 void set_terminal_host(terminal_host* host)
 {
     assert(!s_term_began);

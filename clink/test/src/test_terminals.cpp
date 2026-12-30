@@ -3,6 +3,8 @@
 
 #include "pch.h"
 #include "test_terminals.h"
+#include <core/os.h>
+#include <core/str.h>
 #include <lib/display_readline.h>
 #include <assert.h>
 
@@ -114,6 +116,8 @@ void test_terminal_in::push_input(const char* input, size_t length)
 
 //------------------------------------------------------------------------------
 const test_terminal_out* test_terminal_out::s_cursor_source = nullptr;
+int32 test_terminal_out::s_columns = c_default_columns;
+int32 test_terminal_out::s_rows = c_default_rows;
 
 //------------------------------------------------------------------------------
 bool test_terminal_out::get_cursor_pos(int16& x, int16& y) const
@@ -186,6 +190,14 @@ tib::terminal_out* test_terminal_host::new_terminal_out()
 {
     tib::terminal_out* const out = make_terminal_out<test_terminal_out>();
     m_out = static_cast<test_terminal_out*>(get_active_terminal_out());
+
+    // Update the COLUMNS and LINES environment variables per test terminal.
+    str<16> value;
+    value.format("%d", m_out->get_columns());
+    os::set_env("COLUMNS", value.c_str());
+    value.format("%d", m_out->get_rows());
+    os::set_env("LINES", value.c_str());
+
     return out;
 }
 

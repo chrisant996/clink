@@ -44,6 +44,7 @@ public:
     tib::terminal_in*   new_terminal_in(tib::pushed_input& pushed) override;
     tib::terminal_out*  new_terminal_out() override;
     void                on_terminal_end() noexcept override;
+    tib::coord          get_terminal_size() const override;
     bool                wants_read_key_log() const noexcept override;
     bool                wants_input_trace() const noexcept override;
     void                on_read_key(int32_t key, const char* src) noexcept override;

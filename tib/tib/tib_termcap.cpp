@@ -85,7 +85,7 @@ const char* term_move_down(int32_t num_rows)
     return s_buffer.c_str();
 }
 
-coord get_terminal_size()
+coord get_real_terminal_size()
 {
     coord size = { 80, 25 };
     CONSOLE_SCREEN_BUFFER_INFO csbi;
@@ -107,7 +107,7 @@ coord get_terminal_size()
 // "LP" -- Safe to print in the last column without worrying about undesired scrolling (the DEC flavor of 'xn').
 // "km" -- The terminal has a Meta key (e.g. ALT).
 
-coord get_terminal_size()
+coord get_real_terminal_size()
 {
     coord size;
     size.x = tgetnum("co");

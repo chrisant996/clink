@@ -92,6 +92,11 @@ public:
     tib::terminal_out*  new_terminal_out() override;
     bool                wants_read_key_log() const noexcept override { return !!m_log_read_key; }
     void                on_read_key(int32_t key, const char* src) noexcept override;
+    tib::coord          get_terminal_size() const override { return m_terminal_size; }
+
+    // The tests don't use the real terminal's size, so that results don't
+    // depend on where the tests are run.
+    tib::coord          m_terminal_size = { 80, 25 };
 
     // Takes effect at the next outermost term_begin().
     log_read_key_func_t m_log_read_key = nullptr;

@@ -521,6 +521,30 @@ TEST_CASE("End display")
     }
 }
 
+TEST_CASE("Terminal size comes from the host")
+{
+    tib::cstring output;
+    test_output_stream stream(output);
+
+    // This is an unusual size so it won't match the real terminal by accident.
+    test_terminal_host& host = get_test_terminal_host();
+    const tib::coord old_size = host.m_terminal_size;
+    host.m_terminal_size = { 97, 33 };
+    const tib::coord size = tib::get_terminal_size();
+
+    tib::input_box box;
+    box.initialize("abc");
+    box.set_origin(1);
+    box.display();
+    const tib::coord displayed_size = box.get_term_size();
+
+    host.m_terminal_size = old_size;
+    REQUIRE(size.x == 97);
+    REQUIRE(size.y == 33);
+    REQUIRE(displayed_size.x == 97);
+    REQUIRE(displayed_size.y == 33);
+}
+
 TEST_CASE("Reflowed cursor row")
 {
     tib::cstring output;

@@ -24,6 +24,8 @@ const char* term_erase_to_eol();
 const char* term_move_up(int32_t num_rows);
 const char* term_move_down(int32_t num_rows);
 
-coord get_terminal_size();
+// The size of the real terminal.  Use get_terminal_size() instead, so that
+// the terminal_host can supply the size.
+coord get_real_terminal_size();
 
 }

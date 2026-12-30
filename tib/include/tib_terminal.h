@@ -79,6 +79,9 @@ public:
     virtual terminal_in* new_terminal_in(pushed_input& pushed);
     virtual terminal_out* new_terminal_out();
     virtual void        on_terminal_end() noexcept {}
+    // This can be called at any time, including when no terminal is active and
+    // while output is being accumulated.  It must not write any output.
+    virtual coord       get_terminal_size() const;
     // Queried once at the outermost term_begin(); the answers apply until the
     // matching term_end().  on_read_key() and on_input_trace() are called
     // only while the corresponding answer is true.

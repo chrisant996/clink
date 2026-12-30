@@ -65,6 +65,7 @@ extern "C" {
 #include "readline/history.h"
 #include "readline/xmalloc.h"
 #include "readline/rlprivate.h"
+#include "readline/rlshell.h"
 
 #include "hooks.h"
 
@@ -1679,7 +1680,11 @@ void refresh_terminal_size()
 
     if (_rl_screenheight != height || _rl_screenwidth != width)
     {
-        _rl_get_screen_size(0, 0);
+        // Readline would ask the console for the size, but the active terminal
+        // might not be the console (e.g. in tests).
+        rl_set_screen_size(height, width);
+        // Like _rl_get_screen_size(), update %LINES% and %COLUMNS%.
+        sh_set_lines_and_columns(height, width);
         if (g_debug_log_terminal.get())
             LOG("terminal size %u x %u", _rl_screenwidth, _rl_screenheight);
     }
