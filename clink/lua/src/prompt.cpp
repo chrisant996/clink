@@ -427,7 +427,7 @@ bool prompt_filter::filter(const char* in, const char* rin, str_base& out, str_b
 {
     lua_State* state = m_lua.get_state();
 
-    int32 top = lua_gettop(state);
+    save_stack_top ss(state);
 
     // Call Lua to filter prompt
     m_lua.push_named_function(state, transient ?
@@ -453,7 +453,6 @@ bool prompt_filter::filter(const char* in, const char* rin, str_base& out, str_b
     rollback<bool> rb2(s_transient_filtering, transient);
     if (m_lua.pcall(state, 5, 3) != 0)
     {
-        lua_settop(state, top);
         return !transient;
     }
 
@@ -464,7 +463,6 @@ bool prompt_filter::filter(const char* in, const char* rin, str_base& out, str_b
     out = prompt;
     rout = rprompt;
 
-    lua_settop(state, top);
     return ok && (!transient || (prompt && rprompt));
 }
 

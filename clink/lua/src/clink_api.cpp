@@ -117,15 +117,8 @@ static int32 clink_print(lua_State* state)
         // Call function to convert arg to a string.
         lua_pushvalue(state, -1);           // Function to be called (tostring).
         lua_pushvalue(state, i);            // Value to print.
-        if (lua_state::pcall(state, 1, 1) != 0)
-        {
-            if (const char* error = lua_tostring(state, -1))
-            {
-                puts("");
-                puts(error);
-            }
+        if (lua_state::pcall(state, 1, 1) != LUA_OK)
             return 0;
-        }
 
         // Get result from the tostring call.
         size_t l;
@@ -559,6 +552,7 @@ static struct popup_del_callback_info
     {
         if (empty())
             return false;
+        save_stack_top ss(m_state);
         lua_rawgeti(m_state, LUA_REGISTRYINDEX, m_ref);
         lua_pushinteger(m_state, index + 1);
         if (lua_state::pcall(m_state, 1, 1) != 0)

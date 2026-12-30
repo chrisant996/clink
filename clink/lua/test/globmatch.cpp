@@ -46,17 +46,15 @@ static bool run_test(lua_state& lua, const char** data, const char** expected_re
 
     save_stack_top ss(state);
 
+    str<> errmsg;
     int32 err = luaL_loadbuffer(state, s.c_str(), s.length(), s.c_str());
-    if (!err)
-        err = lua.pcall(0, LUA_MULTRET);
-    if (err)
+    if (err == LUA_OK)
+        err = lua.pcall(0, LUA_MULTRET, &errmsg);
+    else
+        errmsg = lua_tostring(state, -1);
+    if (err != LUA_OK)
     {
-        if (const char* error = lua_tostring(state, -1))
-        {
-            puts("");
-            puts("error:");
-            puts(error);
-        }
+        report_pcall_error(err, errmsg.c_str());
         return false;
     }
 

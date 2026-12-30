@@ -34,6 +34,10 @@ extern "C" {
 #include <lstate.h>
 }
 
+#ifdef DEBUG
+#include <tib.h> // for tib::display_accumulator in an assert.
+#endif
+
 class line_buffer;
 extern line_buffer* g_rl_buffer;
 
@@ -184,6 +188,70 @@ const char* optstring(lua_State* L, int32 index, const char* default_value)
         return default_value;
 
     return lua_tostring(L, index);
+}
+
+
+
+//------------------------------------------------------------------------------
+void report_pcall_error(int32 status, const char* error, const char* func_name)
+{
+    static const struct
+    {
+        int32 status;
+        const char* msg;
+    }
+    c_status_messages[] =
+    {
+        { LUA_OK,           "LUA_OK" },
+        { LUA_YIELD,        "LUA_YIELD" },
+        { LUA_ERRRUN,       "LUA_ERRRUN" },
+        { LUA_ERRSYNTAX,    "LUA_ERRSYNTAX" },
+        { LUA_ERRMEM,       "LUA_ERRMEM" },
+        { LUA_ERRGCMM,      "LUA_ERRGCMM" },
+        { LUA_ERRERR,       "LUA_ERRERR" },
+    };
+
+    if (error && !*error)
+        error = nullptr;
+
+    const bool already_reported = (status == LUA_ERRRUN && !error);
+
+    str<> msg;
+    if (func_name)
+    {
+        msg << "\nerror executing function '" << func_name << "'";
+        msg << (already_reported ? "." : ":");
+    }
+
+    // Add error message string.  Except assume that LUA_ERRRUN with no error
+    // message means _error_handler (etc) already printed the error message.
+    if (error)
+    {
+        msg << "\n" << error;
+    }
+    else if (status != LUA_ERRRUN)
+    {
+        for (const auto& sm : c_status_messages)
+        {
+            if (sm.status == status)
+            {
+                error = sm.msg;
+                break;
+            }
+        }
+        if (error)
+            msg << "\nLua status " << error << ".";
+        else
+        {
+            msg << "\nunrecognized Lua status ";
+            str<> tmp;
+            tmp.format("%d.", status);
+            msg << tmp.c_str();
+        }
+    }
+
+    if (!msg.empty())
+        puts(msg.c_str());
 }
 
 
@@ -622,7 +690,7 @@ report_error:
 }
 
 //------------------------------------------------------------------------------
-int32 lua_state::pcall_silent(lua_State* L, int32 nargs, int32 nresults)
+int32 lua_state::pcall_silent(lua_State* L, int32 nargs, int32 nresults, str_base* error)
 {
     // Lua scripts can have a side effect of changing the console mode (e.g. if
     // they spawn another process, such as in a prompt filter), so always
@@ -649,6 +717,17 @@ int32 lua_state::pcall_silent(lua_State* L, int32 nargs, int32 nresults)
 
     // Remove custom error message handler from stack.
     lua_remove(L, hpos);
+
+    // Always pop the error message, because callers tend to forget to.
+    if (ret != LUA_OK)
+    {
+        if (error)
+        {
+            const char* errmsg = lua_tostring(L, -1);
+            *error = errmsg ? errmsg : "";
+        }
+        lua_pop(L, 1);
+    }
 
     // Restore the console mode.
     bool different = false;
@@ -680,18 +759,10 @@ int32 lua_state::pcall_silent(lua_State* L, int32 nargs, int32 nresults)
 //------------------------------------------------------------------------------
 int32 lua_state::pcall(lua_State* L, int32 nargs, int32 nresults, str_base* error)
 {
-    const int32 ret = pcall_silent(L, nargs, nresults);
-    if (ret != 0)
-    {
-        const char* errmsg = lua_tostring(L, -1);
-        if (error)
-            *error = errmsg;
-        else if (errmsg)
-        {
-            puts("");
-            puts(errmsg);
-        }
-    }
+    str<> errmsg;
+    const int32 ret = pcall_silent(L, nargs, nresults, error ? error : &errmsg);
+    if (ret != LUA_OK && !error)
+        report_pcall_error(ret, errmsg.c_str());
     return ret;
 }
 
@@ -766,7 +837,8 @@ void lua_state::activate_clinkprompt_module(lua_State* L, const char* module)
     {
         if (module)
             lua_pushstring(L, module);
-        pcall(L, module ? 1 : 0, 1);
+        if (pcall(L, module ? 1 : 0, 1) != LUA_OK)
+            return;
         const char* err = lua_isstring(L, -1) ? lua_tostring(L, -1) : nullptr;
         if (err)
         {
@@ -808,14 +880,10 @@ void lua_state::load_colortheme_in_memory(const char* theme)
 // passed by passing nargs equal to the number of pushed arguments.  On success,
 // the stack is left with nret return values.  On error, the stack is popped to
 // the original level and then nargs are popped.
-bool lua_state::send_event_internal(lua_State* L, const char* event_name, const char* event_mechanism, int32 nargs, int32 nret)
+bool lua_state::send_event_internal(lua_State* L, const char* event_name, const char* event_mechanism, const int32 nargs, const int32 nret)
 {
-    assert_stack_top ast(L, nret - nargs); // nargs were already pushed.
-
-    bool ret = false;
-
-    int32 top = lua_gettop(L);
-    int32 pos = top - nargs;
+    const int32 top = lua_gettop(L);
+    const int32 pos = top - nargs;
     assert(pos >= 0);
 
     // Push the global _send_event function.
@@ -848,7 +916,15 @@ bool lua_state::send_event_internal(lua_State* L, const char* event_name, const 
     os::cwd_restorer cwd;
 
     // Call the event callback.
-    return pcall(L, 1 + nargs, nret) == 0;
+    const bool ok = (pcall(L, 1 + nargs, nret) == 0);
+    if (!ok)
+    {
+        assert(lua_gettop(L) == top - nargs); // nargs were already pushed.
+        return false;
+    }
+
+    assert(lua_gettop(L) == top + (nret - nargs)); // nargs were already pushed.
+    return true;
 }
 
 //------------------------------------------------------------------------------
@@ -1054,6 +1130,8 @@ bool lua_state::get_command_word(line_state& line, str_base& command_word, bool&
 //------------------------------------------------------------------------------
 bool lua_state::call_lua_rl_global_function(const char* func_name, const line_state* line)
 {
+    assert(!tib::display_accumulator::active());
+
     lua_State* L = get_state();
     save_stack_top ss(L);
 
@@ -1077,20 +1155,15 @@ bool lua_state::call_lua_rl_global_function(const char* func_name, const line_st
         lua_pushnil(L);
 
     rollback<bool> rb(s_in_luafunc, true);
-    bool success = (pcall_silent(L, 2, 0) == LUA_OK);
+    str<> error;
+    const int32 ret = pcall_silent(L, 2, 0, &error);
 
     set_pending_luafunc(func_name);
 
-    if (!success)
+    if (ret != LUA_OK)
     {
-        if (const char* error = lua_tostring(L, -1))
-        {
-            buffer.do_begin_output();
-            msg.format("error executing function '%s':\n", func_name);
-            clink_write(msg.c_str(), msg.length());
-            msg.format("%s\n", error);
-            clink_write(msg.c_str(), msg.length());
-        }
+        buffer.do_begin_output();
+        report_pcall_error(ret, error.c_str(), func_name);
         return false;
     }
 

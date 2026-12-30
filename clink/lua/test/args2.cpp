@@ -44,15 +44,11 @@ static bool verify_ret_true(lua_state& lua, const char* func_name, int32 nargs)
     if (nargs > 0)
         lua_insert(state, 0 - (nargs + 1));
 
-    bool success = (lua.pcall_silent(nargs, 1) == LUA_OK);
-    if (!success)
+    str<> error;
+    const int32 status = lua.pcall_silent(nargs, 1, &error);
+    if (status != LUA_OK)
     {
-        if (const char* error = lua_tostring(state, -1))
-        {
-            puts("");
-            printf("error executing function '%s':\n", func_name);
-            puts(error);
-        }
+        report_pcall_error(status, error.c_str(), func_name);
         return false;
     }
 

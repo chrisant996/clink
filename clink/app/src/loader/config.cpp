@@ -46,7 +46,8 @@ static bool do_config(lua_state& lua, int32 argc, char** argv)
         lua_rawseti(state, -2, i + 1);
     }
 
-    lua.pcall_silent(state, 1, 1);
+    if (lua.pcall_silent(state, 1, 1) != LUA_OK)
+        return false;
     return lua_toboolean(state, -1);
 }
 

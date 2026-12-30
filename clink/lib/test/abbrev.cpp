@@ -61,15 +61,11 @@ put_msg:
     if (transform && !lua.push_named_function(state, "abbrev_transform", &msg))
         goto put_msg;
 
-    bool success = (lua.pcall_silent(transform ? 3 : 2, 1) == LUA_OK);
-    if (!success)
+    str<> error;
+    const int32 status = lua.pcall_silent(transform ? 3 : 2, 1, &error);
+    if (status != LUA_OK)
     {
-        if (const char* error = lua_tostring(state, -1))
-        {
-            puts("");
-            puts("error executing function 'os.abbreviatepath':");
-            puts(error);
-        }
+        report_pcall_error(status, error.c_str(), "os.abbreviatepath");
         REQUIRE(false);
         return false;
     }

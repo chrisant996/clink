@@ -87,7 +87,8 @@ static bool call_updater(lua_state& lua, bool do_nothing, bool force_prompt, boo
     {
         lua.push_named_function(state, "clink._internal.checkupdate");
         lua_pushboolean(state, redirected);
-        lua.pcall_silent(state, 1, 1);
+        if (lua.pcall_silent(state, 1, 1) != LUA_OK)
+            return false;
 
         bool available = lua_toboolean(state, -1);
         return available;
@@ -101,10 +102,21 @@ static bool call_updater(lua_state& lua, bool do_nothing, bool force_prompt, boo
     lua_pushboolean(state, force_prompt);
     lua_pushboolean(state, redirected);
     lua_pushboolean(state, no_verify);
-    lua.pcall_silent(state, 4, 2);
+    str<> error;
+    const bool failed = (lua.pcall_silent(state, 4, 2, &error) != LUA_OK);
 
-    int32 ok = int32(lua_tointeger(state, -2));
-    const char* msg = lua_tostring(state, -1);
+    int32 ok;
+    const char* msg;
+    if (failed)
+    {
+        ok = false;
+        msg = error.empty() ? nullptr : error.c_str();
+    }
+    else
+    {
+        ok = int32(lua_tointeger(state, -2));
+        msg = lua_tostring(state, -1);
+    }
 
     // Check if elevation is needed.
     if (ok < 0)

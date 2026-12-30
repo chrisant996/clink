@@ -49,6 +49,9 @@ const char* checkstring(lua_State* L, int32 index);
 const char* optstring(lua_State* L, int32 index, const char* default_value);
 
 //------------------------------------------------------------------------------
+void report_pcall_error(int32 status, const char* error, const char* func_name=nullptr);
+
+//------------------------------------------------------------------------------
 enum class lua_state_flags : int32
 {
     none            = 0x00,
@@ -98,10 +101,16 @@ public:
 
     static bool     push_named_function(lua_State* L, const char* func_name, str_base* error=nullptr);
 
+    // Unlike lua_pcall(), these never leave an error value on the stack.  On
+    // success nresults values are on the stack, and on error nothing is.
+    //
+    // The error string receives whatever message _error_handler returns.  It's
+    // usually empty, because _error_handler prints the message instead.  If
+    // error is nullptr then pcall() prints any returned message.
     static int32    pcall(lua_State* L, int32 nargs, int32 nresults, str_base* error=nullptr);
-    static int32    pcall_silent(lua_State* L, int32 nargs, int32 nresults);
+    static int32    pcall_silent(lua_State* L, int32 nargs, int32 nresults, str_base* error=nullptr);
     int32           pcall(int32 nargs, int32 nresults, str_base* error=nullptr) { return pcall(m_state, nargs, nresults, error); }
-    int32           pcall_silent(int32 nargs, int32 nresults) { return pcall_silent(m_state, nargs, nresults); }
+    int32           pcall_silent(int32 nargs, int32 nresults, str_base* error=nullptr) { return pcall_silent(m_state, nargs, nresults, error); }
 
     static void     activate_clinkprompt_module(lua_State* L, const char* module);
     static void     load_colortheme_in_memory(lua_State* L, const char* theme);
