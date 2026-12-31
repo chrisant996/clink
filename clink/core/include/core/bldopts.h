@@ -102,6 +102,11 @@
 
 //------------------------------------------------------------------------------
 // Override CRT/STL doom.
+// This requires __msvc_doom_core.hpp, which MSVC 14.44 (VS2022) doesn't have.
+// MSVC 14.52 (VS2026) has it; versions in between haven't been checked.
+#if defined(USE_CUSTOM_DOOM_FUNCTION) && (!defined(_MSC_VER) || _MSC_VER < 1952)
+#undef USE_CUSTOM_DOOM_FUNCTION
+#endif
 #ifdef USE_CUSTOM_DOOM_FUNCTION
 #ifdef __cplusplus
 #include <__msvc_doom_core.hpp>

@@ -3,6 +3,8 @@
 
 #include "pch.h"
 
+#ifdef USE_CUSTOM_DOOM_FUNCTION
+
 #include <core/base.h>
 #include <core/callstack.h>
 
@@ -39,3 +41,5 @@ namespace assertion_detail
         original_stl_doom(message);
     }
 }
+
+#endif // USE_CUSTOM_DOOM_FUNCTION

@@ -223,7 +223,6 @@ workspace("clink")
     defines("HAVE_CONFIG_H")            -- for Readline
     defines("HANDLE_MULTIBYTE")         -- for Readline
     defines("TIB_CONFIG_H")             -- for tib
-    defines("USE_CUSTOM_DOOM_FUNCTION")
 
     if asan then
         defines("USE_ASAN")
@@ -243,6 +242,7 @@ workspace("clink")
         optimize("off")
         defines("DEBUG")
         defines("_DEBUG")
+        defines("USE_CUSTOM_DOOM_FUNCTION")
 
     filter "final"
         --rtti("off")
