@@ -16,6 +16,7 @@
 #include "line_editor_integration.h"
 #include "rl_integration.h"
 #include "suggestions.h"
+#include "clink_ctrlevent.h"
 #ifdef SHOW_VERT_SCROLLBARS
 #include "scroll_car.h"
 #endif
@@ -936,6 +937,11 @@ void suggestionlist_impl::update_top()
 //------------------------------------------------------------------------------
 void suggestionlist_impl::update_display()
 {
+    // The display is disabled while signaled.  Responding to the signal
+    // erases the list and calls notify_cleared().
+    if (clink_is_signaled())
+        return;
+
     // No-op if there are no visible rows and nothing needs to be erased.
     if (m_disabled || (m_visible_rows <= 0 && m_any_displayed.empty()))
     {

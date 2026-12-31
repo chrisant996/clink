@@ -832,11 +832,22 @@ popup_results textlist_impl::activate(const char* title, const char** entries, i
     g_key_dispatcher.pop_target(weak_from_this());
 
     assert(!m_active);
-    update_display();
-
-    if (!s_standalone && !clink_is_signaled())
+    if (s_standalone)
     {
+        update_display();
+    }
+    else
+    {
+        // A popup list can overlay the input line, so the input line must be
+        // redisplayed even if a signal ended the popup list.  But the display
+        // is disabled while signaled, so temporarily clear the signal.
+        const int32 sig = clink_is_signaled();
+        if (sig)
+            clink_clear_signaled();
+        update_display();
         refresh_input_line();
+        if (sig)
+            clink_set_signaled(sig);
     }
 
     lock_cursor(false);
@@ -1529,12 +1540,11 @@ void textlist_impl::on_signal(int32 sig)
 {
     if (m_active)
     {
-        // The line editor clears the signal before calling on_signal(), so
-        // the input line can be redisplayed (unless another signal arrives).
+        // This is only reachable when standalone; otherwise the popup list
+        // ends before the line editor responds to the signal.
+        assert(s_standalone);
         m_active = false;
         update_display();
-        if (!s_standalone)
-            _rl_refresh_line();
         m_active = true;
     }
 }
@@ -2066,9 +2076,13 @@ void textlist_impl::update_display()
             // Clear to end of screen.
             clink_write("\x1b[m\x1b[J", 6);
 
-            // Clearing erases part of the border, so invalidate it.
+            // Clearing can erase part of the input line and border, so the
+            // next display must redraw them.
             if (g_tib)
+            {
+                g_tib->force_redisplay();
                 g_tib->invalidate_border();
+            }
 
             m_prev_displayed = -1;
         }

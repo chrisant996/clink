@@ -9,8 +9,15 @@
 
 #include <core/base.h>
 #include <core/str.h>
+#include <lib/clink_ctrlevent.h>
+#include <lib/history_list.h>
+#include <lib/rl_integration.h>
 #include <lua/lua_match_generator.h>
 #include <lua/lua_state.h>
+
+#include <signal.h>
+
+extern bool is_select_complete_active();
 
 //------------------------------------------------------------------------------
 static const char script[] =
@@ -88,5 +95,26 @@ TEST_CASE("Select complete")
         tester.set_input(input.c_str());
         tester.set_expected_output("ab");
         tester.run();
+    }
+
+    SECTION("Signal")
+    {
+        std::unique_ptr<history_list> owned_history;
+        if (!history_list::get())
+            owned_history = std::make_unique<history_list>();
+
+        REQUIRE(tester.get_editor()->update());
+        auto tab_table = std::make_shared<tib::key_table>();
+        REQUIRE(tab_table->add("\t", tib::binding_target_func("clink-select-complete")));
+        auto tab_handle = g_tib->add_bindings(tab_table, tib::binding_policy::overlay);
+        REQUIRE(tab_handle);
+        MAKE_CLEANUP([&]() { tab_handle.remove(); });
+
+        tester.feed_input("ab" DO_COMPLETE);
+        REQUIRE(is_select_complete_active());
+        clink_set_signaled(SIGINT);
+        REQUIRE(!tester.get_editor()->update());
+        REQUIRE(!is_select_complete_active());
+        REQUIRE(!clink_is_signaled());
     }
 }

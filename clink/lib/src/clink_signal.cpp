@@ -67,22 +67,15 @@ static void echo_signal_char(int32 sig)
 // detection and response.
 //
 // This is the response to a signal received while editing:  it echoes the
-// signal character, moves to the end of the display, prints a newline, runs
-// after_signal_hook_fn, and clears the signal.  Returns true if there was a
-// signal.
-bool clink_handle_signal()
+// signal character, ends the prompt, runs after_signal_hook_fn, and clears
+// the signal.
+void clink_handle_signal(int32 sig)
 {
-    const int32 sig = clink_is_signaled();
-    if (!sig)
-        return false;
-
     echo_signal_char(sig);
-    move_to_end_of_display(true);
-    clink_write("\n", 1);
+    end_prompt_for_signal();
 
     if (after_signal_hook_fn)
         after_signal_hook_fn();
 
     clink_clear_signaled();
-    return true;
 }

@@ -681,6 +681,25 @@ coord display_manager::get_inner_extent() const
     return inner_extent;
 }
 
+displayed_row_counts display_manager::get_displayed_row_counts() const
+{
+    displayed_row_counts counts;
+    if (!is_displayed())
+        return counts;
+
+    const int32_t line_count = int32_t(m_displayed.m_lines.size());
+    counts.top_border = m_displayed.m_inner_offset.y;
+    while (counts.left_text < line_count && m_displayed.m_rows[counts.left_text].prompt_only)
+        ++counts.left_text;
+    counts.phantom = !!m_displayed.m_phantom_last_row;
+    counts.input = line_count - counts.left_text - counts.phantom;
+    counts.additional_lines = int32_t(m_displayed.m_additional_lines.size());
+    counts.bottom_border = m_displayed.m_extent.y - counts.top_border - line_count - counts.additional_lines;
+    assert(counts.input >= 0);
+    assert(counts.bottom_border >= 0);
+    return counts;
+}
+
 int32_t display_manager::get_reflowed_cursor_row(int16_t new_width) const
 {
     if (!is_displayed() || m_relative_cursor.y < 0)

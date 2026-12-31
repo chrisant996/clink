@@ -701,6 +701,9 @@ public:
     void                force_comment_row(const char* text);
     int32               measure(int32* prefix_rows=nullptr);
     int32               measure_displayed_prefix() const;
+    const displayed_prompt& get_displayed_prompt();
+    displayed_prompt    take_displayed_prompt();
+    void                restore_displayed_prompt(displayed_prompt&& prompt) { m_prompt = std::move(prompt); }
 
     void                on_terminal_resize();
 #ifdef DEBUG
@@ -709,6 +712,7 @@ public:
 
 private:
     int32               write_with_clear(const char* text, int32 length);
+    void                update_displayed_prompt();
 
     bool                m_initialized = false;
 
@@ -716,11 +720,9 @@ private:
     bool                m_clear_to_end_of_screen_on_next_display = false;
     bool                m_is_transient = false;
 
-    str_moveable        m_displayed_prefix; // Prompt prefix that's on the screen, if any.
-    int32               m_displayed_prefix_screen_width = 0; // Terminal width when it was displayed.
+    displayed_prompt    m_prompt;       // Outlives end_prompt(), until the next begin_new_display().
 
     bool                m_has_comment_row_text = false;
-    str_moveable        m_comment_row;
     str_moveable        m_forced_comment_row;
     int32               m_forced_comment_row_cursorpos = -1;
 
@@ -764,11 +766,9 @@ void display_manager::begin_new_display()
     m_clear_to_end_of_screen_on_next_display = false;
     m_is_transient = false;
 
-    m_displayed_prefix.clear();
-    m_displayed_prefix_screen_width = 0;
+    m_prompt = displayed_prompt();
 
     m_has_comment_row_text = false;
-    m_comment_row.clear();
     m_forced_comment_row.clear();
     m_forced_comment_row_cursorpos = -1;
 
@@ -791,6 +791,13 @@ void display_manager::end_prompt_lf()
 
     // Erase comment row if present.
     clear_comment_row();
+
+    // Ending the display erases the blank row that's only for the caret, and
+    // moves to the last remaining row.  Then it prints a newline, but that
+    // moves the cursor outside the input area, where it isn't tracked.
+    update_displayed_prompt();
+    m_prompt.input_rows -= g_tib->get_displayed_row_counts().phantom;
+    m_prompt.cursor_row = m_prompt.input_offset + m_prompt.input_rows - 1;
 
     g_tib->end_display_lf();
 
@@ -983,8 +990,10 @@ void display_manager::display()
     if (forced_display)
     {
         dbg_ignore_scope(snapshot, "display_readline");
-        m_displayed_prefix = prompt_prefix;
-        m_displayed_prefix_screen_width = _rl_screenwidth;
+        m_prompt.prefix = prompt_prefix;
+        m_prompt.prompt = prompt;
+        m_prompt.rprompt = g_rprompt.c_str();
+        m_prompt.screen_width = _rl_screenwidth;
         if (prompt_prefix && *prompt_prefix)
         {
             prompt_prefix_lines = write_with_clear(prompt_prefix, strlen(prompt_prefix));
@@ -1308,12 +1317,46 @@ int32 display_manager::measure(int32* prefix_rows)
 
 //------------------------------------------------------------------------------
 // Returns the number of rows the already-displayed prompt prefix takes on the
-// screen, or 0 if it hasn't been displayed yet.  This uses what was displayed
-// instead of g_prompt_prefix, because the prompt can be changed or ended
+// screen, or 0 if it hasn't been displayed yet or has ended.  This uses what
+// was displayed instead of g_prompt_prefix, because the prompt can be changed
 // before this is called.
 int32 display_manager::measure_displayed_prefix() const
 {
-    return count_prompt_lines(m_displayed_prefix.c_str(), m_displayed_prefix_screen_width, _rl_screenwidth);
+    // After the prompt has ended, callers must not move the cursor up over it.
+    if (!g_tib->is_displayed())
+        return 0;
+    return count_prompt_lines(m_prompt.prefix.c_str(), m_prompt.screen_width, _rl_screenwidth);
+}
+
+//------------------------------------------------------------------------------
+// Refreshes the row counts from what's on the screen.  If nothing is displayed,
+// then m_prompt already describes the reset state or the prompt that ended.
+void display_manager::update_displayed_prompt()
+{
+    if (!g_tib->is_displayed())
+        return;
+
+    const tib::displayed_row_counts counts = g_tib->get_displayed_row_counts();
+    m_prompt.prefix_rows = measure_displayed_prefix();
+    m_prompt.input_offset = counts.top_border + counts.left_text;
+    m_prompt.input_rows = counts.input + counts.phantom + counts.bottom_border;
+    m_prompt.cursor_row = get_relative_cursor_row();
+}
+
+//------------------------------------------------------------------------------
+const displayed_prompt& display_manager::get_displayed_prompt()
+{
+    update_displayed_prompt();
+    return m_prompt;
+}
+
+//------------------------------------------------------------------------------
+displayed_prompt display_manager::take_displayed_prompt()
+{
+    // This does nothing after end_prompt_lf(), which already updated m_prompt
+    // and ended the display.
+    update_displayed_prompt();
+    return std::move(m_prompt);
 }
 
 //------------------------------------------------------------------------------
@@ -1398,13 +1441,19 @@ int32 display_manager::write_with_clear(const char* text, int32 length)
 //------------------------------------------------------------------------------
 void display_manager::clear_comment_row()
 {
-    if (!m_comment_row.empty())
+    if (!m_initialized || clink_is_signaled())
+        return;
+
+    m_has_comment_row_text = false;
+    m_forced_comment_row.clear();
+    m_forced_comment_row_cursorpos = -1;
+
+    // Redisplay through tib, because display() would reserve space for the
+    // comment row again.
+    if (g_tib->get_displayed_row_counts().additional_lines > 0)
     {
-        m_has_comment_row_text = false;
-        m_comment_row.clear();
-        m_forced_comment_row.clear();
-        m_forced_comment_row_cursorpos = -1;
-        display();
+        g_tib->clear_additional_lines();
+        g_tib->display();
     }
 }
 
@@ -1496,6 +1545,12 @@ extern "C" void move_to_end_of_display(int cr)
         flush_pending_terminal_resize();
     if (g_tib)
         g_tib->move_to_end_of_display(!!cr);
+}
+
+//------------------------------------------------------------------------------
+const displayed_prompt& get_displayed_prompt()
+{
+    return s_display_manager.get_displayed_prompt();
 }
 
 //------------------------------------------------------------------------------
@@ -1594,8 +1649,11 @@ void end_prompt(int32 crlf)
 #endif
 
     // Must ensure display_manager gets reset, so it doesn't try to optimize
-    // away printing the next prompt.
+    // away printing the next prompt.  But rl.getpromptinfo() still needs to
+    // report about the prompt that ended (e.g. in onendedit), so remember it.
+    displayed_prompt ended = s_display_manager.take_displayed_prompt();
     reset_display_readline();
+    s_display_manager.restore_displayed_prompt(std::move(ended));
 
     // Terminal shell integration.
     terminal_begin_command();
@@ -1604,6 +1662,36 @@ void end_prompt(int32 crlf)
     if (crlf < 0)
         uninit_display_readline();
     s_displayed = false;
+}
+
+//------------------------------------------------------------------------------
+void end_prompt_for_signal()
+{
+    displayed_prompt ended = s_display_manager.take_displayed_prompt();
+
+    // The signal character was printed at the cursor.  If that's in the blank
+    // row that's only for the caret, then the row isn't blank anymore.
+    // Otherwise the next output can go in the blank row.
+    const int32 blank_row = ended.input_offset + ended.input_rows - 1;
+    if (g_tib->get_displayed_row_counts().phantom && ended.cursor_row < blank_row)
+        --ended.input_rows;
+
+    // Move below the input line, and erase everything after it.
+    const int32 last_row = ended.input_offset + ended.input_rows - 1;
+    if (last_row > ended.cursor_row)
+    {
+        str<16> s;
+        s.format("\x1b[%dB", last_row - ended.cursor_row);
+        clink_write(s.c_str(), s.length());
+    }
+    clink_write("\r\n", 2);
+    clear_to_end_of_screen();
+
+    // Nothing is displayed anymore, but rl.getpromptinfo() still needs to
+    // report about the prompt that ended.
+    ended.cursor_row = last_row;
+    reset_display_readline();
+    s_display_manager.restore_displayed_prompt(std::move(ended));
 }
 
 //------------------------------------------------------------------------------

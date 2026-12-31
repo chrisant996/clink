@@ -1482,12 +1482,6 @@ bool line_editor_impl::maybe_handle_signal()
     m_signaled = true;
 #endif
 
-    // Echo the signal character, move past the input line, run the host's
-    // after-signal hook, and clear the signal.
-    clink_handle_signal();
-    if (tib::term_in_peek() == terminal_in::input_abort)
-        tib::term_in();
-
     // Discard any partially resolved key sequence or pending timeout.
     g_key_dispatcher.reset_dispatch();
 
@@ -1497,8 +1491,15 @@ bool line_editor_impl::maybe_handle_signal()
 
     // Give modules a chance to respond to signals.  rl_module resets tib
     // states (including numeric argument, read parameter, and other modes).
+    // The display is disabled while signaled, so this only cleans up states.
     for (auto* module : m_modules)
         module->on_signal(sig);
+
+    // Echo the signal character, move past the input line, erase anything
+    // below it, run the host's after-signal hook, and clear the signal.
+    clink_handle_signal(sig);
+    if (tib::term_in_peek() == terminal_in::input_abort)
+        tib::term_in();
 
     m_buffer.reset();
 

@@ -12,17 +12,21 @@
 #include "rl_integration.h"
 #include "history_list.h"
 #include "suggestions.h"
+#include "clink_ctrlevent.h"
+#include "clink_signal.h"
 
 #include <core/array.h>
 #include <core/os.h>
 #include <core/settings.h>
 #include <lib/display_readline.h>
 #include <lib/line_buffer.h>
+#include <lib/popup.h>
 #include <lib/word_classifier.h>
 #include <lua/lua_state.h>
 #include <terminal/terminal.h>
 #include <terminal/terminal_host.h>
 
+#include <signal.h>
 #include <string>
 #include <vector>
 
@@ -599,13 +603,18 @@ TEST_CASE("yank history argument")
 class screen_terminal_out : public test_terminal_out
 {
 public:
-    screen_terminal_out(int32 rows) : m_rows(rows), m_y(rows - 1) {}
+    // When columns is 0, the screen is infinitely wide.
+    screen_terminal_out(int32 rows, int32 columns=0) : m_rows(rows), m_columns(columns), m_y(rows - 1) {}
 
     void write(const char* text, size_t length) noexcept override
     {
         for (const char* const end = text + length; text < end;)
         {
-            const char c = *(text++);
+            char c = *(text++);
+            if ((uint8(c) & 0xc0) == 0x80)
+                continue; // UTF8 continuation byte.
+            if (uint8(c) >= 0x80)
+                c = '#'; // Non-ASCII characters are treated as 1 column.
             if (c == '\r')
                 m_x = 0;
             else if (c == '\n')
@@ -634,6 +643,9 @@ public:
             }
             else if (uint8(c) >= ' ')
             {
+                // Wrap when the next character is written, like a terminal.
+                if (m_columns && m_x >= m_columns)
+                    line_feed();
                 std::string& row = m_rows[m_y];
                 if (row.length() <= size_t(m_x))
                     row.resize(m_x + 1, ' ');
@@ -720,6 +732,7 @@ private:
     }
 
     std::vector<std::string> m_rows;
+    const int32 m_columns;
     int32 m_x = 0;
     int32 m_y = 0;
 };
@@ -1556,5 +1569,438 @@ TEST_CASE("Refresh redraws suggestion list")
         tester.feed_input("\x1bZ");
         REQUIRE(screen.get_rows_text() == before, dump);
         REQUIRE(screen.cursor_from_bottom() == cursor, dump);
+    }
+}
+
+//------------------------------------------------------------------------------
+TEST_CASE("Prompt info")
+{
+    std::unique_ptr<history_list> owned_history;
+    if (!history_list::get())
+        owned_history = std::make_unique<history_list>();
+
+    line_editor::desc desc(nullptr);
+    line_editor_tester tester(desc, "&|", nullptr);
+    tester.feed_input("abc");
+
+    const int32 width = tib::get_terminal_size().x;
+    screen_terminal_out screen(20, width);
+    // Must run before screen is destroyed, since tester uses the terminal in
+    // its destructor.
+    MAKE_CLEANUP([](){
+        clink_set_border(nullptr);
+        init_display_readline();
+        reset_display_readline();
+        test_terminal_out::set_cursor_source(nullptr);
+        tib::term_redirect(nullptr);
+    });
+    tib::term_redirect(&screen);
+    test_terminal_out::set_cursor_source(&screen);
+
+    tib::border_definition border;
+    border.top = "=";
+    border.bottom = "-";
+
+    line_editor* const editor = tester.get_editor();
+
+    // An earlier test may have enabled the suggestion list, which hides hints.
+    setting* const hide_hints = settings::find("suggestionlist.hide_hints");
+    hide_hints->set("false");
+    MAKE_CLEANUP([hide_hints](){ hide_hints->set(); });
+
+    // These are 0-based rows, calculated the same way as rl.getpromptinfo().
+    int32 prompt_row = 0;
+    int32 input_row = 0;
+    int32 input_rows = 0;
+    auto query = [&]()
+    {
+        const displayed_prompt& info = get_displayed_prompt();
+        const int32 origin = 19 - screen.cursor_from_bottom() - info.cursor_row;
+        prompt_row = origin - info.prefix_rows;
+        input_row = origin + info.input_offset;
+        input_rows = info.input_rows;
+    };
+
+    auto dump = [&]()
+    {
+        screen.dump();
+        printf("prompt row %d, input row %d, input rows %d\n", prompt_row, input_row, input_rows);
+    };
+    auto row_text = [&](int32 row) { return (row >= 0 && row < 20) ? screen.from_bottom(19 - row) : std::string(); };
+    auto has = [&](int32 row, const char* text) { return row_text(row).find(text) != std::string::npos; };
+
+    auto set_prompt = [&](const char* prompt)
+    {
+        // Start in a new row.  Setting the same prompt again doesn't redisplay
+        // it, so force it.
+        clink_write("\nprevious\n", 10);
+        init_display_readline();
+        reset_display_readline();
+        editor->set_prompt(prompt, nullptr, false);
+        force_redisplay_readline();
+        display_readline();
+    };
+    auto set_text = [](const char* text)
+    {
+        g_tib->remove_text(0, tib::textpos_t(g_tib->get_length()));
+        g_tib->insert_text(text);
+        display_readline();
+    };
+
+    // The second line of the prompt and the last line of the prompt both wrap.
+    // The terminal width affects whether the last row has room for the input.
+    const std::string wrapped = "line 1\nline 2" + std::string(width, 'x') + "\nlast" + std::string(width - 2, 'y') + ">";
+
+    SECTION("wrapped")
+    {
+        for (const bool use_border : { false, true })
+        {
+            clink_set_border(use_border ? &border : nullptr);
+            set_prompt(wrapped.c_str());
+            query();
+            REQUIRE(row_text(prompt_row) == "line 1", dump);
+            REQUIRE(get_displayed_prompt().prefix_rows == 3, dump);
+            REQUIRE(input_row == prompt_row + 3 + use_border + 1, dump);
+            REQUIRE(has(input_row, ">abc"), dump);
+            REQUIRE(input_rows == 1 + use_border, dump);
+            REQUIRE(has(input_row + 1, "---") == use_border, dump);
+        }
+    }
+
+    SECTION("sparse")
+    {
+        for (const bool use_border : { false, true })
+        {
+            clink_set_border(use_border ? &border : nullptr);
+            set_prompt("\none\n>");
+            query();
+            REQUIRE(row_text(prompt_row - 1) == "previous", dump);
+            REQUIRE(row_text(prompt_row) == "", dump);
+            REQUIRE(row_text(prompt_row + 1) == "one", dump);
+            REQUIRE(get_displayed_prompt().prefix_rows == 2, dump);
+            REQUIRE(has(input_row, ">abc"), dump);
+        }
+    }
+
+    SECTION("comment row")
+    {
+        for (const bool use_border : { false, true })
+        {
+            clink_set_border(use_border ? &border : nullptr);
+            set_prompt("one\n>");
+            force_comment_row("HINT");
+            query();
+            REQUIRE(row_text(prompt_row) == "one", dump);
+            REQUIRE(input_rows == 1 + use_border, dump);
+            REQUIRE(has(input_row + input_rows, "HINT"), dump);
+        }
+    }
+
+    SECTION("ended")
+    {
+        for (const bool use_border : { false, true })
+        {
+            clink_set_border(use_border ? &border : nullptr);
+            const std::string texts[] = { "abc", "abc" + std::string(width, 'z') };
+            for (const auto& text : texts)
+            {
+                set_prompt("one\ntwo\n>");
+                set_text(text.c_str());
+                g_tib->set_caret(0);
+                display_readline();
+                query();
+                const int32 rows = 1 + (text.length() > 3) + use_border;
+                REQUIRE(input_rows == rows, dump);
+                REQUIRE(row_text(prompt_row) == "one", dump);
+
+                // The cursor is in the row after the input area, which isn't
+                // tracked, so the rows are 1 greater than the actual rows.
+                end_prompt(-1);
+                query();
+                REQUIRE(row_text(prompt_row - 1) == "one", dump);
+                REQUIRE(has(input_row - 1, ">abc"), dump);
+                REQUIRE(input_rows == rows, dump);
+
+                // Other output isn't tracked, either.
+                clink_write("1\n2\n3\n", 6);
+                query();
+                REQUIRE(row_text(prompt_row - 4) == "one", dump);
+                REQUIRE(has(input_row - 4, ">abc"), dump);
+
+                // Resetting forgets the prompt that ended.
+                init_display_readline();
+                reset_display_readline();
+                query();
+                REQUIRE(get_displayed_prompt().prefix.empty(), dump);
+                REQUIRE(get_displayed_prompt().prompt.empty(), dump);
+                REQUIRE(prompt_row == 19 - screen.cursor_from_bottom(), dump);
+                REQUIRE(input_row == prompt_row, dump);
+                REQUIRE(input_rows == 1, dump);
+            }
+        }
+    }
+
+    SECTION("signaled")
+    {
+        for (const bool use_border : { false, true })
+        {
+            clink_set_border(use_border ? &border : nullptr);
+            set_prompt("one\n>");
+            clink_set_signaled(SIGINT);
+            clink_handle_signal(SIGINT);
+            query();
+            REQUIRE(row_text(prompt_row - 1) == "one", dump);
+            REQUIRE(has(input_row - 1, ">"), dump);
+        }
+    }
+
+    SECTION("signaled in the first of several rows")
+    {
+        for (const bool use_border : { false, true })
+        {
+            clink_set_border(use_border ? &border : nullptr);
+            set_prompt("one\n>");
+            set_text(("abc" + std::string(width * 2, 'z')).c_str());
+            g_tib->set_caret(0);
+            display_readline();
+            clink_set_signaled(SIGINT);
+            clink_handle_signal(SIGINT);
+            query();
+            REQUIRE(input_rows == 3 + use_border, dump);
+            REQUIRE(row_text(prompt_row - 1) == "one", dump);
+            // The cursor is below all of the input rows.
+            REQUIRE(has(input_row - 1 + 2, "zzz"), dump);
+            REQUIRE(19 - screen.cursor_from_bottom() == input_row - 1 + input_rows, dump);
+        }
+    }
+
+    auto end_line_by_signal = [&](bool use_list, bool use_items)
+    {
+        const bool was_active = is_suggestion_list_active(true/*even_if_hidden*/);
+        if (was_active != use_list)
+            tester.feed_input("\x1bOQ");
+        REQUIRE(is_suggestion_list_active(true/*even_if_hidden*/) == use_list);
+        clink_set_border(nullptr);
+        set_prompt("one\n>");
+        set_text(("abc" + std::string(width * 2, 'z')).c_str());
+        if (use_items)
+        {
+            suggestions list;
+            list.set_line("abc");
+            list.add("abc one", 0, "test", -1, 0, nullptr, -1);
+            list.add("abc two", 0, "test", -1, 0, nullptr, -1);
+            set_suggestions("abc", 0, &list);
+            tester.feed_input("");
+            REQUIRE(get_suggestion_list_height() == 3, dump);
+        }
+        g_tib->set_caret(0);
+        display_readline();
+        query();
+        const int32 rows = input_rows;
+        clink_set_signaled(SIGINT);
+        editor->update();
+        query();
+        REQUIRE(input_rows == rows, dump);
+        REQUIRE(has(input_row - 1 + 2, "zzz"), dump);
+        REQUIRE(19 - screen.cursor_from_bottom() == input_row - 1 + input_rows, dump);
+        // The suggestion list is erased.
+        for (int32 row = 0; row < 20; ++row)
+            REQUIRE(!has(row, "test(2)"), dump);
+    };
+
+    SECTION("signal erases the comment row")
+    {
+        clink_set_border(nullptr);
+        set_prompt("one\n>");
+        force_comment_row("HINT");
+        query();
+        REQUIRE(has(input_row + 1, "HINT"), dump);
+        clink_set_signaled(SIGINT);
+        clink_handle_signal(SIGINT);
+        query();
+        REQUIRE(has(input_row - 1, ">"), dump);
+        REQUIRE(19 - screen.cursor_from_bottom() == input_row, dump);
+        for (int32 row = input_row; row < 20; ++row)
+            REQUIRE(row_text(row).empty(), dump);
+    }
+
+    SECTION("signal lands on the phantom row")
+    {
+        clink_set_border(nullptr);
+        set_prompt("one\n>");
+        set_text(std::string(width - 1, 'z').c_str());
+        g_tib->clear_additional_lines();
+        g_tib->display();
+        REQUIRE(g_tib->get_displayed_row_counts().phantom, dump);
+        g_tib->set_caret(0);
+        g_tib->display();
+        clink_set_signaled(SIGINT);
+        clink_handle_signal(SIGINT);
+        query();
+        REQUIRE(input_rows == 1, dump);
+        REQUIRE(has(input_row - 1, ">^Czzz"), dump);
+        REQUIRE(19 - screen.cursor_from_bottom() == input_row, dump);
+    }
+
+    SECTION("signal while the caret is in the phantom row")
+    {
+        clink_set_border(nullptr);
+        set_prompt("one\n>");
+        set_text(std::string(width - 1, 'z').c_str());
+        g_tib->clear_additional_lines();
+        g_tib->display();
+        REQUIRE(g_tib->get_displayed_row_counts().phantom, dump);
+        clink_set_signaled(SIGINT);
+        clink_handle_signal(SIGINT);
+        query();
+        // The signal character is in the row, so it isn't blank anymore.
+        REQUIRE(input_rows == 2, dump);
+        REQUIRE(has(input_row - 1, ">zzz"), dump);
+        REQUIRE(row_text(input_row) == "^C", dump);
+        REQUIRE(19 - screen.cursor_from_bottom() == input_row + 1, dump);
+    }
+
+    SECTION("signal ends the line, without a suggestion list")
+    {
+        end_line_by_signal(false, false);
+    }
+
+    SECTION("signal ends the line, with a suggestion list")
+    {
+        end_line_by_signal(true, false);
+    }
+
+    SECTION("signal ends the line, with items in the suggestion list")
+    {
+        end_line_by_signal(true, true);
+    }
+
+    SECTION("canceling a popup list redisplays the input line it covered")
+    {
+        // Avoid querying the console colors, which tests don't allow.
+        setting* const popup_color = settings::find("color.popup");
+        popup_color->set("cyan on black");
+        MAKE_CLEANUP([popup_color](){ popup_color->set(); });
+
+        clear_history();
+        history_list::get()->add_history("item1");
+        history_list::get()->add_history("item2");
+        history_list::get()->reset_cursor();
+        MAKE_CLEANUP([](){ clear_history(); });
+        clink_bind("\\eZ", "clink-popup-history", emacs_table);
+        MAKE_CLEANUP([](){ clink_bind("\\eZ", nullptr, emacs_table); });
+
+        clink_set_border(nullptr);
+        set_prompt("one\n>");
+        set_text(("item" + std::string(width * 2, 'z')).c_str());
+        g_tib->set_caret(0);
+        display_readline();
+        tester.feed_input("\x1bZ\x07");
+        // Showing the popup list can scroll the screen, so find the input.
+        query();
+        REQUIRE(input_rows == 3, dump);
+        REQUIRE(row_text(prompt_row) == "one", dump);
+        REQUIRE(has(input_row, ">itemzzz"), dump);
+        REQUIRE(row_text(input_row + 1) == std::string(width, 'z'), dump);
+        REQUIRE(row_text(input_row + 2) == "zzzzz", dump);
+    }
+
+    SECTION("signal ends a popup list that covers the input line")
+    {
+        clink_set_border(nullptr);
+        set_prompt("one\n>");
+        set_text(("abc" + std::string(width * 2, 'z')).c_str());
+        g_tib->set_caret(0);
+        display_readline();
+        query();
+        const int32 rows = input_rows;
+
+        // Avoid querying the console colors, which tests don't allow.
+        setting* const popup_color = settings::find("color.popup");
+        popup_color->set("cyan on black");
+        MAKE_CLEANUP([popup_color](){ popup_color->set(); });
+
+        // The signal ends the popup list as soon as it waits for input.
+        static const char* const c_items[] = { "item1", "item2", "item3" };
+        clink_set_signaled(SIGINT);
+        const popup_results results = activate_text_list("POPUP", const_cast<const char**>(c_items), 3, 0, false/*has_columns*/, nullptr);
+        REQUIRE(results.m_result == popup_result::cancel, dump);
+        REQUIRE(clink_is_signaled() == SIGINT, dump);
+        for (int32 row = 0; row < 20; ++row)
+            REQUIRE(!has(row, "item"), dump);
+
+        editor->update();
+        query();
+        REQUIRE(input_rows == rows, dump);
+        REQUIRE(row_text(prompt_row - 1) == "one", dump);
+        REQUIRE(has(input_row - 1, ">^Cczzz"), dump);
+        REQUIRE(row_text(input_row) == std::string(width, 'z'), dump);
+        REQUIRE(row_text(input_row + 1) == "zzzz", dump);
+        REQUIRE(19 - screen.cursor_from_bottom() == input_row - 1 + input_rows, dump);
+    }
+
+    SECTION("full last row")
+    {
+        clink_set_border(nullptr);
+        for (const bool reserve_comment_row : { false, true })
+        {
+            set_prompt("one\n>");
+            set_text(std::string(width - 1, 'z').c_str());
+            // Whether display_readline() reserves a comment row depends on
+            // whether an input hint was ever shown, including by other tests.
+            if (reserve_comment_row)
+            {
+                force_comment_row("HINT");
+            }
+            else
+            {
+                g_tib->clear_additional_lines();
+                g_tib->display();
+            }
+            // It isn't a phantom row while the comment row is beneath it.
+            REQUIRE(g_tib->get_displayed_row_counts().phantom == !reserve_comment_row, dump);
+            query();
+            REQUIRE(row_text(prompt_row) == "one", dump);
+            REQUIRE(has(input_row, ">zzz"), dump);
+            REQUIRE(input_rows == 2, dump);
+            end_prompt(-1);
+            query();
+            REQUIRE(row_text(prompt_row - 1) == "one", dump);
+            REQUIRE(has(input_row - 1, ">zzz"), dump);
+            // Ending the prompt clears the comment row, and then the blank
+            // row for the caret is a phantom row, which is erased.
+            REQUIRE(input_rows == 1, dump);
+            REQUIRE(19 - screen.cursor_from_bottom() == input_row, dump);
+        }
+    }
+
+    SECTION("refresh after more output")
+    {
+        clink_set_border(nullptr);
+        set_prompt("one\ntwo\n>");
+        end_prompt(1);
+        clink_write("output 1\noutput 2\n", 18);
+        editor->set_prompt("three\n>", nullptr, true/*redisplay*/);
+        query();
+        REQUIRE(row_text(prompt_row) == "three", dump);
+        REQUIRE(row_text(prompt_row - 1) == "output 2", dump);
+        REQUIRE(row_text(prompt_row - 2) == "output 1", dump);
+    }
+
+    SECTION("scrolled by a list below the input")
+    {
+        clink_set_border(nullptr);
+        set_prompt("one\n>");
+        query();
+        const int32 old_prompt_row = prompt_row;
+        {
+            resync_rl_cursor_pos resync;
+            clink_write("\nlist\nlist\x1b[2A", 14);
+        }
+        query();
+        // A reserved comment row absorbs one of the lines, so the exact number of
+        // rows scrolled depends on whether an input hint was ever shown.
+        REQUIRE(prompt_row < old_prompt_row, dump);
+        REQUIRE(row_text(prompt_row) == "one", dump);
     }
 }

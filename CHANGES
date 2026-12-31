@@ -25,6 +25,7 @@
 - In Readline/Bash, <kbd>Alt</kbd>-<kbd>Minus</kbd> <kbd>Alt</kbd>-<kbd>2</kbd> gives `-12`, so a numeric argument `-2` couldn't be entered.
 - In `match.coloring_rules`, a `^` in a pattern such as `[^a]*` was misinterpreted and prevented the pattern from matching anything.
 - `quoted insert` quoted only a single byte, not a whole Unicode codepoint, and it could result in invalid UTF8 input.
+- In an `onendedit` event handler, the `promptline` and `inputline` fields from `rl.getpromptinfo()` were skewed by the number of lines in the input text.  Now they're always 1 greater than the actual lines, no matter how many lines the input text has.
 - A self-recursive or tail-recursive keyboard macro binding looped forever instead of hitting the macro depth limit.
 - While replaying a keyboard macro string loaded from the `.inputrc` file and containing invalid UTF8 encoded bytes, the app could potentially hang due to missing UTF8 validation.
 - While recording a keyboard macro, encountering a "--More--" or "Display all _N_ possibilities?" prompt didn't record the response, causing replay of the macro to get out of sync.

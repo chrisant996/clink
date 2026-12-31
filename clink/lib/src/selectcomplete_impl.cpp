@@ -20,6 +20,7 @@
 #include "rl_integration.h"
 #include "suggestions.h"
 #include "slash_translation.h"
+#include "clink_ctrlevent.h"
 #ifdef SHOW_VERT_SCROLLBARS
 #include "scroll_car.h"
 #endif
@@ -1604,8 +1605,27 @@ void selectcomplete_impl::update_top()
 }
 
 //------------------------------------------------------------------------------
+void selectcomplete_impl::notify_cleared()
+{
+    m_prev_displayed = -1;
+    m_any_displayed = false;
+    m_comment_row_displayed = false;
+    m_expanded = false;
+    m_clear_display = false;
+}
+
+//------------------------------------------------------------------------------
 void selectcomplete_impl::update_display()
 {
+    // The display is disabled while signaled.  Responding to the signal
+    // erases everything below the input line.
+    if (clink_is_signaled())
+    {
+        if (!is_active())
+            notify_cleared();
+        return;
+    }
+
 #ifdef SHOW_VERT_SCROLLBARS
     m_vert_scroll_car = 0;
     m_vert_scroll_column = 0;
@@ -1991,11 +2011,7 @@ void selectcomplete_impl::update_display()
                 up++;
                 clink_write("\x1b[m\x1b[J", 6);
             }
-            m_prev_displayed = -1;
-            m_any_displayed = false;
-            m_comment_row_displayed = false;
-            m_expanded = false;
-            m_clear_display = false;
+            notify_cleared();
         }
 
 #ifdef SHOW_DISPLAY_GENERATION

@@ -28,15 +28,18 @@
 //
 //  - Nested input loops:  Stop when input_dispatcher::dispatch() returns
 //    false, or when a direct input read returns input_abort (or 0) while
-//    clink_is_signaled() is true.  Then return without redisplaying.
+//    clink_is_signaled() is true.  Then return without redisplaying.  The
+//    exception is a popup list, which can overlay the input line and must
+//    temporarily clear the flag to erase itself and redisplay the input line.
 //
 //  - Respond:  Only top-level owners clear the flag.  The line editor's
-//    maybe_handle_signal() calls clink_handle_signal() (which echoes the
-//    signal character, moves to the end of the display, prints a newline,
-//    runs after_signal_hook_fn, and clears the flag), and then calls
-//    editor_module::on_signal() so each module can clean up its own state.
-//    The host's dequeue functions call clink_clear_signaled() for signals
-//    received outside of editing.
+//    maybe_handle_signal() calls editor_module::on_signal() so each module
+//    can clean up its own state, and then calls clink_handle_signal() (which
+//    echoes the signal character, moves below the input line, erases the rest
+//    of the screen, runs after_signal_hook_fn, and clears the flag).  The
+//    display is disabled while the flag is set, so modules must not try to
+//    clean up what they displayed.  The host's dequeue functions call
+//    clink_clear_signaled() for signals received outside of editing.
 //
 //  - Lua:  Lua APIs do not check for signals.  Scripts can opt in by calling
 //    os.issignaled().  The exception is the os.globfiles() and os.globdirs()

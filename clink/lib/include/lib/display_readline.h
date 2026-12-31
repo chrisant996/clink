@@ -46,6 +46,26 @@ extern volatile long g_dbg_resize_count;
 extern void (*g_dbg_resize_hook)(dbg_resize_record& record);
 #endif
 
+//------------------------------------------------------------------------------
+// Describes the most recently displayed prompt and input line.  The rows are
+// relative to the origin row, which is the first row after the prompt prefix.
+// The origin row itself isn't known; it can only be deduced by subtracting
+// cursor_row from the current cursor position.
+//
+// The default values describe the state before anything is displayed:  an empty
+// prompt with one input row at the cursor.
+struct displayed_prompt
+{
+    str_moveable    prefix;             // The strings that were displayed.
+    str_moveable    prompt;
+    str_moveable    rprompt;
+    int32           screen_width = 0;   // Terminal width when they were displayed.
+    int32           prefix_rows = 0;    // Rows above the origin row.
+    int32           input_offset = 0;   // Rows from the origin row to the input text.
+    int32           input_rows = 1;     // Rows from the input text through the bottom border.
+    int32           cursor_row = 0;     // Rows from the origin row to the last tracked cursor position.
+};
+
 struct input_area_columns
 {
     int32           screen_cols;    // Terminal width.
@@ -62,6 +82,7 @@ int get_input_height();
 void get_input_area_columns(input_area_columns& area);
 void get_inner_input_columns(int32& left, int32& width);
 int get_relative_cursor_row();
+const displayed_prompt& get_displayed_prompt();
 int get_relative_cursor_column();
 void refresh_terminal_size();
 void clear_to_end_of_screen_on_next_display();
@@ -96,6 +117,11 @@ extern bool g_display_manager_no_comment_row;
 // Call this before a command or script prints output while editing.  To show
 // the prompt again afterwards, call force_redisplay_readline().
 void end_prompt(int32 crlf=1);
+
+// Ends the prompt and input line in response to a signal.  This moves to the
+// row below the input line, and erases the rest of the screen (e.g. comment
+// row, suggestion list, or select-complete list).
+void end_prompt_for_signal();
 
 // Resets the display state so that nothing is considered displayed, and the
 // next display starts at the cursor.  This doesn't move the cursor or erase

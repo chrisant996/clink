@@ -229,6 +229,17 @@ struct display_lines
     bool                m_erase = false;
 };
 
+// The number of displayed rows of each kind, in order from the top down.
+struct displayed_row_counts
+{
+    int32_t             top_border = 0;
+    int32_t             left_text = 0;          // Rows containing only left text.
+    int32_t             input = 0;              // Rows containing input text.
+    int32_t             phantom = 0;            // Blank row that only the caret can be in.
+    int32_t             bottom_border = 0;
+    int32_t             additional_lines = 0;
+};
+
 struct input_presentation
 {
     text_and_width      m_left_text;
@@ -272,6 +283,7 @@ public:
     coord               get_relative_cursor() const { return m_relative_cursor; }
     coord               get_extent() const;
     coord               get_inner_extent() const;
+    displayed_row_counts get_displayed_row_counts() const;
 
     // The terminal size as of the most recent display().
     coord               get_term_size() const { return m_term_size; }

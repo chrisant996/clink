@@ -20,6 +20,7 @@
 #include <lib/match_colors.h>
 #include <lib/display_readline.h>
 #include <terminal/terminal.h>
+#include <terminal/terminal_host.h>
 #include "match_builder_lua.h"
 #include "prompt.h"
 
@@ -984,15 +985,17 @@ int32 get_command_bindings(lua_State* state)
 /// -name:  rl.getpromptinfo
 /// -ver:   1.2.28
 /// -ret:   table
-/// Returns information about the current prompt and input line.
+/// Returns information about the most recently displayed prompt and input
+/// line.
 ///
 /// <strong>Note:</strong> The <span class="arg">promptline</span> and
 /// <span class="arg">inputline</span> fields may be skewed if any additional
 /// terminal output has occurred (for example if any
-/// <a href="#https://www.lua.org/manual/5.2/manual.html#pdf-print">print()</a>
-/// calls have happened, or if <code>rl.getpromptinfo()</code> is used inside a
-/// <a href="#clink_onendedit">clink.onendedit()</a> event handler, or any other
-/// output that the input editor wouldn't know about).
+/// <a href="https://www.lua.org/manual/5.2/manual.html#pdf-print">print()</a>
+/// calls have happened).  Inside a
+/// <a href="#clink.onendedit">clink.onendedit()</a> event handler they are 1
+/// greater than the actual lines, because the cursor has already moved down
+/// past the end of the input area.
 ///
 /// This cannot be used during prompt filtering.  However, in Clink v1.7.17 and
 /// higher, this can be used during transient prompt filtering.
@@ -1005,7 +1008,13 @@ int32 get_command_bindings(lua_State* state)
 /// -show:  -- info.rprompt                   [string or nil] The right side prompt (or nil if none).
 /// -show:  -- info.promptline                [integer] Console line on which the prompt starts.
 /// -show:  -- info.inputline                 [integer] Console line on which the input text starts.
-/// -show:  -- info.inputlinecount            [integer] Number of lines in the input text.
+/// -show:  -- info.inputlinecount            [integer] Number of lines in the input text, plus the bottom border (if any).
+///
+/// When there is a border around the input line, the
+/// <span class="arg">inputline</span> field accounts for the top border, and
+/// the <span class="arg">inputlinecount</span> field includes the bottom
+/// border.  So the prompt and input line always end on console line
+/// <code>info.inputline + info.inputlinecount - 1</code>.
 static int32 get_prompt_info(lua_State* state)
 {
     if (prompt_filter::is_filtering() && !prompt_filter::is_transient_filtering())
@@ -1013,37 +1022,35 @@ static int32 get_prompt_info(lua_State* state)
 
     lua_createtable(state, 0, 7);
 
-    const char* prefix = g_prompt_prefix.c_str();
-    const char* prompt = g_prompt.c_str();
-
-    int32 prefix_lines = count_prompt_lines(prefix, _rl_screenwidth, _rl_screenwidth);
-    int32 prompt_lines = count_prompt_lines(prompt, _rl_screenwidth, _rl_screenwidth);
+    const displayed_prompt& info = get_displayed_prompt();
+    const char* const prefix = info.prefix.c_str();
+    const char* const prompt = info.prompt.c_str();
 
     lua_pushliteral(state, "promptprefix");
     lua_pushstring(state, prefix);
     lua_rawset(state, -3);
 
     lua_pushliteral(state, "promptprefixlinecount");
-    lua_pushinteger(state, prefix_lines);
+    lua_pushinteger(state, info.prefix_rows);
     lua_rawset(state, -3);
 
     lua_pushliteral(state, "prompt");
     lua_pushstring(state, prompt);
     lua_rawset(state, -3);
 
-    if (!g_rprompt.empty())
+    if (!info.rprompt.empty())
     {
         lua_pushliteral(state, "rprompt");
-        lua_pushlstring(state, g_rprompt.c_str(), g_rprompt.length());
+        lua_pushlstring(state, info.rprompt.c_str(), info.rprompt.length());
         lua_rawset(state, -3);
     }
 
-    CONSOLE_SCREEN_BUFFER_INFO csbi;
-    if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &csbi))
+    COORD cursor;
+    if (term_get_cursor_pos(cursor.X, cursor.Y))
     {
-        int32 origin = csbi.dwCursorPosition.Y - (g_tib ? g_tib->get_relative_cursor().y : 0);
-        int32 prompt_line = origin - prefix_lines;
-        int32 input_line = origin + prompt_lines;
+        const int32 origin = cursor.Y - info.cursor_row;
+        const int32 prompt_line = origin - info.prefix_rows;
+        const int32 input_line = origin + info.input_offset;
 
         lua_pushliteral(state, "promptline");
         lua_pushinteger(state, 1 + prompt_line);
@@ -1054,7 +1061,7 @@ static int32 get_prompt_info(lua_State* state)
         lua_rawset(state, -3);
 
         lua_pushliteral(state, "inputlinecount");
-        lua_pushinteger(state, get_input_height());
+        lua_pushinteger(state, info.input_rows);
         lua_rawset(state, -3);
     }
 

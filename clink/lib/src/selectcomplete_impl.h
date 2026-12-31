@@ -99,6 +99,7 @@ private:
     void            update_layout();
     void            update_top();
     void            update_display();
+    void            notify_cleared();
     void            do_update_needle();
     void            insert_needle(bool reactivate=false);
     void            insert_match(int32 final=false);
