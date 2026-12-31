@@ -335,22 +335,15 @@ int32 line_state_lua::get_word_info(lua_State* state)
 
     lua_createtable(state, 0, 6);
 
-    lua_pushliteral(state, "offset");
-    lua_pushinteger(state, word.offset + 1);
-    lua_rawset(state, -3);
-
-    lua_pushliteral(state, "length");
-    lua_pushinteger(state, word.length);
-    lua_rawset(state, -3);
+    set_table_integer(state, "offset", word.offset + 1);
+    set_table_integer(state, "length", word.length);
 
     lua_pushliteral(state, "quoted");
     lua_pushboolean(state, word.quoted);
     lua_rawset(state, -3);
 
     char delim[2] = { char(word.delim) };
-    lua_pushliteral(state, "delim");
-    lua_pushstring(state, delim);
-    lua_rawset(state, -3);
+    set_table_string(state, "delim", delim);
 
     if (word.is_cmd_command)
     {

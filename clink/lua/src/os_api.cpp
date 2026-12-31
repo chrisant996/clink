@@ -777,9 +777,7 @@ static bool glob_next(lua_State* state, globber& globber, str_base& parent, int3
     {
         lua_createtable(state, 0, 2);
 
-        lua_pushliteral(state, "name");
-        lua_pushlstring(state, file.c_str(), file.length());
-        lua_rawset(state, -3);
+        set_table_string(state, "name", file);
 
         str<32> type;
         add_type_tag(type, (info.attr & FILE_ATTRIBUTE_DIRECTORY) ? "dir" : "file");
@@ -805,9 +803,7 @@ static bool glob_next(lua_State* state, globber& globber, str_base& parent, int3
         if (info.attr & FILE_ATTRIBUTE_READONLY)
             add_type_tag(type, "readonly");
 
-        lua_pushliteral(state, "type");
-        lua_pushlstring(state, type.c_str(), type.length());
-        lua_rawset(state, -3);
+        set_table_string(state, "type", type);
 
         if (extrainfo >= 2)
         {
@@ -2328,20 +2324,13 @@ int32 get_screen_info_impl(lua_State* state, bool back_compat)
 
         for (i = 0; i < sizeof_array(values); ++i)
         {
-            lua_pushstring(state, names[i]);
-            lua_pushinteger(state, values[i]);
-            lua_rawset(state, -3);
+            set_table_integer(state, names[i], values[i]);
         }
 
         if (!back_compat)
         {
-            lua_pushstring(state, "x");
-            lua_pushinteger(state, cursor.X);
-            lua_rawset(state, -3);
-
-            lua_pushstring(state, "y");
-            lua_pushinteger(state, cursor.Y);
-            lua_rawset(state, -3);
+            set_table_integer(state, "x", cursor.X);
+            set_table_integer(state, "y", cursor.Y);
         }
     }
 
@@ -2396,9 +2385,7 @@ int32 get_battery_status(lua_State* state)
 
     lua_createtable(state, 0, 4);
 
-    lua_pushliteral(state, "level");
-    lua_pushinteger(state, level);
-    lua_rawset(state, -3);
+    set_table_integer(state, "level", level);
 
     lua_pushliteral(state, "acpower");
     lua_pushboolean(state, (status.ACLineStatus == 1));
@@ -2880,9 +2867,7 @@ static bool maybe_rawset(lua_State *state, const char* name, const char* value)
     if (!value || !*value)
         return false;
 
-    lua_pushstring(state, name);
-    lua_pushstring(state, value);
-    lua_rawset(state, -3);
+    set_table_string(state, name, value);
     return true;
 }
 
@@ -3069,9 +3054,7 @@ os_stringresult:
             {
                 if (c_platforms[ii].dw == (dwFileOS & 0xffff0000))
                 {
-                    lua_pushliteral(state, "osplatform");
-                    lua_pushstring(state, c_platforms[ii].psz);
-                    lua_rawset(state, -3);
+                    set_table_string(state, "osplatform", c_platforms[ii].psz);
                     break;
                 }
             }
@@ -3079,9 +3062,7 @@ os_stringresult:
             {
                 if (c_qualifiers[ii].dw == LOWORD(dwFileOS))
                 {
-                    lua_pushlightuserdata(state, (void*)"osqualifier");
-                    lua_pushstring(state, c_qualifiers[ii].psz);
-                    lua_rawset(state, -3);
+                    set_table_string(state, "osqualifier", c_qualifiers[ii].psz);
                     break;
                 }
             }

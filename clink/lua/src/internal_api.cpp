@@ -749,9 +749,7 @@ again:
         }
         lua_rawset(state, -3);
 
-        lua_pushliteral(state, "history");
-        lua_pushinteger(state, i + 1);
-        lua_rawset(state, -3);
+        set_table_integer(state, "history", i + 1);
 
         lua_rawseti(state, -2, ++n);
         if (n >= limit)

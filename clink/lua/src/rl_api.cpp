@@ -882,21 +882,10 @@ int32 get_key_bindings(lua_State* state)
     {
         lua_createtable(state, 0, 4);
 
-        lua_pushliteral(state, "key");
-        lua_pushlstring(state, info.name.c_str(), info.name.length());
-        lua_rawset(state, -3);
-
-        lua_pushliteral(state, "binding");
-        lua_pushlstring(state, info.binding.c_str(), info.binding.length());
-        lua_rawset(state, -3);
-
-        lua_pushliteral(state, "desc");
-        lua_pushstring(state, info.desc ? info.desc : "");
-        lua_rawset(state, -3);
-
-        lua_pushliteral(state, "category");
-        lua_pushstring(state, info.cat);
-        lua_rawset(state, -3);
+        set_table_string(state, "key", info.name);
+        set_table_string(state, "binding", info.binding);
+        set_table_string(state, "desc", info.desc ? info.desc : "");
+        set_table_string(state, "category", info.cat);
 
         lua_rawseti(state, -2, i);
 
@@ -960,13 +949,8 @@ int32 get_command_bindings(lua_State* state)
     // Copy the result into a lua table.
     lua_createtable(state, 0, 3);
 
-    lua_pushliteral(state, "desc");
-    lua_pushstring(state, desc.c_str());
-    lua_rawset(state, -3);
-
-    lua_pushliteral(state, "category");
-    lua_pushstring(state, category.c_str());
-    lua_rawset(state, -3);
+    set_table_string(state, "desc", desc.c_str());
+    set_table_string(state, "category", category.c_str());
 
     int32 i = 0;
     lua_pushliteral(state, "keys");
@@ -1026,23 +1010,13 @@ static int32 get_prompt_info(lua_State* state)
     const char* const prefix = info.prefix.c_str();
     const char* const prompt = info.prompt.c_str();
 
-    lua_pushliteral(state, "promptprefix");
-    lua_pushstring(state, prefix);
-    lua_rawset(state, -3);
-
-    lua_pushliteral(state, "promptprefixlinecount");
-    lua_pushinteger(state, info.prefix_rows);
-    lua_rawset(state, -3);
-
-    lua_pushliteral(state, "prompt");
-    lua_pushstring(state, prompt);
-    lua_rawset(state, -3);
+    set_table_string(state, "promptprefix", prefix);
+    set_table_integer(state, "promptprefixlinecount", info.prefix_rows);
+    set_table_string(state, "prompt", prompt);
 
     if (!info.rprompt.empty())
     {
-        lua_pushliteral(state, "rprompt");
-        lua_pushlstring(state, info.rprompt.c_str(), info.rprompt.length());
-        lua_rawset(state, -3);
+        set_table_string(state, "rprompt", info.rprompt);
     }
 
     COORD cursor;
@@ -1052,17 +1026,9 @@ static int32 get_prompt_info(lua_State* state)
         const int32 prompt_line = origin - info.prefix_rows;
         const int32 input_line = origin + info.input_offset;
 
-        lua_pushliteral(state, "promptline");
-        lua_pushinteger(state, 1 + prompt_line);
-        lua_rawset(state, -3);
-
-        lua_pushliteral(state, "inputline");
-        lua_pushinteger(state, 1 + input_line);
-        lua_rawset(state, -3);
-
-        lua_pushliteral(state, "inputlinecount");
-        lua_pushinteger(state, info.input_rows);
-        lua_rawset(state, -3);
+        set_table_integer(state, "promptline", 1 + prompt_line);
+        set_table_integer(state, "inputline", 1 + input_line);
+        set_table_integer(state, "inputlinecount", info.input_rows);
     }
 
     return 1;
@@ -1316,15 +1282,11 @@ static int32 get_history_items(lua_State* state)
 
         lua_createtable(state, 0, 2);
 
-        lua_pushliteral(state, "line");
-        lua_pushstring(state, list->get_line(*e, history_text::general));
-        lua_rawset(state, -3);
+        set_table_string(state, "line", list->get_line(*e, history_text::general));
 
         if (e->m_timestamp.get())
         {
-            lua_pushliteral(state, "time");
-            lua_pushinteger(state, atoi(e->m_timestamp.get()));
-            lua_rawset(state, -3);
+            set_table_integer(state, "time", atoi(e->m_timestamp.get()));
         }
 
         lua_rawseti(state, -2, ++index);

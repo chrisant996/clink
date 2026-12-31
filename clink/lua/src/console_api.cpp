@@ -978,15 +978,11 @@ static int32 get_color_table(lua_State* state)
 
     if (index_fg >= 0)
     {
-        lua_pushliteral(state, "foreground");
-        lua_pushinteger(state, index_fg + 1);
-        lua_rawset(state, -3);
+        set_table_integer(state, "foreground", index_fg + 1);
     }
     if (index_bg >= 0)
     {
-        lua_pushliteral(state, "background");
-        lua_pushinteger(state, index_bg + 1);
-        lua_rawset(state, -3);
+        set_table_integer(state, "background", index_bg + 1);
     }
 
     const char* theme = nullptr;

@@ -352,25 +352,11 @@ public:
 
             if (info.status_code)
             {
-                lua_pushliteral(state, "status_code");
-                lua_pushinteger(state, info.status_code);
-                lua_rawset(state, -3);
-
-                lua_pushliteral(state, "status_text");
-                lua_pushlstring(state, info.status_text.c_str(), info.status_text.length());
-                lua_rawset(state, -3);
-
-                lua_pushliteral(state, "raw_headers");
-                lua_pushlstring(state, info.raw_headers.c_str(), info.raw_headers.length());
-                lua_rawset(state, -3);
-
-                lua_pushliteral(state, "content_type");
-                lua_pushlstring(state, info.content_type.c_str(), info.content_type.length());
-                lua_rawset(state, -3);
-
-                lua_pushliteral(state, "content_length");
-                lua_pushinteger(state, info.content_length);
-                lua_rawset(state, -3);
+                set_table_integer(state, "status_code", info.status_code);
+                set_table_string(state, "status_text", info.status_text);
+                set_table_string(state, "raw_headers", info.raw_headers);
+                set_table_string(state, "content_type", info.content_type);
+                set_table_integer(state, "content_length", int32(info.content_length));
             }
 
             if (info.completed_read)

@@ -47,6 +47,10 @@ checked_num<lua_Number> checknumber(lua_State* L, int32 index);
 checked_num<lua_Number> optnumber(lua_State* L, int32 index, lua_Number default_value);
 const char* checkstring(lua_State* L, int32 index);
 const char* optstring(lua_State* L, int32 index, const char* default_value);
+void set_table_integer(lua_State* L, const char* name, int32 value);
+void set_table_string(lua_State* L, const char* name, const str_base& value);
+void set_table_string(lua_State* L, const char* name, const char* value, size_t len);
+void set_table_string(lua_State* L, const char* name, const char* value);
 
 //------------------------------------------------------------------------------
 void report_pcall_error(int32 status, const char* error, const char* func_name=nullptr);

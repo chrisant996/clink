@@ -129,14 +129,10 @@ void lua_match_generator::get_word_break_info(const line_state& line, word_break
 //------------------------------------------------------------------------------
 static void push_match_fields(lua_State* state, const char* match, const match_details& details, str_base& tmp)
 {
-    lua_pushliteral(state, "match");
-    lua_pushstring(state, match);
-    lua_rawset(state, -3);
+    set_table_string(state, "match", match);
 
-    lua_pushliteral(state, "type");
     match_type_to_string(details.get_type(), tmp);
-    lua_pushlstring(state, tmp.c_str(), tmp.length());
-    lua_rawset(state, -3);
+    set_table_string(state, "type", tmp);
 
     // The display field is special:
     //  - When MATCH_FLAG_APPEND_DISPLAY is set, add it as "arginfo".
@@ -147,32 +143,24 @@ static void push_match_fields(lua_State* state, const char* match, const match_d
     {
         if (details.get_flags() & MATCH_FLAG_APPEND_DISPLAY)
         {
-            lua_pushliteral(state, "arginfo");
-            lua_pushstring(state, display);
-            lua_rawset(state, -3);
+            set_table_string(state, "arginfo", display);
         }
         else if (strcmp(display, match))
         {
-            lua_pushliteral(state, "display");
-            lua_pushstring(state, display);
-            lua_rawset(state, -3);
+            set_table_string(state, "display", display);
         }
     }
 
     const char* description = details.get_description();
     if (description && *description)
     {
-        lua_pushliteral(state, "description");
-        lua_pushstring(state, description);
-        lua_rawset(state, -3);
+        set_table_string(state, "description", description);
     }
 
     char append_char = details.get_append_char();
     if (append_char)
     {
-        lua_pushliteral(state, "appendchar");
-        lua_pushlstring(state, &append_char, 1);
-        lua_rawset(state, -3);
+        set_table_string(state, "appendchar", &append_char, 1);
     }
 
     uint8 flags = details.get_flags();

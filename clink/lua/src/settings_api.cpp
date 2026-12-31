@@ -233,15 +233,11 @@ static int32 parse_ini(lua_State* state)
 
         lua_createtable(state, clear ? 1 : 2, 0);
 
-        lua_pushliteral(state, "name");
-        lua_pushlstring(state, el.name.c_str(), el.name.length());
-        lua_rawset(state, -3);
+        set_table_string(state, "name", el.name);
 
         if (!clear)
         {
-            lua_pushliteral(state, "value");
-            lua_pushlstring(state, el.value.c_str(), el.value.length());
-            lua_rawset(state, -3);
+            set_table_string(state, "value", el.value);
         }
 
         lua_rawseti(state, -2, ++num);
@@ -258,9 +254,7 @@ static int32 parse_ini(lua_State* state)
             if (el.section != settings::section::preferred)
                 continue;
 
-            lua_pushlstring(state, el.name.c_str(), el.name.length());
-            lua_pushlstring(state, el.value.c_str(), el.value.length());
-            lua_rawset(state, -3);
+            set_table_string(state, el.name.c_str(), el.value);
         }
 
         lua_rawset(state, -3);
@@ -687,25 +681,16 @@ static int32 list(lua_State* state)
         {
             lua_createtable(state, 0, 2);
 
-            lua_pushliteral(state, "match");
-            lua_pushstring(state, setting->get_name());
-            lua_rawset(state, -3);
+            set_table_string(state, "match", setting->get_name());
+            set_table_string(state, "description", setting->get_short_desc());
 
-            lua_pushliteral(state, "description");
-            lua_pushstring(state, setting->get_short_desc());
-            lua_rawset(state, -3);
-
-            lua_pushliteral(state, "default");
             setting->get_default(tmp);
-            lua_pushlstring(state, tmp.c_str(), tmp.length());
-            lua_rawset(state, -3);
+            set_table_string(state, "default", tmp);
 
             source = setting->get_source();
             if (source && *source)
             {
-                lua_pushliteral(state, "source");
-                lua_pushstring(state, source);
-                lua_rawset(state, -3);
+                set_table_string(state, "source", source);
             }
 
             lua_rawseti(state, -2, ++count);
@@ -728,22 +713,15 @@ static int32 list(lua_State* state)
 
         lua_createtable(state, 0, 3);
 
-        lua_pushliteral(state, "name");
-        lua_pushstring(state, name);
-        lua_rawset(state, -3);
-
-        lua_pushliteral(state, "type");
-        lua_pushstring(state, type_names[int32(setting->get_type())]);
-        lua_rawset(state, -3);
+        set_table_string(state, "name", name);
+        set_table_string(state, "type", type_names[int32(setting->get_type())]);
 
         lua_pushliteral(state, "values");
         push_setting_values_table(state, setting, classify);
         lua_rawset(state, -3);
 
-        lua_pushliteral(state, "default");
         setting->get_default(tmp);
-        lua_pushlstring(state, tmp.c_str(), tmp.length());
-        lua_rawset(state, -3);
+        set_table_string(state, "default", tmp);
 
         return 1;
     }

@@ -829,9 +829,7 @@ static int32 get_popup_list_colors(lua_State* state)
             const char* value = table[i].value;
             if (value[0] == '0' && value[1] == ';')
                 value += 2;
-            lua_pushstring(state, table[i].name);
-            lua_pushstring(state, value);
-            lua_rawset(state, -3);
+            set_table_string(state, table[i].name, value);
         }
     }
 
@@ -1205,9 +1203,7 @@ static int32 get_border(lua_State* state)
     {
         if (const char* value = b->*field.member)
         {
-            lua_pushstring(state, field.name);
-            lua_pushstring(state, value);
-            lua_rawset(state, -3);
+            set_table_string(state, field.name, value);
         }
     }
     return 1;
@@ -1340,9 +1336,7 @@ static int32 get_color_overrides(lua_State* state)
     {
         if (const char* value = overrides.*field.member)
         {
-            lua_pushstring(state, field.name);
-            lua_pushstring(state, value);
-            lua_rawset(state, -3);
+            set_table_string(state, field.name, value);
         }
     }
     return 1;
@@ -1751,25 +1745,11 @@ void clink_lua_initialise(lua_state& lua, bool lua_interpreter)
         }
     }
 
-    lua_pushliteral(state, "version_encoded");
-    lua_pushinteger(state, CLINK_VERSION_ENCODED);
-    lua_rawset(state, -3);
-
-    lua_pushliteral(state, "version_major");
-    lua_pushinteger(state, CLINK_VERSION_MAJOR);
-    lua_rawset(state, -3);
-
-    lua_pushliteral(state, "version_minor");
-    lua_pushinteger(state, CLINK_VERSION_MINOR);
-    lua_rawset(state, -3);
-
-    lua_pushliteral(state, "version_patch");
-    lua_pushinteger(state, CLINK_VERSION_PATCH);
-    lua_rawset(state, -3);
-
-    lua_pushliteral(state, "version_commit");
-    lua_pushstring(state, AS_STR(CLINK_COMMIT));
-    lua_rawset(state, -3);
+    set_table_integer(state, "version_encoded", CLINK_VERSION_ENCODED);
+    set_table_integer(state, "version_major", CLINK_VERSION_MAJOR);
+    set_table_integer(state, "version_minor", CLINK_VERSION_MINOR);
+    set_table_integer(state, "version_patch", CLINK_VERSION_PATCH);
+    set_table_string(state, "version_commit", AS_STR(CLINK_COMMIT));
 
     if (is_test_harness())
     {

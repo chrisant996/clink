@@ -190,6 +190,38 @@ const char* optstring(lua_State* L, int32 index, const char* default_value)
     return lua_tostring(L, index);
 }
 
+//------------------------------------------------------------------------------
+void set_table_integer(lua_State* L, const char* name, int32 value)
+{
+    lua_pushstring(L, name);
+    lua_pushinteger(L, value);
+    lua_rawset(L, -3);
+}
+
+//------------------------------------------------------------------------------
+void set_table_string(lua_State* L, const char* name, const str_base& value)
+{
+    lua_pushstring(L, name);
+    lua_pushlstring(L, value.c_str(), value.length());
+    lua_rawset(L, -3);
+}
+
+//------------------------------------------------------------------------------
+void set_table_string(lua_State* L, const char* name, const char* value, size_t len)
+{
+    lua_pushstring(L, name);
+    lua_pushlstring(L, value, len);
+    lua_rawset(L, -3);
+}
+
+//------------------------------------------------------------------------------
+void set_table_string(lua_State* L, const char* name, const char* value)
+{
+    lua_pushstring(L, name);
+    lua_pushstring(L, value);
+    lua_rawset(L, -3);
+}
+
 
 
 //------------------------------------------------------------------------------
@@ -442,9 +474,7 @@ void lua_state::initialise(lua_state_flags flags)
     if (!path.empty())
     {
         lua_getglobal(m_state, "package");
-        lua_pushliteral(m_state, "path");
-        lua_pushlstring(m_state, path.c_str(), path.length());
-        lua_rawset(m_state, -3);
+        set_table_string(m_state, "path", path);
     }
 
     lua_state& self = *this;
@@ -1036,21 +1066,14 @@ bool lua_state::send_oncommand_event(line_state& line, const char* command, bool
 
     lua_createtable(L, 0, 4);
 
-    lua_pushliteral(L, "command");
-    lua_pushstring(L, command);
-    lua_rawset(L, -3);
+    set_table_string(L, "command", command);
 
     lua_pushliteral(L, "quoted");
     lua_pushboolean(L, quoted);
     lua_rawset(L, -3);
 
-    lua_pushliteral(L, "type");
-    lua_pushstring(L, type);
-    lua_rawset(L, -3);
-
-    lua_pushliteral(L, "file");
-    lua_pushstring(L, file);
-    lua_rawset(L, -3);
+    set_table_string(L, "type", type);
+    set_table_string(L, "file", file);
 
     return send_event(L, "oncommand", 2);
 }
