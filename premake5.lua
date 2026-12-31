@@ -223,6 +223,7 @@ workspace("clink")
     defines("HAVE_CONFIG_H")            -- for Readline
     defines("HANDLE_MULTIBYTE")         -- for Readline
     defines("TIB_CONFIG_H")             -- for tib
+    defines("USE_CUSTOM_DOOM_FUNCTION")
 
     if asan then
         defines("USE_ASAN")
@@ -310,10 +311,10 @@ project("tib")
     language("c++")
     kind("staticlib")
     includedirs("clink/core/include")
-    includedirs("clink/core/include/core")
+    includedirs("clink/core/include/core")  -- for str_iter.h cross-include
     includedirs("clink/terminal/include")
     includedirs("clink/terminal/include/terminal")
-    includedirs("tib")                  -- for TIB_CONFIG_H and tib_config.h
+    includedirs("tib")                      -- for TIB_CONFIG_H and tib_config.h
     includedirs("tib/include")
     files("tib/tib/*.cpp")
 
@@ -332,46 +333,55 @@ project("tib_test")
     targetname("tib_test")
     characterset("Unicode")
     exceptionhandling("on")
-    removedefines("TIB_CONFIG_H")
     removedefines("HAVE_CONFIG_H")
     removedefines("HANDLE_MULTIBYTE")
     removedefines("_HAS_EXCEPTIONS=0")
+    defines("HAVE_WASSERT")
+    includedirs("clink/core/include")       -- for bldopts.h
     includedirs("tib/include")
     includedirs("tib/include/wcwidth")
+    includedirs("tib")                      -- for TIB_CONFIG_H and tib_config.h
     includedirs("tib/tib")
     files("tib/tib/*.cpp")
     files("tib/host/*.cpp")
     files("tib/wcwidth/*.cpp")
     files("tib/test/*.cpp")
     files("tib/test/test.rc")
+    links("clink_lib")  -- for custom_stl_doom
+    links("clink_core") -- Link after clink_lib to solve order issue with linear_allocator.*.
 
 project("tib_example")
     language("c++")
     kind("consoleapp")
     targetname("tib_example")
     characterset("Unicode")
-    removedefines("TIB_CONFIG_H")
     removedefines("HAVE_CONFIG_H")
     removedefines("HANDLE_MULTIBYTE")
+    includedirs("clink/core/include")       -- for bldopts.h
     includedirs("tib/include")
     includedirs("tib/include/wcwidth")
+    includedirs("tib")                      -- for TIB_CONFIG_H and tib_config.h
     includedirs("tib/tib")
     files("tib/tib/*.cpp")
     files("tib/host/*.cpp")
     files("tib/wcwidth/*.cpp")
     files("tib/example/*.cpp")
     files("tib/example/example.rc")
+    links("clink_lib")  -- for custom_stl_doom
+    links("clink_core") -- Link after clink_lib to solve order issue with linear_allocator.*.
 
 --------------------------------------------------------------------------------
 project("getopt")
     language("c")
     kind("staticlib")
+    removedefines("HAVE_CONFIG_H")
     files("getopt/*")
 
 --------------------------------------------------------------------------------
 project("wildmatch")
     language("c")
     kind("staticlib")
+    removedefines("HAVE_CONFIG_H")
     files("wildmatch/wildmatch/*.c")
     files("wildmatch/wildmatch/*.h")
 
@@ -379,6 +389,7 @@ project("wildmatch")
 project("lua")
     language("c")
     kind("staticlib")
+    removedefines("HAVE_CONFIG_H")
     includedirs("clink/core/include")
     defines("BUILD_LUA")
     defines("BUILD_CLINK_LUA")
@@ -391,6 +402,7 @@ project("lua")
 project("luac")
     language("c")
     kind("consoleapp")
+    removedefines("HAVE_CONFIG_H")
     includedirs("clink/core/include")
     links("lua")
     files("lua/src/luac.c")
@@ -399,6 +411,7 @@ project("luac")
 project("lua52")
     language("c")
     kind("consoleapp")
+    removedefines("HAVE_CONFIG_H")
     includedirs("clink/core/include")
     defines("BUILD_LUA")
     links("clink_lib")

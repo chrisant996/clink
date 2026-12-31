@@ -161,8 +161,16 @@ int32 main(int32 argc, char** argv)
         argc--, argv++;
     }
 
-    if (_isatty(_fileno(stdout)))
+    if (!_isatty(_fileno(stdout)))
         g_use_gui_assertions = false;
+
+#ifdef DEBUG
+    if (!g_use_gui_assertions)
+    {
+        _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+        _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDOUT);
+    }
+#endif
 
 #ifdef DEBUG
     dbgcapturecallstacks(capture_callstacks); // Only exists in debug builds.

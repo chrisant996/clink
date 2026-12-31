@@ -99,3 +99,22 @@
 // Clink doesn't support rl_byte_oriented mode.  Defining it to 0 lets the
 // compiler optimize away any code specific to that mode.
 #define rl_byte_oriented    (0)
+
+//------------------------------------------------------------------------------
+// Override CRT/STL doom.
+#ifdef USE_CUSTOM_DOOM_FUNCTION
+#ifdef __cplusplus
+#include <__msvc_doom_core.hpp>
+namespace assertion_detail
+{
+    [[noreturn]] inline void original_stl_doom(const char* message)
+    {
+        _MSVC_STL_DOOM_FUNCTION(message);
+    }
+
+    [[noreturn]] void custom_stl_doom(const char* message);
+}
+#undef _MSVC_STL_DOOM_FUNCTION
+#define _MSVC_STL_DOOM_FUNCTION(msg) ::assertion_detail::custom_stl_doom(msg)
+#endif
+#endif

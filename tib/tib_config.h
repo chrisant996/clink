@@ -1,6 +1,6 @@
 #pragma once
 
-#include <bldopts.h>
+#include <core/bldopts.h>
 #include <core/base.h>
 #include <core/debugheap.h>
 
