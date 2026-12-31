@@ -91,6 +91,14 @@ int main(int argc, char** argv)
         --argc, ++argv;
     }
 
+#ifdef DEBUG
+    if (!test::g_use_gui_assertions)
+    {
+        _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+        _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDOUT);
+    }
+#endif
+
     if (list)
     {
         test::list();

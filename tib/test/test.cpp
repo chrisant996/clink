@@ -64,6 +64,7 @@ void colors::initialize()
 } // namespace test
 
 #ifdef _MSC_VER
+#ifndef HAVE_WASSERT
 
 extern "C" void _wassert(wchar_t const* message, wchar_t const* file, unsigned line)
 {
@@ -128,4 +129,5 @@ extern "C" void _wassert(wchar_t const* message, wchar_t const* file, unsigned l
     }
 }
 
+#endif // !HAVE_WASSERT
 #endif // _MSC_VER
